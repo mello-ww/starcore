@@ -31,10 +31,11 @@ from pathlib import Path
 import hashlib
 import json
 import math
-import os
 import secrets
 import threading
 import time
+
+from . import file_replace
 
 PBKDF2_ITERATIONS = 260_000
 SESSION_TTL_SECONDS = 7 * 24 * 60 * 60  # a week - long enough that a browser
@@ -181,7 +182,7 @@ class AuthStore:
             tmp_path = self.path.with_suffix(self.path.suffix + ".tmp")
             with open(tmp_path, "w", encoding="utf-8") as file:
                 json.dump(self._data, file)
-            os.replace(tmp_path, self.path)
+            file_replace.replace(tmp_path, self.path)
 
     def _session(self, token: str):
         """The live session a token is, or None. An expired one is dropped now rather than

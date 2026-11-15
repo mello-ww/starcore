@@ -14,8 +14,9 @@ a setting gets saved.
 """
 
 from pathlib import Path
-import os
 import re
+
+from . import file_replace
 
 _SECTION_RE = re.compile(r"^\[(?P<name>[^\[\]]+)\]\s*(#.*)?$")
 
@@ -63,7 +64,7 @@ def write_value(path: Path, section, key: str, value) -> None:
     if text:
         text += newline
     partial.write_text(text, encoding="utf-8", newline="")
-    os.replace(partial, path)
+    file_replace.replace(partial, path)
 
 
 def _section_bounds(lines: list, section) -> tuple:

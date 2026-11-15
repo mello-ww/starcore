@@ -28,7 +28,7 @@ import ssl
 import sys
 from urllib.parse import urlsplit
 
-from .. import runtime_paths
+from .. import file_replace, runtime_paths
 from . import runner
 from .spec import EXIT_CONFIRMATION, EXIT_TIMEOUT, EXIT_UNAVAILABLE
 
@@ -66,7 +66,7 @@ def publish(engine, path: Path = None):
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as file:
             json.dump(record, file)
-        os.replace(temporary, path)
+        file_replace.replace(temporary, path)
     except OSError as error:
         print(f"[WARNING]: the one-shot CLI cannot reach this StarCore ({error}).")
         return None
