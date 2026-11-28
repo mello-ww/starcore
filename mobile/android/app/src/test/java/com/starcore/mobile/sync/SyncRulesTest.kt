@@ -143,6 +143,14 @@ class SyncRulesTest {
     }
 
     @Test
+    fun aMediaIsDatedWhenTakenElseByItsOwnFileNeverWhenSent() {
+        assertEquals(1_700_000_000L, SyncRules.takenSeconds(1_700_000_000_999, 1_750_000_000))
+        // no DATE_TAKEN (a file saved from a messaging app): the file's own date
+        assertEquals(1_650_000_000L, SyncRules.takenSeconds(0, 1_650_000_000))
+        assertNull(SyncRules.takenSeconds(0, 0))
+    }
+
+    @Test
     fun unknownStatesReadAsPending() {
         assertEquals(ItemState.DONE, ItemState.of("done"))
         assertEquals(ItemState.PENDING, ItemState.of("other"))

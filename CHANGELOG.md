@@ -26,6 +26,20 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
 ### Fixed
 
+- **The phone backup no longer dates a photo or video when it was sent.** A file with neither
+  EXIF nor MediaStore's `DATE_TAKEN` (one saved from a messaging app, a download, an edited
+  copy) reached the server with no date, and the library fell back to the import moment. The
+  app now sends the file's own date (`DATE_MODIFIED`) when there is no `DATE_TAKEN`; the
+  library still prefers the file's EXIF (`DateTimeOriginal`, now `DateTimeDigitized`, then
+  `DateTime`). The app's queue also sorts by that date again (seconds were compared with
+  milliseconds).
+  **Repairing what was already backed up**, in two parts that never delete, move or upload
+  anything again, and change nothing more when run twice:
+  - the new app version, on its next backup run, checks once more everything the server already
+    has, with its date (`check`'s new optional `taken`); the server dates only items that have
+    no date at all (needs the new APK);
+  - `photo redate` on the server reads each stored photo's EXIF date again and lists what
+    differs from the recorded date; `photo redate --apply` records it.
 - `deploy/linux/install.sh` with `STARCORE_MEDIA` set to another folder: the service now
   starts. The unit's write list still named `/srv/starcore`, which systemd refuses to start
   with when that folder doesn't exist; the drop-in now replaces the list instead of adding to it.

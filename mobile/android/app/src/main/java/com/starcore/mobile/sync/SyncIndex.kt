@@ -95,6 +95,10 @@ class SyncIndex(context: Context, server: String) : Closeable {
         return query("state IN (?, ?) AND $digest", arrayOf(ItemState.PENDING.code, ItemState.UPLOADING.code))
     }
 
+    /** Items the provider has (sent, or known to it already), newest first. */
+    fun backedUp(): List<IndexedItem> =
+        query("state = ? AND sha256 IS NOT NULL", arrayOf(ItemState.DONE.code))
+
     fun item(id: Long): IndexedItem? = query("id = ?", arrayOf("$id")).firstOrNull()
 
     fun setHash(id: Long, sha256: String) = update(id, ContentValues().apply { put("sha256", sha256) })
@@ -155,7 +159,7 @@ class SyncIndex(context: Context, server: String) : Closeable {
 
     private fun query(where: String, args: Array<String>, limit: Int? = null): List<IndexedItem> {
         val items = mutableListOf<IndexedItem>()
-        db.query(TABLE, COLUMNS, where, args, null, null, "COALESCE(taken, modified * 1000) DESC, id DESC",
+        db.query(TABLE, COLUMNS, where, args, null, null, "COALESCE(taken, modified) DESC, id DESC",
             limit?.toString()).use { cursor ->
             while (cursor.moveToNext()) {
                 items.add(IndexedItem(

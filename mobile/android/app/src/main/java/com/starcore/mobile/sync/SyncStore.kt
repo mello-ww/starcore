@@ -128,9 +128,17 @@ class SyncStore(context: Context) {
         prefs.edit().putString("$server.scanned", state).apply()
     }
 
-    /** Everything kept for a server: its settings, credential, run state and scan state. */
+    /** The SyncRules.DATES_VERSION whose dates this server was last given for what it already has. */
+    fun datesSent(server: String): Int = prefs.getInt("$server.dates", 0)
+
+    fun saveDatesSent(server: String, version: Int) {
+        prefs.edit().putInt("$server.dates", version).apply()
+    }
+
+    /** Everything kept for a server: its settings, credential, run state, scan state and dates sent. */
     fun forget(server: String) {
-        prefs.edit().remove("$server.config").remove("$server.token").remove("$server.run").remove("$server.scanned").apply()
+        prefs.edit().remove("$server.config").remove("$server.token").remove("$server.run").remove("$server.scanned")
+            .remove("$server.dates").apply()
     }
 
     private fun key(): SecretKey {

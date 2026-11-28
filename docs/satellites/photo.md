@@ -108,8 +108,10 @@ file on disk is never rewritten just for being loaded.
 
 For every photo the index records the identifier, the original filename, the stored path,
 the file size, width, height, format and the import timestamp. `captured_at` is filled from
-the EXIF `DateTimeOriginal` field (falling back to `DateTime`) when the file carries one;
-photos without EXIF simply have no capture date. Nothing is guessed or invented.
+the EXIF `DateTimeOriginal` field (falling back to `DateTimeDigitized`, then `DateTime`) when
+the file carries one. A phone backup without EXIF uses the date the phone sends (`taken`:
+MediaStore's `DATE_TAKEN`, else the file's own date on the phone). Anything else simply has no
+capture date and is shown by its import date. Nothing is guessed or invented.
 
 `width`/`height` are `null` for a video whose display size couldn't be read from its container
 (a track StarCore couldn't parse) - never guessed. `metadata` (below) is photo-only; a video's
@@ -431,9 +433,17 @@ screens keep their existing "add to album" from a photo.
 photo                          summary of the library
 photo list [count]             the most recent photos
 photo import <directory>       import a directory
+photo redate [--apply]         read each photo's EXIF date again; changes nothing without --apply
 photo config                   show Photo's current settings
 photo config <key> <value>     change one, e.g. photo config trash_retention_days 14
 ```
+
+`photo redate` compares each stored photo's EXIF capture date with the one the library
+recorded and lists the differences, the EXIF date winning over one a phone sent; `--apply`
+records them. It also counts the items with no date of their own: the phone that backed them
+up dates them on its next run (`check`'s `taken`). Nothing is moved, deleted or sent again,
+and running it twice changes nothing more. With StarCore running it runs inside it, through
+the one-shot CLI (`python -m starcore photo redate` from `engine/`).
 
 `photo config` reads and writes the same settings, the same `config.toml`, as Mission
 Control's Config button on the Photo card. A change is validated, written back to
@@ -451,7 +461,10 @@ phone sync - a standalone listener with one shared token, and `sync_upload` - is
 
 - **`status`** (`GET ?device=`) -> `{accepts: ["image", "video"], max_bytes, chunk_bytes,
   device: {name, last_seen, received}}`. `max_bytes` is 16 GiB, `chunk_bytes` 8 MiB.
-- **`check`** (`POST {device, items: [{sha256, size}]}`, at most 500) -> `{known, wanted}`.
+- **`check`** (`POST {device, items: [{sha256, size, taken?}]}`, at most 500) -> `{known, wanted}`.
+  `taken` (Unix seconds, optional) dates a known item in the library that has no capture date
+  at all, never one that has (its EXIF, or a date sent before): how the app gives the dates of
+  media backed up before it sent one for every file. Asking again changes nothing.
   Known is what is in the library, in the recycle bin, was erased from it, or was moved
   somewhere protected (`media.vault`'s `sealed`); the answer never says which. An item larger
   than `max_bytes` is in neither list. When a protected store can't say whether it holds a file

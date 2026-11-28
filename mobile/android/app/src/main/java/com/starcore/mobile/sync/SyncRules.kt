@@ -73,6 +73,9 @@ object SyncRules {
     const val MAX_ATTEMPTS = 5
     /** the most items one check asks about (the protocol's limit) */
     const val CHECK_BATCH = 500
+    /** raised when what a run tells the provider about what it already has changes: a server
+     * whose version is lower gets the dates of everything backed up once more (SyncRun) */
+    const val DATES_VERSION = 1
     /** used when the provider names no chunk size */
     const val DEFAULT_CHUNK = 8L * 1024 * 1024
     /** never more per request than this, whatever the provider says */
@@ -222,6 +225,16 @@ object SyncRules {
         val parts = mutableListOf("offset=$offset", "size=$size", "name=${encode(name)}", "folder=${encode(folder)}")
         if (taken != null && taken > 0) parts.add("taken=$taken")
         return parts.joinToString("&")
+    }
+
+    /** When a media was taken, Unix seconds: MediaStore's DATE_TAKEN (milliseconds) when it has
+     * one, else the file's own date (DATE_MODIFIED, seconds), so a file with neither EXIF nor
+     * DATE_TAKEN (one saved from a messaging app, a download) is never dated when it was sent.
+     * The provider prefers the file's own metadata to either. Null only when there is no date. */
+    fun takenSeconds(dateTakenMillis: Long, modifiedSeconds: Long): Long? = when {
+        dateTakenMillis > 0 -> dateTakenMillis / 1000
+        modifiedSeconds > 0 -> modifiedSeconds
+        else -> null
     }
 
     fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

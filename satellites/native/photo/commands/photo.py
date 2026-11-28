@@ -7,7 +7,7 @@ Mission Control.
 """
 
 from starcore.cli.runner import table
-from starcore.cli.spec import Argument, Command, CommandError, Unavailable, UsageError, bounded
+from starcore.cli.spec import Argument, Command, CommandError, Option, Unavailable, UsageError, bounded
 
 from .. import configuration
 from ..albums import albums as album_store
@@ -128,6 +128,27 @@ def _render_import(result: dict) -> str:
     return "\n".join(lines)
 
 
+def redate(ctx, apply):
+    """Reads each stored photo's own capture date again; changes nothing without --apply."""
+    return _photos(ctx).redate(apply=bool(apply))
+
+
+def _render_redate(data: dict) -> str:
+    changed = data["changed"]
+    verb = "Changed" if data["applied"] else "Would change"
+    lines = [f"Checked      {data['checked']}", f"{verb:<13}{len(changed)}",
+             f"No own date  {data['undated']} (the phone that backed them up dates them on its next run)",
+             f"Missing      {data['missing']}"]
+    if changed:
+        lines += [""] + [f"{entry['id']}  {entry['before'] or '(none)'} -> {entry['after']}  {entry['filename']}"
+                         for entry in changed[:LIST_LIMIT * 5]]
+        if len(changed) > LIST_LIMIT * 5:
+            lines.append(f"... and {len(changed) - LIST_LIMIT * 5} more")
+    if changed and not data["applied"]:
+        lines += ["", "Nothing was changed. Record these dates with 'photo redate --apply'."]
+    return "\n".join(lines)
+
+
 def config(ctx, key, value):
     satellite = _satellite(ctx)
     if key is None:
@@ -178,6 +199,12 @@ COMMANDS = [
             examples=("photo scan", "photo scan \"D:\\Pictures\\Phone\"")),
     Command("import", "Import a directory's photos and videos into the library", import_photos, MANAGE,
             arguments=(DIRECTORY,), mutates=True, render=_render_import, examples=("photo import ~/Pictures",)),
+    Command("redate", "Read each photo's own capture date again (EXIF); a dry run without --apply", redate, MANAGE,
+            description="Compares each stored photo's EXIF capture date with the date the library recorded and "
+                        "lists the differences. With --apply, records the EXIF date. Nothing is moved, deleted "
+                        "or uploaded again, and running it twice changes nothing more.",
+            options=(Option("apply", "record the dates instead of only listing them", flag=True),),
+            mutates=True, render=_render_redate, examples=("photo redate", "photo redate --apply")),
     Command("config", "Show or change Photo settings", config, MANAGE,
             arguments=(Argument("key", "a setting name", required=False),
                        Argument("value", "its new value", required=False)),

@@ -120,7 +120,22 @@ class SyncRun(
             store.saveRun(server, Phases.UPLOADING, position + 1, wanted.size)
             progress(position + 1, wanted.size)
         }
+        sendDates(client, index, server)
         store.saveRun(server, Phases.IDLE, wanted.size, wanted.size, finished = true)
+    }
+
+    /** Once per server and DATES_VERSION: what the provider already has is checked again with its
+     * date, so media backed up before the app sent a date for every file gets one (the provider
+     * only dates what has no date of its own, and asking twice changes nothing). */
+    private fun sendDates(client: SyncClient, index: SyncIndex, server: String) {
+        if (store.datesSent(server) >= SyncRules.DATES_VERSION) return
+        for (batch in index.backedUp().filter { it.taken != null }.chunked(SyncRules.CHECK_BATCH)) {
+            if (stopped()) return
+            val answer = client.check(batch)
+            val answered = answer.body?.optJSONArray("known") != null && answer.body.optJSONArray("wanted") != null
+            SyncRules.runAnswer(answer.code, answered)?.let { throw RunStopped(it.phase, it.retry) }
+        }
+        store.saveDatesSent(server, SyncRules.DATES_VERSION)
     }
 
     /** Sends one item from the provider's offset to its last byte. */

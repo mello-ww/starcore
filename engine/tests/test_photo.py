@@ -1,6 +1,7 @@
 from http.client import HTTPConnection
 from pathlib import Path
 import contextlib
+import hashlib
 import io
 import json
 import shutil
@@ -13,6 +14,10 @@ import zlib
 from tests.support import start_engine, stop_engine
 
 SATELLITE = Path(__file__).resolve().parents[2] / "satellites" / "native" / "photo"
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def images_module():
@@ -350,6 +355,54 @@ class PhotoLibraryTest(unittest.TestCase):
 
         self.assertEqual(dates["with-exif.jpg"], "2024-05-17T09:14:03")
         self.assertIsNone(dates["without-exif.jpg"])
+
+    def test_the_digitized_date_is_read_when_the_original_one_is_missing(self):
+        tiff = build_exif(root={0x0132: text_field("2025:02:02 02:02:02")},
+                          detail={0x9004: text_field("2021:06:07 08:09:10")})
+        self.write("digitized.jpg", jpeg_with_exif(40, 30, tiff))
+
+        self.library.import_directory(self.source)
+
+        self.assertEqual(self.library.all()[0]["captured_at"], "2021-06-07T08:09:10")
+
+    def test_redate_reads_each_photos_own_date_again_dry_run_first(self):
+        self.write("camera.jpg", jpeg(800, 600, taken="2024:05:17 09:14:03"))
+        self.write("forwarded.jpg", jpeg(640, 480))
+        self.library.import_directory(self.source)
+        camera = next(photo for photo in self.library.all() if photo["filename"] == "camera.jpg")
+        camera["captured_at"] = None  # as recorded wrongly
+        files = sorted(path.name for path in (self.directory / "library").rglob("*") if path.is_file())
+
+        report = self.library.redate()
+        self.assertEqual([(entry["before"], entry["after"]) for entry in report["changed"]],
+                         [(None, "2024-05-17T09:14:03")])
+        self.assertEqual((report["checked"], report["undated"], report["missing"], report["applied"]),
+                         (2, 1, 0, False))
+        self.assertIsNone(camera["captured_at"])  # a dry run changes nothing
+
+        self.assertEqual(len(self.library.redate(apply=True)["changed"]), 1)
+        self.assertEqual(photo_library(self.directory / "library").get(camera["id"])["captured_at"],
+                         "2024-05-17T09:14:03")
+        self.assertEqual(self.library.redate(apply=True)["changed"], [])  # twice changes nothing more
+        # nothing moved or deleted (library.json is rewritten in place)
+        self.assertEqual(sorted(path.name for path in (self.directory / "library").rglob("*") if path.is_file()),
+                         files)
+
+    def test_a_device_dates_only_what_has_no_date(self):
+        self.write("camera.jpg", jpeg(800, 600, taken="2024:05:17 09:14:03"))
+        self.write("forwarded.jpg", jpeg(640, 480))
+        self.library.import_directory(self.source)
+        ids = {photo["filename"]: photo["id"] for photo in self.library.all()}
+        digests = {name: _sha(self.source / name) for name in ids}
+
+        dated = self.library.date_undated({digests["camera.jpg"]: "2000-01-01T00:00:00",
+                                           digests["forwarded.jpg"]: "2023-08-09T10:11:12",
+                                           "f" * 64: "2023-08-09T10:11:12"})
+
+        self.assertEqual(dated, 1)
+        self.assertEqual(self.library.get(ids["camera.jpg"])["captured_at"], "2024-05-17T09:14:03")
+        self.assertEqual(self.library.get(ids["forwarded.jpg"])["captured_at"], "2023-08-09T10:11:12")
+        self.assertEqual(self.library.date_undated({digests["forwarded.jpg"]: "2001-01-01T00:00:00"}), 0)
 
     def test_photos_are_listed_newest_first(self):
         self.write("older.jpg", jpeg(100, 100, taken="2019:01:02 03:04:05"))
@@ -1513,6 +1566,12 @@ class PhotoCommandTest(unittest.TestCase):
 
         self.assertIn("Imported     1", imported)
         self.assertIn("holiday.png", listing)
+
+    def test_photo_redate_is_a_dry_run_unless_applied(self):
+        (self.source / "camera.jpg").write_bytes(jpeg(80, 60, taken="2024:05:17 09:14:03"))
+        self.run_command(f"photo import {self.source}")
+        self.assertIn("Would change 0", self.run_command("photo redate"))
+        self.assertIn("Changed      0", self.run_command("photo redate --apply"))
 
     def test_photo_import_reports_a_bad_path(self):
         output = self.run_command(f"photo import {self.directory / 'nowhere'}")

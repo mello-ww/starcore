@@ -44,6 +44,7 @@ EXIF_EXPOSURE_TIME = 0x829A
 EXIF_FNUMBER = 0x829D
 EXIF_ISO = 0x8827
 EXIF_DATE_TIME_ORIGINAL = 0x9003
+EXIF_DATE_TIME_DIGITIZED = 0x9004
 EXIF_FOCAL_LENGTH = 0x920A
 EXIF_LENS_MODEL = 0xA434
 EXIF_SUB_IFD = 0x8769
@@ -140,7 +141,11 @@ def exif_metadata(path) -> dict:
             "gps_latitude": latitude,
             "gps_longitude": longitude,
             "gps_coordinates": _gps_readable(latitude, longitude),
-            "captured_at": _parse_exif_datetime(detail.get(EXIF_DATE_TIME_ORIGINAL) or root.get(EXIF_DATE_TIME)),
+            # when it was taken, then when it was digitized, then IFD0's DateTime (which an editor
+            # may have rewritten): the first one that reads as a date
+            "captured_at": next(filter(None, map(_parse_exif_datetime, (
+                detail.get(EXIF_DATE_TIME_ORIGINAL), detail.get(EXIF_DATE_TIME_DIGITIZED),
+                root.get(EXIF_DATE_TIME)))), None),
         }
     except Exception:
         # a photo with EXIF data this parser trips over is still a usable photo -

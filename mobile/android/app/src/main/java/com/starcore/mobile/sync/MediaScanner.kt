@@ -27,7 +27,7 @@ data class MediaEntry(
     /** seconds */
     val modified: Long,
     val generation: Long,
-    /** when it was taken, Unix seconds */
+    /** when it was taken, Unix seconds: DATE_TAKEN, else the file's own date (SyncRules.takenSeconds) */
     val taken: Long?,
 )
 
@@ -188,7 +188,7 @@ object MediaScanner {
             size = size,
             modified = cursor.getLong(columns.modified),
             generation = if (columns.generation >= 0) cursor.getLong(columns.generation) else 0L,
-            taken = if (takenMillis > 0) takenMillis / 1000 else null,
+            taken = SyncRules.takenSeconds(takenMillis, cursor.getLong(columns.modified)),
         )
     }
 

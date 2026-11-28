@@ -325,6 +325,63 @@ class PhotoLibrary:
 
         return photo
 
+    # ---------- capture dates ----------
+
+    def date_undated(self, dates: dict) -> int:
+        """Gives a capture date to items that have none, from {sha256: ISO local time} a device
+        sent for files it holds (backup.py's check): never one whose date came from the file
+        itself or was given earlier, so asking again changes nothing. How many were dated."""
+        dated = 0
+        with self._changing:
+            for digest, captured_at in dates.items():
+                photo = self._photos.get(str(digest)[:ID_LENGTH])
+                if photo is None or photo.get("captured_at") or not captured_at:
+                    continue
+                photo["captured_at"] = captured_at
+                dated += 1
+            if dated:
+                self._save()
+        return dated
+
+    def redate(self, apply: bool = False) -> dict:
+        """Reads every stored photo's own capture date again (EXIF) and reports the items whose
+        recorded date differs from it; with `apply`, records it. The file's own date wins over
+        one a device sent. Items with no date of their own are counted as `undated`: a phone
+        that backed them up gives theirs on its next run (backup.py's check). Nothing is moved,
+        deleted or sent again, and running it twice changes nothing more."""
+        changes, undated, missing = [], 0, 0
+        with self._changing:
+            photos = list(self._photos.values())
+        for photo in photos:
+            if photo.get("media_type") == "video":
+                if not photo.get("captured_at"):
+                    undated += 1
+                continue
+            try:
+                path = self.original_path(photo)
+            except (KeyError, PhotoImportError):
+                path = None
+            if path is None or not path.is_file():
+                missing += 1
+                continue
+            own = images.exif_metadata(path)["captured_at"]
+            if own is None:
+                if not photo.get("captured_at"):
+                    undated += 1
+                continue
+            if own != photo.get("captured_at"):
+                changes.append({"id": photo["id"], "filename": photo.get("filename"),
+                                "before": photo.get("captured_at"), "after": own})
+        if apply and changes:
+            with self._changing:
+                for change in changes:
+                    photo = self._photos.get(change["id"])
+                    if photo is not None:
+                        photo["captured_at"] = change["after"]
+                self._save()
+        return {"checked": len(photos), "changed": changes, "undated": undated, "missing": missing,
+                "applied": bool(apply)}
+
     def scan(self, source, private=None) -> dict:
         """Reports what importing a directory would do, without writing anything.
 

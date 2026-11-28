@@ -26,7 +26,7 @@ class SyncClient(private val config: SyncConfig, private val token: String) {
 
     fun check(items: List<IndexedItem>): SyncResponse {
         val body = JSONObject().put("device", config.device).put("items", JSONArray(items.map {
-            JSONObject().put("sha256", it.sha256).put("size", it.size)
+            JSONObject().put("sha256", it.sha256).put("size", it.size).apply { it.taken?.let { taken -> put("taken", taken) } }
         }))
         val bytes = body.toString().toByteArray(Charsets.UTF_8)
         return request("POST", url(config.checkRoute), "application/json", bytes.size.toLong()) { it.write(bytes) }

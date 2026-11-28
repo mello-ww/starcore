@@ -95,8 +95,9 @@ def status(request):
 
 
 def check(request):
-    """POST {device, items: [{sha256, size}]} -> {known, wanted}; an item larger than
-    max_bytes is in neither."""
+    """POST {device, items: [{sha256, size, taken?}]} -> {known, wanted}; an item larger than
+    max_bytes is in neither. `taken` (Unix seconds) dates an item the library already has when
+    it has no date of its own: how a phone gives the dates of what it backed up before."""
     if request.method != "POST":
         return error_response("only POST is supported here", status=405)
     body = request.body if isinstance(request.body, dict) else {}
@@ -106,7 +107,7 @@ def check(request):
     if len(items) > MAX_CHECK:
         return error_response(f"at most {MAX_CHECK} items at once", status=400)
 
-    entries = []
+    entries, dates = [], {}
     for index, item in enumerate(items):
         digest = item.get("sha256") if isinstance(item, dict) else None
         size = item.get("size") if isinstance(item, dict) else None
@@ -114,6 +115,9 @@ def check(request):
             return error_response(f"item {index} must be {{sha256: 64 lowercase hex digits, size: bytes}}",
                                   status=400)
         entries.append((digest, size))
+        taken = _taken(item.get("taken"))
+        if taken is not None:
+            dates[digest] = _local_time(taken)
 
     store = backup(request.satellite)
     known, wanted, seen = [], [], set()
@@ -128,6 +132,8 @@ def check(request):
                 wanted.append(digest)
     except CannotTell:
         return error_response(UNSURE, status=503)
+    if dates:
+        store.library.date_undated({digest: dates[digest] for digest in known if digest in dates})
     store.touch(_caller(request), body.get("device"))
     return json_response({"known": known, "wanted": wanted})
 
@@ -352,7 +358,7 @@ class Backup:
                 added = self.library.add_file(
                     partial, filename=safe_filename(query.get("name")),
                     physical_path=configuration.resolve_physical_path(self.satellite, query.get("folder")),
-                    captured_at=None if taken is None else datetime.fromtimestamp(taken).isoformat(timespec="seconds"))
+                    captured_at=None if taken is None else _local_time(taken))
             except UnsupportedImage as error:
                 return json_response({"error": str(error), "offset": 0}, status=415)
             except PhotoImportError as error:
@@ -439,6 +445,11 @@ def _taken(value):
     except (TypeError, ValueError):
         return None
     return seconds if 0 < seconds < 1e11 else None
+
+
+def _local_time(seconds: float) -> str:
+    """Unix seconds as the server's local time, the way EXIF dates are kept (no time zone)."""
+    return datetime.fromtimestamp(seconds).isoformat(timespec="seconds")
 
 
 def _append(raw, partial: Path, length: int) -> int:

@@ -147,6 +147,30 @@ class PhotoBackupTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload, {"known": [sha(kept), sha(binned), sha(erased)], "wanted": [sha(new)]})
 
+    def test_check_dates_what_was_backed_up_without_a_date_and_only_that(self):
+        # backed up before the app sent a date for files that have none of their own
+        undated, dated = png(10, 10, b"\x11\x22\x33"), png(11, 10, b"\x44\x55\x66")
+        self.assertEqual(self.send_whole(undated)[1]["status"], "imported")
+        self.assertEqual(self.send_whole(dated, taken="1600000000")[1]["status"], "imported")
+        self.assertIsNone(self.library().get(sha(undated)[:16])["captured_at"])
+        before = self.library().get(sha(dated)[:16])["captured_at"]
+
+        new = png(12, 10, b"\x77\x88\x99")
+        items = [{"sha256": sha(data), "size": len(data), "taken": 1700000000} for data in (undated, dated, new)]
+        status, payload = self.backup("check", {"device": "Pixel 8", "items": items})
+        self.assertEqual((status, payload), (200, {"known": [sha(undated), sha(dated)], "wanted": [sha(new)]}))
+
+        self.assertTrue(self.library().get(sha(undated)[:16])["captured_at"].startswith("2023-11-1"))
+        self.assertEqual(self.library().get(sha(dated)[:16])["captured_at"], before)  # never overwritten
+        self.assertIsNone(self.library().get(sha(new)[:16]))
+        # asked again with another date: nothing changes
+        items[0]["taken"] = 1500000000
+        self.backup("check", {"items": items})
+        self.assertTrue(self.library().get(sha(undated)[:16])["captured_at"].startswith("2023-11-1"))
+        # a date that isn't one is ignored, not refused
+        items[0]["taken"] = "soon"
+        self.assertEqual(self.backup("check", {"items": items})[0], 200)
+
     def test_check_refuses_a_malformed_request(self):
         for items in ([{"sha256": "ABC", "size": 1}], [{"sha256": "a" * 64, "size": -1}],
                       [{"sha256": "a" * 64, "size": True}], ["a" * 64], "nope"):
