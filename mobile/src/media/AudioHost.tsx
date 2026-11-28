@@ -3,7 +3,7 @@ import {AppState, PermissionsAndroid, Platform, StyleSheet, View} from 'react-na
 import Video, {type VideoRef} from 'react-native-video';
 import {useAuth} from '../auth/AuthContext';
 import {UiApi} from '../satellites/ui/api';
-import {locateProvider, openedPage, type Providers, type UiAudio} from '../satellites/ui/contract';
+import {encodeRouteValue, locateProvider, openedPage, type Providers, type UiAudio} from '../satellites/ui/contract';
 import {useServers} from '../servers/ServersContext';
 import {ConnectClient} from './connect';
 import {DownloadManager} from './downloads';
@@ -352,7 +352,7 @@ export function AudioHost({
         throw new Error("That isn't available in this app.");
       }
       const answer = await new UiApi(client, serverId).act(
-        browser.satellite, `${browser.operations.locate}?path=${encodeURIComponent(path)}`, 'GET', null,
+        browser.satellite, `${browser.operations.locate}?path=${encodeRouteValue(path)}`, 'GET', null,
       );
       const opened = openedPage(answer);
       if (!opened) {

@@ -22,7 +22,7 @@ import {boundTracks, offlineLabel, offlineState} from '../../media/offlineAction
 import type {DownloadManager} from '../../media/downloads';
 import {useImageSource} from './memoryImages';
 import {
-  BLOCK_TYPES, findProvider, formatValue, isIconName, isSafeRoute, isSelectedRow, isVisible, openersFor, resolve, resolveTemplate, servesBlock,
+  BLOCK_TYPES, encodeRouteValue, findProvider, formatValue, isIconName, isSafeRoute, isSelectedRow, isVisible, openersFor, resolve, resolveTemplate, servesBlock,
   toneOf, type CapabilityProvider, type Providers, type Scope, type UiAction, type UiBlock,
 } from './contract';
 import type {UiPreferences} from './preferences';
@@ -1506,7 +1506,7 @@ function FileBrowserBlock({block, scope, context}: {block: UiBlock; scope: Scope
     }
     setError(null);
     try {
-      const body = await context.readCapability(provider.satellite, `${route}?path=${encodeURIComponent(path)}`);
+      const body = await context.readCapability(provider.satellite, `${route}?path=${encodeRouteValue(path)}`);
       setListing({path: body?.path ?? '', parent: body?.parent ?? null, entries: Array.isArray(body?.entries) ? body.entries : []});
     } catch (err: any) {
       setError(err?.message || 'Could not open that folder.');

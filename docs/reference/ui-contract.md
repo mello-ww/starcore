@@ -766,7 +766,9 @@ The rules are `mission_control/ui/forms.js` and `mobile/src/satellites/ui/forms.
 ```
 
 - **`route`** is a template: each `{binding}` is replaced by its URL-encoded value, so a value
-  can never add a path segment. The result is always relative to the Satellite's own
+  can never add a path segment. Every character but `A-Z a-z 0-9 - _ . ~` is encoded, `! ' ( ) *`
+  included (which `encodeURIComponent` alone leaves as they are), so a name such as
+  `photo (1).jpg` still makes a safe route. The result is always relative to the Satellite's own
   `/api/satellites/<name>/`, and must stay there:
   - no leading `/`, scheme, `..`, `.` or empty segment;
   - none of the Core's own segments (`assets`, `enable`, `disable`, `reload`, `ui`);

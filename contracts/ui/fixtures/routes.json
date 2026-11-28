@@ -7,6 +7,8 @@
     "items/a/rename",
     "entries?path=%2Fhome%2Fuser",
     "search?q=New%20note&n=3",
+    "content?path=photo%20%281%29.jpg",
+    "items/photo%20%281%29.jpg/rename",
     "settings_v2/level-1"
   ],
   "unsafe": [
@@ -21,6 +23,9 @@
     "items\\a",
     "items/a#frag",
     "items a",
+    "content?path=photo%20(1).jpg",
+    "items/photo%20(1).jpg",
+    "content?path=it's!",
     "assets/page.js",
     "enable",
     "disable",

@@ -331,12 +331,20 @@ export function resolve(expression, context) {
     return expression;
 }
 
+/** A value encoded for a route: encodeURIComponent, which leaves ! ' ( ) *
+ * as they are, with those encoded too, so a name such as "photo (1).jpg"
+ * stays within the characters a route may hold (isSafeRoute). */
+export function encodeRouteValue(value) {
+    return encodeURIComponent(String(value))
+        .replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
 /** "items/{$params.id}" -> "items/item%207": each placeholder is a binding,
  * always URL-encoded, so a value can never add a path segment of its own. */
 export function resolveTemplate(template, context) {
     return String(template).replace(/\{([^{}]*)\}/g, (_, expression) => {
         const value = resolve(expression, context);
-        return value === null || value === undefined ? "" : encodeURIComponent(String(value));
+        return value === null || value === undefined ? "" : encodeRouteValue(value);
     });
 }
 

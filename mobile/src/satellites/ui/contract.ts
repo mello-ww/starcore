@@ -530,11 +530,18 @@ export function resolve(expression: any, scope: Scope): any {
   return expression;
 }
 
+/** A value encoded for a route: encodeURIComponent, which leaves ! ' ( ) * as they are, with
+ * those encoded too, so a name such as "photo (1).jpg" stays within the characters a route may
+ * hold (isSafeRoute). */
+export function encodeRouteValue(value: unknown): string {
+  return encodeURIComponent(String(value)).replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
 /** Each {binding} placeholder is URL-encoded, so a value can never add a path segment. */
 export function resolveTemplate(template: string, scope: Scope): string {
   return String(template).replace(/\{([^{}]*)\}/g, (_, expression: string) => {
     const value = resolve(expression, scope);
-    return value === null || value === undefined ? '' : encodeURIComponent(String(value));
+    return value === null || value === undefined ? '' : encodeRouteValue(value);
   });
 }
 

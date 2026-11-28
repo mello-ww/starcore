@@ -249,6 +249,47 @@ describe('File Explorer, drawn from its ui.json by the shared screen', () => {
         expect.stringMatching(/content\?path=%2Fhome%2Fdemo%2Fnotes\.txt$/), expect.anything(), 'notes.txt', expect.objectContaining({id: expect.any(String), name: 'notes.txt'}));
     });
 
+    it('lists, opens, downloads, renames and deletes a file whose name holds parentheses', async () => {
+      const named = {...FILE, name: "photo (1) it's!.jpg", path: "/home/demo/photo (1) it's!.jpg"};
+      const encoded = '%2Fhome%2Fdemo%2Fphoto%20%281%29%20it%27s%21.jpg';
+      __mocks.read.mockImplementation(async (_satellite: string, asked: string) => {
+        if (asked.startsWith('view/folder?path=')) return {...FOLDER, files: [{...FOLDER.files[0], name: named.name, path: named.path}]};
+        if (asked.startsWith('view/file?path=')) return named;
+        throw new Error(`unexpected route ${asked}`);
+      });
+      const folder = await mount({params: {name: 'FileExplorer', page: 'folder', params: {path: '/home/demo'}, revision: 'rev1'}});
+      await press(folder.tree, named.name);
+      expect(folder.navigation.push).toHaveBeenLastCalledWith('SatelliteUi', {
+        name: 'FileExplorer', page: 'file', params: {path: named.path}, revision: 'rev1',
+      });
+      const files = {
+        canSave: true, canShare: true, canOpen: true,
+        open: jest.fn(async () => true), save: jest.fn(async () => ({name: named.name})), share: jest.fn(async () => true),
+      };
+      (NativeModules as any).StarCoreFiles = files;
+      const {tree, navigation} = await mount({params: {...route.params, params: {path: named.path}}});
+      expect(__mocks.read).toHaveBeenCalledWith('FileExplorer', `view/file?path=${encoded}`);
+      await press(tree, 'Open');
+      expect((files.open.mock.calls[0] as unknown[])[0]).toMatch(new RegExp(`/content\\?path=${encoded}$`));
+      await press(tree, 'Download');
+      expect((files.save.mock.calls[0] as unknown[])[0]).toMatch(new RegExp(`/content\\?path=${encoded}&download=1$`));
+      __mocks.act.mockResolvedValue({name: 'renamed.jpg', path: '/home/demo/renamed.jpg', folder: '/home/demo'});
+      await press(tree, 'Manage');
+      await act(async () => {
+        tree.root.findAllByType(TextInput)[0].props.onChangeText('renamed (2).jpg');
+      });
+      await press(tree, 'Rename');
+      expect(__mocks.act).toHaveBeenCalledWith('FileExplorer', 'rename', 'POST', {path: named.path, name: 'renamed (2).jpg'});
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+        buttons?.find(button => button.style !== 'cancel')?.onPress?.();
+      });
+      await press(tree, 'Manage');
+      await press(tree, 'Delete this file');
+      expect(__mocks.act).toHaveBeenCalledWith('FileExplorer', 'delete', 'POST', {path: named.path});
+      expect(navigation.goBack).toHaveBeenCalled();
+      alert.mockRestore();
+    });
+
     it('puts the transfers button in the header, which opens the screen for this server and Satellite', async () => {
       const {navigation} = await mount(route);
       const options = navigation.setOptions.mock.calls.map(([given]: any[]) => given).find((given: any) => given.headerRight);

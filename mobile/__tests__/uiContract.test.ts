@@ -53,6 +53,14 @@ describe('UI contract (shared fixtures)', () => {
     }
   });
 
+  it('calls every route it resolves, whatever characters a value holds', () => {
+    const {context, templates} = load('bindings.json');
+    for (const {template} of templates) {
+      const route = contract.resolveTemplate(template, context);
+      expect([route, contract.isSafeRoute(route)]).toEqual([route, true]);
+    }
+  });
+
   it('only calls routes beneath the Satellite', () => {
     const {safe, unsafe} = load('routes.json');
     for (const route of safe) {

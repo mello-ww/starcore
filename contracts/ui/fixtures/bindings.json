@@ -3,7 +3,7 @@
   "context": {
     "data": {"name": "Alpha", "count": 3, "on": false, "nested": {"level": 40}, "rows": [{"id": "a"}, {"id": "b"}]},
     "page": {"title": "Overview", "total": 12},
-    "params": {"id": "item 7"},
+    "params": {"id": "item 7", "path": "Photos/photo (1) it's *new*!.jpg"},
     "value": 55,
     "form": {"title": "New note"},
     "state": {"period": "24h"},
@@ -40,6 +40,8 @@
     {"template": "items/{$.rows.0.id}/rename", "expected": "items/a/rename"},
     {"template": "entries?path={$.missing}", "expected": "entries?path="},
     {"template": "search?q={$form.title}&n={$.count}", "expected": "search?q=New%20note&n=3"},
-    {"template": "history?period={$state.period}&points=60", "expected": "history?period=24h&points=60"}
+    {"template": "history?period={$state.period}&points=60", "expected": "history?period=24h&points=60"},
+    {"template": "content?path={$params.path}", "expected": "content?path=Photos%2Fphoto%20%281%29%20it%27s%20%2Anew%2A%21.jpg"},
+    {"template": "items/{$params.path}/rename", "expected": "items/Photos%2Fphoto%20%281%29%20it%27s%20%2Anew%2A%21.jpg/rename"}
   ]
 }

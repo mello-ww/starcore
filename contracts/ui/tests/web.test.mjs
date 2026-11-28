@@ -98,6 +98,14 @@ test("route templates", () => {
     }
 });
 
+test("every resolved route template can be called, whatever characters a value holds", () => {
+    const { context, templates } = load("bindings.json");
+    for (const { template } of templates) {
+        const route = contract.resolveTemplate(template, context);
+        assert.equal(contract.isSafeRoute(route), true, route);
+    }
+});
+
 test("route safety", () => {
     const { safe, unsafe } = load("routes.json");
     for (const route of safe) {

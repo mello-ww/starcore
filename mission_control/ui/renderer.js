@@ -10,7 +10,7 @@
 
 import { createChart, meter, sparkline } from "./charts.js";
 import {
-    BLOCK_TYPES, canOpenSync, checkDocument, findProvider, formatValue, isSafeRoute, isVisible, servesBlock,
+    BLOCK_TYPES, canOpenSync, checkDocument, encodeRouteValue, findProvider, formatValue, isSafeRoute, isVisible, servesBlock,
     locateProvider, missingRequirements, offersTransfers, openedSection, openersFor, resolve, resolveTemplate, toneOf,
 } from "./contract.js";
 import { emptyRow, formBody, formProblem, formValues } from "./forms.js";
@@ -2312,7 +2312,7 @@ export function mount(context) {
             rows.replaceChildren(el("p", "ui-text ui-text-caption", "Loading…"));
             try {
                 const listing = await requestJson(
-                    `/api/satellites/${encodeURIComponent(provider.satellite)}/${route}?path=${encodeURIComponent(path)}`);
+                    `/api/satellites/${encodeURIComponent(provider.satellite)}/${route}?path=${encodeRouteValue(path)}`);
                 view.path = listing.path || "";
                 view.parent = listing.parent ?? null;
                 where.textContent = view.path || "Locations";

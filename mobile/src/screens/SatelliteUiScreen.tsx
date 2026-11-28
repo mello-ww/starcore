@@ -13,7 +13,7 @@ import {useAppActive} from '../hooks/useAppActive';
 import {useServers} from '../servers/ServersContext';
 import {UiApi} from '../satellites/ui/api';
 import {
-  findProvider, formatValue, isIconName, isSafeRoute, isVisible, locateProvider, missingRequirements, offersTransfers, openedPage, opensOtherSatellites, resolve,
+  encodeRouteValue, findProvider, formatValue, isIconName, isSafeRoute, isVisible, locateProvider, missingRequirements, offersTransfers, openedPage, opensOtherSatellites, resolve,
   resolveTemplate, servesBlock, type CapabilityProvider, type Providers, type Scope, type UiAction, type UiDocument, type UiSource,
 } from '../satellites/ui/contract';
 import {SatellitesApi} from '../satellites/api';
@@ -712,7 +712,7 @@ export function SatelliteUiScreen({route, navigation}: Props) {
       let answer: any;
       try {
         answer = method === 'GET'
-          ? await api.act(provider.satellite, `${route}?path=${encodeURIComponent(path)}`, 'GET', null)
+          ? await api.act(provider.satellite, `${route}?path=${encodeRouteValue(path)}`, 'GET', null)
           : await api.act(provider.satellite, route, 'POST', {path});
       } catch (err: any) {
         showToast(err?.status === 404 ? "That file can't be opened there." : err?.message ?? 'That action failed.', true);
