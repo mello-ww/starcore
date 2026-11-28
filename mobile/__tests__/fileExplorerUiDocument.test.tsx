@@ -234,13 +234,34 @@ describe('File Explorer, drawn from its ui.json by the shared screen', () => {
       (NativeModules as any).StarCoreFiles = files;
       const {tree} = await mount(route);
       await press(tree, 'Open');
+      // File Explorer asks for the transfers screen: each one goes through the app's queue, which
+      // gives the module a key to report its progress under
       expect(files.open).toHaveBeenCalledWith(
-        expect.stringMatching(/\/api\/satellites\/FileExplorer\/content\?path=%2Fhome%2Fdemo%2Fnotes\.txt$/), expect.anything(), 'notes.txt');
+        expect.stringMatching(/\/api\/satellites\/FileExplorer\/content\?path=%2Fhome%2Fdemo%2Fnotes\.txt$/), expect.anything(), 'notes.txt',
+        expect.objectContaining({id: expect.any(String), name: 'notes.txt'}));
       await press(tree, 'Download');
       expect(files.save).toHaveBeenCalledWith(
-        expect.stringMatching(/content\?path=%2Fhome%2Fdemo%2Fnotes\.txt&download=1$/), expect.anything(), 'notes.txt');
+        expect.stringMatching(/content\?path=%2Fhome%2Fdemo%2Fnotes\.txt&download=1$/), expect.anything(), 'notes.txt',
+        expect.objectContaining({id: expect.any(String), name: 'notes.txt'}));
+      expect(texts(tree)).toContain('Saved to Downloads: notes.txt');
       await press(tree, 'Share');
-      expect(files.share).toHaveBeenCalledWith(expect.stringMatching(/content\?path=%2Fhome%2Fdemo%2Fnotes\.txt$/), expect.anything(), 'notes.txt');
+      expect(files.share).toHaveBeenCalledWith(
+        expect.stringMatching(/content\?path=%2Fhome%2Fdemo%2Fnotes\.txt$/), expect.anything(), 'notes.txt', expect.objectContaining({id: expect.any(String), name: 'notes.txt'}));
+    });
+
+    it('puts the transfers button in the header, which opens the screen for this server and Satellite', async () => {
+      const {navigation} = await mount(route);
+      const options = navigation.setOptions.mock.calls.map(([given]: any[]) => given).find((given: any) => given.headerRight);
+      expect(options).toBeTruthy();
+      let header!: ReturnType<typeof renderer.create>;
+      await act(async () => {
+        header = renderer.create(options.headerRight());
+      });
+      mounted.push(header);
+      const button = header.root.find((node: any) => node.type === Pressable && node.props.testID === 'transfers-button');
+      expect(button.props.accessibilityLabel).toBe('Transfers');
+      act(() => button.props.onPress());
+      expect(navigation.push).toHaveBeenCalledWith('Transfers', {owner: 'srv-1/FileExplorer'});
     });
 
     it('offers Open where saving is not possible (an Android older than 10)', async () => {

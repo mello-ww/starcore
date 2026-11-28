@@ -36,9 +36,12 @@ describe('file actions', () => {
     expect(canShareFiles()).toBe(true);
     const source = {uri: 'https://s.test/api/satellites/Any/originals/1', headers: {Authorization: 'Bearer t'}};
     await shareFile(source, 'a.jpg');
-    expect(share).toHaveBeenCalledWith(source.uri, {Authorization: 'Bearer t'}, 'a.jpg');
+    expect(share).toHaveBeenCalledWith(source.uri, {Authorization: 'Bearer t'}, 'a.jpg', {});
     await expect(saveFile(source, 'a.jpg')).resolves.toBe('a.jpg');
-    expect(save).toHaveBeenCalledWith(source.uri, {Authorization: 'Bearer t'}, 'a.jpg');
+    expect(save).toHaveBeenCalledWith(source.uri, {Authorization: 'Bearer t'}, 'a.jpg', {});
+    // one the transfers screen follows: its key, for the progress events and Cancel, and its name
+    await saveFile(source, 'a.jpg', {key: 't1.1', name: 'a.jpg'});
+    expect(save).toHaveBeenLastCalledWith(source.uri, {Authorization: 'Bearer t'}, 'a.jpg', {id: 't1.1', name: 'a.jpg'});
   });
 
   it('opens a file through the native module, even where saving is not possible', async () => {
@@ -47,6 +50,6 @@ describe('file actions', () => {
     expect(canOpenFiles()).toBe(true);
     const source = {uri: 'https://s.test/api/satellites/Any/content?path=a.pdf', headers: {Authorization: 'Bearer t'}};
     await openFile(source, 'a.pdf');
-    expect(open).toHaveBeenCalledWith(source.uri, {Authorization: 'Bearer t'}, 'a.pdf');
+    expect(open).toHaveBeenCalledWith(source.uri, {Authorization: 'Bearer t'}, 'a.pdf', {});
   });
 });

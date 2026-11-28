@@ -115,6 +115,7 @@ comes from the Satellite's ordinary routes, through bindings.
 | `preview` | 1.2, optional `true`: the document doesn't replace the Satellite's own interface yet. A client that has one (a `page.js` on the web, a screen of its own in the app) keeps opening it and offers the document in Developer Mode; a client without one opens the document. The listing reports it as `ui.preview`. Without it, the document is the default and Developer Mode offers the Satellite's own interface instead, on both clients. |
 | `audio` | 1.2 (change 9), optional: what the client's audio host adds to its player while it plays from this Satellite - see [The player's additions](#the-players-additions). |
 | `protected` | 1.2, optional `{capability, setup, forgot?}`: the document belongs to a store its own Satellite keeps locked, and a client unlocks it before showing any page - see [Protected documents](#protected-documents). |
+| `transfers` | 1.2 (change 19), optional `true`: the client's own transfers screen - see [Transfers](#transfers). Only a boolean; refused in a protected document. |
 | `pages` | Page id (lower case, digits, `-`, `_`) to page. |
 
 A **page** has `blocks` and optionally:
@@ -623,6 +624,32 @@ per provider, named by its `label` or else its Satellite's name. None, and the b
 drawn. A pill runs that provider's `open` with `{"path": ...}` and opens the page it answers, as
 `locate` does (see "Actions"). A `404` is a notice. The block is never in a protected document:
 a locked file's path goes to no other Satellite.
+
+### Transfers
+
+A document with `"transfers": true` (1.2, change 19) asks for the client capability
+`device.transfers`: its `download` (with `open` too) and `share` actions and its `upload`
+files go through the client's own queue, one at a time in the order asked, instead of straight
+to the device. A round button with a download icon at the top right of the Satellite's screen
+(Mission Control's `#topbar-extras`, the app's `TopBarSlot`) opens the list, for this Satellite
+only: what runs and what waits with its progress, then the last finished ones. A running or
+waiting transfer can be cancelled; a failed or cancelled one can be tried again, as it was
+first asked for, a conflict asked again. The button takes the accent and a count while
+something is in progress. Nothing on the screen comes from the document, which says only
+`true`.
+
+- **Mission Control** streams a download to a file the person picks when they click (the
+  File System Access API); a browser without it hands the file to its own download, listed as
+  "Handed to the browser". A share runs at once, beside the queue, since the browser's share
+  sheet needs the click. Open in a new tab is not listed. Leaving the page while something runs
+  asks first.
+- **The Android app** runs each one in its files module and shows it in a system notification
+  with a progress bar, held by a dataSync foreground service so it goes on with the app in the
+  background; the notification becomes what happened (done, or what failed) once the last one
+  ends, and goes when every one was cancelled. The notification permission is asked at the
+  first one (Android 13+).
+- A document without it, and every protected one (the Locked Folder's), keeps the untracked
+  path: no list, no notification, nothing of its files kept in one.
 
 ## Going back to a page
 
@@ -1335,8 +1362,9 @@ The contract is `starcore.ui/<major>.<minor>`:
 
 `GET /api/catalog` reports what the Engine supports (`contract.version`, `majors`, and the
 capability protocol versions). Clients check a document's `requires` against their own client
-capabilities and the catalog's providers. Both clients claim `media.audio` (the `play` action)
-and `media.picker` (the `pick` action); the app also claims `secure.screen`, a window that can't
+capabilities and the catalog's providers. Both clients claim `media.audio` (the `play` action),
+`media.picker` (the `pick` action) and `device.transfers` (a document's `transfers`); the app
+also claims `secure.screen`, a window that can't
 be captured, which it applies to every protected document. Both claim `media.audio-gapless`
 (the next track starts the moment one ends). Mission Control alone claims the rest of what its
 audio host does beyond playing: `media.audio-crossfade`, `media.audio-theme`,
@@ -1404,7 +1432,7 @@ navigation, detail pages, a form, a slider and the shared file browser. It lives
 |---|---|---|
 | Blocks | the 22 above, including `chart`, `table`, `image`, `media-list`, `media-grid`, `search`, `map` and `breadcrumb`; the `dashboard` template | more, minor by minor: `tabs`; templates `list-detail`, `settings`, `media-library` |
 | Satellite capabilities | `files.browse` (File Explorer), `audio.library` and `audio.session` (Music), `media.gallery` (Photo), `media.vault` (Locked Folder, `move_in` only through the `secure` action), `files.protected` (Locked Folder, asked by the Engine only), `media.sync` (Photo, a device's backup) | more pickable capabilities (files) |
-| Client capabilities | `media.audio` on both clients (the shared audio host, [Audio playback](media-audio.md)), used by the `play` action; `media.picker` (the media picker), used by the `pick` action; each client's own unlock prompt for `media.vault`, used by the `secure` action and protected documents; `secure.screen` on Android; `device.media-sync` on Android (the app's background backup of the phone's media, opened by the `sync` action; [the parity audit](../archive/photos-parity-audit.md), S3); saving, sharing and opening files (`download`, `share`); sending files (`upload`) | |
+| Client capabilities | `media.audio` on both clients (the shared audio host, [Audio playback](media-audio.md)), used by the `play` action; `media.picker` (the media picker), used by the `pick` action; each client's own unlock prompt for `media.vault`, used by the `secure` action and protected documents; `secure.screen` on Android; `device.media-sync` on Android (the app's background backup of the phone's media, opened by the `sync` action; [the parity audit](../archive/photos-parity-audit.md), S3); `device.transfers` on both clients (the transfers screen, change 19; on Android a notification with its progress); saving, sharing and opening files (`download`, `share`); sending files (`upload`) | |
 | Home | `widgets` in each document, drawn by both clients | |
 | Sections | `section_of` and the `section` action; a host lists its sections from the Engine's registry | |
 | Icons | the shared set; from 1.2 a Satellite's own (`icons/`, validated by the Engine, drawn as paths), with `icon_name` or a neutral circle as fallback | |

@@ -41,9 +41,20 @@ export const ICONS = new Set([
 ]);
 /** Device features this app offers a document beyond its blocks: the shared audio host
  * (src/media/), which the play action plays through, the media picker the pick action chooses
- * through, a window that can't be captured (every protected document has it), and the
- * background backup of the phone's media (src/sync/), which the sync action opens. */
-export const CLIENT_CAPABILITIES = new Set<string>(['device.media-sync', 'media.audio', 'media.audio-gapless', 'media.audio-offline', 'media.picker', 'secure.screen']);
+ * through, a window that can't be captured (every protected document has it), the
+ * background backup of the phone's media (src/sync/), which the sync action opens, and its own
+ * transfers screen (src/transfers/), which a document's `transfers` asks for. */
+export const CLIENT_CAPABILITIES = new Set<string>([
+  'device.media-sync', 'device.transfers', 'media.audio', 'media.audio-gapless', 'media.audio-offline', 'media.picker',
+  'secure.screen',
+]);
+
+/** Whether a document's downloads, shares and uploads go through the app's transfers screen
+ * (1.2, change 19): it asks with `transfers: true`, and a protected one never does. */
+export function offersTransfers(document: {transfers?: unknown; protected?: unknown} | null | undefined): boolean {
+  return Boolean(document && document.transfers === true && document.protected === undefined
+    && CLIENT_CAPABILITIES.has('device.transfers'));
+}
 
 /** Whether this app offers every client capability a block's requires names (1.2, change 14): a
  * block it can't serve, such as a player preference its audio host doesn't apply, is left out,
@@ -229,6 +240,8 @@ export interface UiDocument {
   protected?: {capability: string; setup: string; forgot?: string};
   /** 1.2 (change 9): what the audio host adds to its player (UiAudio). */
   audio?: UiAudio;
+  /** 1.2 (change 19): the app's own transfers screen, from a button in the header. */
+  transfers?: boolean;
 }
 
 export interface CapabilityProvider {

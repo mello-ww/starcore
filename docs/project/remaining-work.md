@@ -423,6 +423,21 @@ item's file in File Explorer. The audit and the plan: [`open-with-audit.md`](../
       own on both clients instead of wrapping in a narrow column and pushing the other values
       down.
 
+## 9. Pending transfers (asked on 2026-11-28)
+
+File Explorer and Photos list their downloads and uploads on a screen of the client's own,
+opened from a round button at the top right: what runs and waits, its progress, Cancel and
+Retry; on Android a notification shows the running one. Contract change 19 ("Transfers" in
+[`ui-contract.md`](../reference/ui-contract.md)).
+
+- [x] The document key `transfers` (Engine, vocabulary, fixtures, both `ui.json`), the client
+      capability `device.transfers`.
+- [x] Mission Control: the queue, the button in `#topbar-extras`, the sheet; a download
+      streamed to the file picked, else handed to the browser.
+- [x] The Android app: the same queue, the button in `TopBarSlot`, the Transfers screen; the
+      files module's progress events and Cancel, the notification and its dataSync service.
+- [ ] On the owner's phone: a long download and a batch of uploads, the app in the background.
+
 ## Outside this migration
 
 Tracked in [`roadmap.md`](roadmap.md), not here: what has not been verified (the Python tests

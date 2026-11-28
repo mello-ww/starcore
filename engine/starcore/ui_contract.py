@@ -324,8 +324,15 @@ class _Validator:
         self.minor = version[1]
 
         known = {"contract", "title", "requires", "entry", "navigation", "pages", "header", "widgets", "preview",
-                 "protected", "icons", "audio", "layout"}
+                 "protected", "icons", "audio", "layout", "transfers"}
         self.unknown_keys("", document, known)
+        if "transfers" in document:
+            # 1.2 (change 19): the client's own transfers screen, from a button on the pages
+            self.since("transfers", "the transfers screen", 2)
+            if not isinstance(document["transfers"], bool):
+                self.error("transfers", "must be true or false")
+            elif document["transfers"] and "protected" in document:
+                self.error("transfers", "a protected document lists nothing of itself outside it")
         if "layout" in document:
             # 1.2 (change 13): where the navigation sits, tabs above the page or a sidebar
             self.since("layout", "a document layout", 2)

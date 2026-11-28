@@ -11,10 +11,10 @@
 import { createChart, meter, sparkline } from "./charts.js";
 import {
     BLOCK_TYPES, canOpenSync, checkDocument, findProvider, formatValue, isSafeRoute, isVisible, servesBlock,
-    locateProvider, missingRequirements, openedSection, openersFor, resolve, resolveTemplate, toneOf,
+    locateProvider, missingRequirements, offersTransfers, openedSection, openersFor, resolve, resolveTemplate, toneOf,
 } from "./contract.js";
 import { emptyRow, formBody, formProblem, formValues } from "./forms.js";
-import { canShareFiles, downloadFile, fileName, openFile, shareFile } from "./files.js";
+import { canShareFiles, downloadFile, fileName, openFile, shareBlob, shareFile } from "./files.js";
 import { createGallery } from "./gallery.js";
 import { slideSelection } from "./motion.js";
 import { createListPaging } from "./listpaging.js";
@@ -26,7 +26,8 @@ import { pickMedia } from "./picker.js";
 import { attachReorder, handleGlyph, moveItem } from "./reorder.js";
 import { askSecrets, bodyWithSecrets, promptSecret, revealFrom, showRevealed } from "./secrets.js";
 import { promptPin, runSecure, secureProvider } from "./secure.js";
-import { chooseFiles, runUploads, sendFile, uploadReport } from "./upload.js";
+import { mountTransfersButton, queueDownload, queueShare, sendTracked, transfers } from "./transfers.js";
+import { chooseFiles, queuedUpload, runUploads, sendFile, uploadReport } from "./upload.js";
 import { createVaultGate, protectedProvider } from "./vault.js";
 import { createEntries, groupOf as rowGroup, isPlayingRow, mergeItem, rowMenu, rowQuick } from "./rows.js";
 
@@ -916,12 +917,17 @@ export function mount(context) {
                 openFile(url);
                 return true;
             }
+            // a document with the transfers screen (change 19): followed there, and stoppable
+            const tracked = offersTransfers(state.document);
             if (!sharing) {
+                if (tracked) {
+                    return queueDownload(transfers, satelliteName, url, name, { fallback: downloadFile });
+                }
                 downloadFile(url, name);
                 return true;
             }
             try {
-                return await shareFile(url, name);
+                return tracked ? await queueShare(transfers, satelliteName, url, name, shareBlob) : await shareFile(url, name);
             } catch (error) {
                 setNotice(error.message, "error");
                 return false;
@@ -1119,11 +1125,16 @@ export function mount(context) {
 
     /** The upload action (1.2): files picked with the browser's own dialog, each streamed as
      * the raw body of a POST to the Satellite's route, a conflict asked about file by file, then
-     * one report of every file. True once at least one file arrived. */
+     * one report of every file. With the transfers screen (change 19) every file is listed there
+     * at once, with its progress and Cancel. True once at least one file arrived. */
     async function runUpload(action, bindings) {
         const files = await chooseFiles({ multiple: Boolean(action.upload && action.upload.multiple === true) });
         if (!files.length) {
             return false;  // the dialog was closed: nothing runs
+        }
+        const tracked = offersTransfers(state.document);
+        if (tracked) {
+            setNotice(files.length > 1 ? `Uploading ${files.length} files…` : `Uploading ${files[0].name}…`, "progress");
         }
         const result = await runUploads(files, action, {
             url: (template, value) => {
@@ -1137,7 +1148,17 @@ export function mount(context) {
             },
             progress: (index, total, value) => setNotice(
                 total > 1 ? `Uploading ${index + 1} of ${total}: ${value.name}…` : `Uploading ${value.name}…`, "progress"),
+            queue: tracked ? queuedUpload(transfers, satelliteName, sendTracked, {
+                onRetried: () => {
+                    if (!state.disposed) {
+                        loadData({ background: true });
+                    }
+                },
+            }) : undefined,
         });
+        if (state.disposed) {
+            return result.uploaded.length > 0;  // left meanwhile: the transfers screen has it all
+        }
         const report = uploadReport(result);
         setNotice(report.text, report.kind);
         if (result.uploaded.length) {
@@ -2680,6 +2701,9 @@ export function mount(context) {
                 openGate(provider);
                 return;
             }
+            if (offersTransfers(state.document) && !state.transfersOff) {
+                state.transfersOff = mountTransfersButton({ owner: satelliteName });
+            }
             loadHeader();
             showSection(context.section);
         } catch (error) {
@@ -2709,6 +2733,9 @@ export function mount(context) {
         window.removeEventListener("pagehide", onPageHide);
         if (gate) {
             gate.dispose();  // the document closed: it locks now
+        }
+        if (state.transfersOff) {
+            state.transfersOff();  // the queue goes on; the button is this interface's
         }
         unsubscribe();
         root.remove();

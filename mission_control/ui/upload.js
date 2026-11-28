@@ -24,24 +24,24 @@ function failure(answer) {
  * - `send(url, file)`: resolves `{status, payload}` for any answer, throws when nothing came back;
  * - `confirm(value, text)`: whether to replace the file `value` names (`text` is the document's
  *   own `conflict.confirm`, unresolved);
- * - `progress(index, total, value)`, optional: before each file.
- * Resolves `{uploaded, skipped, failed}`: names, names, and `{name, error}`.
+ * - `progress(index, total, value)`, optional: before each file;
+ * - `queue(value, file, attempt)`, optional: puts each file in the client's transfers queue
+ *   (ui/transfers.js) at once, which runs `attempt(send)` in turn - `send` being its own, followed
+ *   and stoppable - and resolves that file's outcome (see `queuedUpload`). `progress` is then
+ *   the queue's.
+ * Resolves `{uploaded, skipped, failed, cancelled}`: names, names, `{name, error}` and names.
  */
 export async function runUploads(files, action, host) {
-    const result = { uploaded: [], skipped: [], failed: [] };
+    const result = { uploaded: [], skipped: [], failed: [], cancelled: [] };
     const conflict = action && action.conflict && typeof action.conflict.route === "string" ? action.conflict : null;
-    for (let index = 0; index < files.length; index += 1) {
-        const file = files[index];
-        const value = uploadValue(file);
-        if (host.progress) {
-            host.progress(index, files.length, value);
-        }
+    // one file: its POST, and its conflict's once confirmed - {status: uploaded|skipped|failed, error?}
+    const attempt = async (file, value, send) => {
         const post = async (template) => {
             const url = host.url(template, value);
             if (!url) {
                 throw new Error("the upload points outside its Satellite and was refused");
             }
-            const answer = await host.send(url, file);
+            const answer = await send(url, file);
             if (!answer || typeof answer.status !== "number") {
                 throw new Error("the upload failed");
             }
@@ -51,21 +51,82 @@ export async function runUploads(files, action, host) {
             let answer = await post(action.route);
             if (answer.status === 409 && conflict) {
                 if (!(await host.confirm(value, conflict.confirm))) {
-                    result.skipped.push(value.name);
-                    continue;
+                    return { status: "skipped" };
                 }
                 answer = await post(conflict.route);
             }
             if (answer.status >= 200 && answer.status < 300) {
-                result.uploaded.push(value.name);
-            } else {
-                result.failed.push({ name: value.name, error: failure(answer) });
+                return { status: "uploaded" };
             }
+            return { status: "failed", error: failure(answer) };
         } catch (error) {
-            result.failed.push({ name: value.name, error: (error && error.message) || "the upload failed" });
+            return { status: "failed", error: (error && error.message) || "the upload failed" };
         }
+    };
+    const outcomes = [];
+    if (host.queue) {
+        // every file is listed as waiting at once, and the queue sends them in turn
+        const values = files.map((file) => uploadValue(file));
+        outcomes.push(...await Promise.all(files.map((file, index) =>
+            host.queue(values[index], file, (send) => attempt(file, values[index], send)))));
+        values.forEach((value, index) => tally(result, value.name, outcomes[index]));
+        return result;
+    }
+    for (let index = 0; index < files.length; index += 1) {
+        const value = uploadValue(files[index]);
+        if (host.progress) {
+            host.progress(index, files.length, value);
+        }
+        tally(result, value.name, await attempt(files[index], value, host.send));
     }
     return result;
+}
+
+function tally(result, name, outcome) {
+    if (outcome.status === "uploaded") {
+        result.uploaded.push(name);
+    } else if (outcome.status === "skipped") {
+        result.skipped.push(name);
+    } else if (outcome.status === "cancelled") {
+        result.cancelled.push(name);
+    } else {
+        result.failed.push({ name, error: outcome.error || "the upload failed" });
+    }
+}
+
+/**
+ * The `queue` of runUploads' host for a transfers queue (ui/transfers.js): each file a transfer of
+ * `owner`'s, sent through `sendTracked(url, file, control)`, a declined replacement shown as kept.
+ * A file that failed can be tried again from the transfers screen, its conflict asked again;
+ * `onRetried()` follows such a try that went through.
+ */
+export function queuedUpload(queue, owner, sendTracked, { onRetried = () => {} } = {}) {
+    return (value, file, attempt) => {
+        let tries = 0;
+        const { finished } = queue.add({
+            owner, direction: "upload", name: value.name, size: value.size,
+            run: async (control) => {
+                tries += 1;
+                const outcome = await attempt((url, sent) => sendTracked(url, sent, control));
+                if (outcome.status === "failed") {
+                    throw new Error(outcome.error);
+                }
+                if (tries > 1 && outcome.status === "uploaded") {
+                    onRetried();
+                }
+                return outcome.status === "skipped" ? { skipped: true } : {};
+            },
+        });
+        return finished.then((end) => {
+            if (end.status === "done") {
+                return { status: "uploaded" };
+            }
+            if (end.status === "skipped" || end.status === "cancelled") {
+                return { status: end.status };
+            }
+            return { status: "failed", error: end.error };
+        });
+    };
 }
 
 const NAMED = 3;
@@ -79,7 +140,8 @@ function names(list) {
  * failed. Part of a selection is never reported as all of it. */
 export function uploadReport(result) {
     const { uploaded, skipped, failed } = result;
-    const total = uploaded.length + skipped.length + failed.length;
+    const cancelled = result.cancelled || [];
+    const total = uploaded.length + skipped.length + failed.length + cancelled.length;
     if (total === 0) {
         return { text: "Nothing was uploaded.", kind: "notice" };
     }
@@ -92,6 +154,9 @@ export function uploadReport(result) {
     }
     if (skipped.length) {
         parts.push(`Kept the existing ${names(skipped)}.`);
+    }
+    if (cancelled.length) {
+        parts.push(`Cancelled ${names(cancelled)}.`);
     }
     if (failed.length) {
         const shown = failed.slice(0, NAMED).map((entry) => `${entry.name} (${entry.error})`).join("; ");

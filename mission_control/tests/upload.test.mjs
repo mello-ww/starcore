@@ -49,7 +49,7 @@ test("each file is sent in turn, and every one that arrived is reported", async 
         ["/api/satellites/Any/upload?name=a.txt", "a.txt"],
         ["/api/satellites/Any/upload?name=b%20c.txt", "b c.txt"],
     ]);
-    assert.deepEqual(result, { uploaded: ["a.txt", "b c.txt"], skipped: [], failed: [] });
+    assert.deepEqual(result, { uploaded: ["a.txt", "b c.txt"], skipped: [], failed: [], cancelled: [] });
     assert.deepEqual(uploadReport(result), { text: "Uploaded 2 files.", kind: "notice" });
     assert.deepEqual(uploadReport({ uploaded: ["a.txt"], skipped: [], failed: [] }), { text: "Uploaded a.txt.", kind: "notice" });
 });
@@ -66,7 +66,7 @@ test("declining a replacement skips that file and goes on with the next", async 
     const fake = host([{ status: 409, payload: {} }, { status: 200, payload: {} }], { replace: false });
     const result = await runUploads([{ name: "a.txt", size: 1 }, { name: "b.txt", size: 1 }], action, fake);
     assert.equal(fake.sent.length, 2);
-    assert.deepEqual(result, { uploaded: ["b.txt"], skipped: ["a.txt"], failed: [] });
+    assert.deepEqual(result, { uploaded: ["b.txt"], skipped: ["a.txt"], failed: [], cancelled: [] });
     assert.deepEqual(uploadReport(result), { text: "Uploaded 1 of 2 files. Kept the existing a.txt.", kind: "notice" });
 });
 

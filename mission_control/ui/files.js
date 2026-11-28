@@ -67,7 +67,12 @@ export async function shareFile(url, name) {
     if (!response.ok) {
         throw new Error(`The file could not be fetched (${response.status}).`);
     }
-    const blob = await response.blob();
+    return shareBlob(await response.blob(), name);
+}
+
+/** Hands `blob`, already fetched, to the system share sheet as `name`. Resolves false when the
+ * person closes the sheet; throws when this browser can't share it. */
+export async function shareBlob(blob, name) {
     const file = new File([blob], name, { type: blob.type || "application/octet-stream" });
     if (!navigator.canShare || !navigator.canShare({ files: [file] })) {
         throw new Error("This browser can't share this file.");

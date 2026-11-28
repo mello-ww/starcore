@@ -363,6 +363,13 @@
         "pages": {"home": {"blocks": [{"type": "text", "text": "Hi"}]}, "library": {"blocks": [{"type": "text", "text": "Shelf"}]}}}
     },
     {
+      "name": "transfers",
+      "_why": "1.2 (change 19): the client's own transfers screen, opened from a button at the top right of the Satellite's pages - its downloads and uploads from this client.",
+      "document": {"contract": "starcore.ui/1.2", "transfers": true, "entry": "home", "pages": {"home": {"blocks": [
+        {"type": "button", "label": "Download", "action": {"download": "content?path=a.txt", "name": "a.txt"}}
+      ]}}}
+    },
+    {
       "name": "block-requires",
       "_why": "1.2 (change 14): a block shown only by a client with every client capability it names - a playback setting where the client's audio host applies it; the toggle stays everywhere.",
       "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "settings"}, "blocks": [
@@ -432,6 +439,9 @@
     {"name": "actions-row-with-text", "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"blocks": [{"type": "actions", "blocks": [{"type": "text", "text": "Hi"}]}]}}}, "error": "buttons and dropdowns"},
     {"name": "dropdown-in-dropdown", "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"blocks": [{"type": "actions", "blocks": [{"type": "dropdown", "label": "A", "blocks": [{"type": "actions", "blocks": [{"type": "button", "label": "B", "action": {"navigate": "home"}}]}]}]}]}}}, "error": "no actions row"},
     {"name": "layout-unknown", "document": {"contract": "starcore.ui/1.2", "layout": "drawer", "entry": "home", "pages": {"home": {"blocks": []}}}, "error": "layout"},
+    {"name": "transfers-not-boolean", "document": {"contract": "starcore.ui/1.2", "transfers": "yes", "entry": "home", "pages": {"home": {"blocks": []}}}, "error": "true or false"},
+    {"name": "transfers-in-1-1", "document": {"contract": "starcore.ui/1.1", "transfers": true, "entry": "home", "pages": {"home": {"blocks": []}}}, "error": "1.2"},
+    {"name": "transfers-in-a-protected-document", "document": {"contract": "starcore.ui/1.2", "transfers": true, "protected": {"capability": "media.vault", "setup": "setup"}, "entry": "home", "pages": {"home": {"blocks": []}, "setup": {"blocks": []}}}, "error": "lists nothing"},
     {"name": "layout-in-1-1", "document": {"contract": "starcore.ui/1.1", "layout": "sidebar", "entry": "home", "pages": {"home": {"blocks": []}}}, "error": "1.2"},
     {"name": "page-back-not-boolean", "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"back": "no", "blocks": []}}}, "error": "true or false"},
     {"name": "page-back-in-1-1", "document": {"contract": "starcore.ui/1.1", "entry": "home", "pages": {"home": {"back": false, "blocks": []}}}, "error": "1.2"},

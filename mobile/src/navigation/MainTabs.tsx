@@ -24,6 +24,7 @@ import {TopBarSlot, TopBarSlotProvider} from '../components/TopBarSlot';
 import {FloatingPlayerInsetProvider} from '../components/FloatingPlayerInset';
 import {MediaSyncScreen} from '../sync/MediaSyncScreen';
 import {DownloadsScreen} from '../media/ui/DownloadsScreen';
+import {TransfersScreen} from '../transfers/TransfersScreen';
 import {createPagerTabNavigator} from './PagerTabs';
 
 export type MainTabParamList = {
@@ -47,6 +48,9 @@ export type SatellitesStackParamList = {
   /** The tracks kept on the phone (client capability media.audio-offline), opened by a
    * document's sync action for its audio.library provider. */
   AudioDownloads: {satellite?: string; capability?: string} | undefined;
+  /** The app's own transfers screen (client capability device.transfers) for one Satellite's
+   * downloads and uploads on one server, opened from a shared interface's header button. */
+  Transfers: {owner: string};
 };
 
 export type SettingsStackParamList = {
@@ -90,6 +94,7 @@ function SatellitesStack() {
       <SatellitesStackNav.Screen name="SatelliteUi" component={SatelliteUiScreen} />
       <SatellitesStackNav.Screen name="MediaSync" component={MediaSyncScreen} options={{title: 'Phone backup'}} />
       <SatellitesStackNav.Screen name="AudioDownloads" component={DownloadsScreen} options={{title: 'Downloads'}} />
+      <SatellitesStackNav.Screen name="Transfers" component={TransfersScreen} options={{title: 'Transfers'}} />
     </SatellitesStackNav.Navigator>
   );
 }

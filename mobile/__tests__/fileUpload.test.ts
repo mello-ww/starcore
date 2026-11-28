@@ -46,7 +46,7 @@ describe('uploading files', () => {
   it('sends each file in turn, retries a conflict once confirmed, and skips one declined', async () => {
     const files = [{name: 'a.txt', size: 1}, {name: 'b.txt', size: 1}];
     const replaced = host([{status: 409, payload: {}}, {status: 200, payload: {}}, {status: 200, payload: {}}]);
-    expect(await runUploads(files, action, replaced)).toEqual({uploaded: ['a.txt', 'b.txt'], skipped: [], failed: []});
+    expect(await runUploads(files, action, replaced)).toEqual({uploaded: ['a.txt', 'b.txt'], skipped: [], failed: [], cancelled: []});
     expect(replaced.sent.map(([url]) => url)).toEqual([
       '/api/satellites/Any/upload?name=a.txt',
       '/api/satellites/Any/upload?name=a.txt&overwrite=1',
@@ -56,7 +56,7 @@ describe('uploading files', () => {
 
     const kept = host([{status: 409, payload: {}}, {status: 200, payload: {}}], false);
     const result = await runUploads(files, action, kept);
-    expect(result).toEqual({uploaded: ['b.txt'], skipped: ['a.txt'], failed: []});
+    expect(result).toEqual({uploaded: ['b.txt'], skipped: ['a.txt'], failed: [], cancelled: []});
     expect(uploadReport(result)).toEqual({text: 'Uploaded 1 of 2 files. Kept the existing a.txt.', error: false});
   });
 
@@ -97,7 +97,7 @@ describe('uploading files', () => {
     expect(file).toEqual({uri: 'content://docs/1', name: 'a.txt', size: 3});
     const target = {uri: 'https://s.test/api/satellites/Any/upload?name=a.txt', headers: {Authorization: 'Bearer t'}};
     await expect(uploadFile(file, target)).resolves.toEqual({status: 409, payload: {error: 'exists'}});
-    expect(upload).toHaveBeenCalledWith('content://docs/1', target.uri, {Authorization: 'Bearer t'});
+    expect(upload).toHaveBeenCalledWith('content://docs/1', target.uri, {Authorization: 'Bearer t'}, {});
     upload.mockResolvedValueOnce({status: 502, body: '<html>bad gateway</html>'});
     await expect(uploadFile(file, target)).resolves.toEqual({status: 502, payload: null});
   });

@@ -11,15 +11,21 @@ export function TopBarSlotProvider({component, children}: {component: React.Comp
 }
 
 /** The slot itself: as tall as the header buttons beside it, so whatever is in it is centred
- * on the same line as them. */
-export function TopBarSlot() {
+ * on the same line as them. `before` is a control the screen adds in front of what the slot
+ * holds (a shared interface's transfers button), on the same line. */
+export function TopBarSlot({before}: {before?: React.ReactNode} = {}) {
   const Component = useContext(SlotContext);
-  if (!Component) {
+  if (!Component && !before) {
     return null;
   }
   return (
-    <View style={styles.slot}>
-      <Component />
+    <View style={styles.row}>
+      {before ? <View style={styles.slot}>{before}</View> : null}
+      {Component ? (
+        <View style={styles.slot}>
+          <Component />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -27,5 +33,6 @@ export function TopBarSlot() {
 export const TOP_BAR_CONTROL = 44;
 
 const styles = StyleSheet.create({
+  row: {flexDirection: 'row', alignItems: 'center', gap: 8},
   slot: {height: TOP_BAR_CONTROL, justifyContent: 'center', alignItems: 'center'},
 });

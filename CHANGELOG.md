@@ -7,6 +7,15 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
 ### Added
 
+- **Transfers in File Explorer and Photos (UI contract 1.2 change 19).** A round download
+  button at the top right of each one, on both clients, opens the list of its downloads,
+  shares, opened files and uploads: what runs and waits, with its progress, then the last
+  finished ones; Cancel, and Retry for one that failed or was cancelled. They run one at a time.
+  Mission Control streams a download to the file picked (else the browser's own download);
+  the Android app shows the running one in a notification with a progress bar, which goes on
+  in the background and ends as done or failed. A document asks for it with
+  `"transfers": true`; a protected one never does. The app needs a new APK.
+
 - **File Explorer's home page lists every mounted disk on Linux**, each with its mount point,
   filesystem, device and free space, like a server's own storage page; before, it showed only
   "/" as a single drive. Browsing was never confined to those: they are shortcuts.

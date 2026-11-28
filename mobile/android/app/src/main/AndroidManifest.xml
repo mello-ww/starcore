@@ -103,6 +103,16 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!-- the transfers screen's downloads and uploads (client capability device.transfers):
+             a dataSync foreground service, with FOREGROUND_SERVICE_DATA_SYNC above, holds the
+             notification that shows a running one's progress and keeps it going while the app
+             is in the background (TransferNotices); POST_NOTIFICATIONS is asked for at the
+             first one (Android 13+) -->
+        <service
+            android:name=".files.TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <service
             android:name="com.brentvatne.exoplayer.VideoPlaybackService"
             android:exported="false"

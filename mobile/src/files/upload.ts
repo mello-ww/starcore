@@ -1,4 +1,5 @@
 import {fileName} from './index';
+import type {TransferControl, TransferQueue} from '../transfers/queue';
 
 /**
  * The upload action (UI contract 1.2) in the app: files the person picks with the system
@@ -11,7 +12,16 @@ import {fileName} from './index';
 
 export type UploadValue = {name: string; size: number};
 export type UploadAnswer = {status: number; payload: any};
-export type UploadResult = {uploaded: string[]; skipped: string[]; failed: {name: string; error: string}[]};
+export type UploadResult = {
+  uploaded: string[];
+  skipped: string[];
+  failed: {name: string; error: string}[];
+  /** Stopped from the transfers screen. */
+  cancelled?: string[];
+};
+
+/** One file's end: sent, kept as it was, failed, or stopped from the transfers screen. */
+export type UploadOutcome = {status: 'uploaded' | 'skipped' | 'failed' | 'cancelled'; error?: string};
 
 type UploadAction = {route?: string; conflict?: {confirm?: unknown; route?: string}};
 
@@ -23,6 +33,14 @@ export type UploadHost<F> = {
   /** Whether to replace the file `value` names; `text` is the document's own, unresolved. */
   confirm: (value: UploadValue, text: unknown) => Promise<boolean>;
   progress?: (index: number, total: number, value: UploadValue) => void;
+  /** Puts each file in the transfers queue at once (see `queuedUpload`), which runs
+   * `attempt(send)` in turn - `send` being its own, followed and stoppable - and resolves that
+   * file's outcome. `progress` is then the queue's. */
+  queue?: (
+    value: UploadValue,
+    file: F,
+    attempt: (send: (url: string, file: F) => Promise<UploadAnswer>) => Promise<UploadOutcome>,
+  ) => Promise<UploadOutcome>;
 };
 
 /** What `$value` is while one file is sent: its name, made safe as a download's, and its size. */
@@ -42,18 +60,20 @@ export async function runUploads<F extends {name?: unknown; size?: unknown}>(
   action: UploadAction,
   host: UploadHost<F>,
 ): Promise<UploadResult> {
-  const result: UploadResult = {uploaded: [], skipped: [], failed: []};
+  const result: UploadResult = {uploaded: [], skipped: [], failed: [], cancelled: []};
   const conflict = action?.conflict && typeof action.conflict.route === 'string' ? action.conflict : null;
-  for (let index = 0; index < files.length; index += 1) {
-    const file = files[index];
-    const value = uploadValue(file);
-    host.progress?.(index, files.length, value);
+  // one file: its POST, and its conflict's once confirmed
+  const attempt = async (
+    file: F,
+    value: UploadValue,
+    send: (url: string, file: F) => Promise<UploadAnswer>,
+  ): Promise<UploadOutcome> => {
     const post = async (template: string | undefined): Promise<UploadAnswer> => {
       const url = host.url(String(template ?? ''), value);
       if (!url) {
         throw new Error('the upload points outside its Satellite and was refused');
       }
-      const answer = await host.send(url, file);
+      const answer = await send(url, file);
       if (!answer || typeof answer.status !== 'number') {
         throw new Error('the upload failed');
       }
@@ -63,21 +83,89 @@ export async function runUploads<F extends {name?: unknown; size?: unknown}>(
       let answer = await post(action.route);
       if (answer.status === 409 && conflict) {
         if (!(await host.confirm(value, conflict.confirm))) {
-          result.skipped.push(value.name);
-          continue;
+          return {status: 'skipped'};
         }
         answer = await post(conflict.route);
       }
       if (answer.status >= 200 && answer.status < 300) {
-        result.uploaded.push(value.name);
-      } else {
-        result.failed.push({name: value.name, error: failure(answer)});
+        return {status: 'uploaded'};
       }
+      return {status: 'failed', error: failure(answer)};
     } catch (error: any) {
-      result.failed.push({name: value.name, error: error?.message || 'the upload failed'});
+      return {status: 'failed', error: error?.message || 'the upload failed'};
     }
+  };
+  const queue = host.queue;
+  if (queue) {
+    // every file is listed as waiting at once, and the queue sends them in turn
+    const values = files.map(file => uploadValue(file));
+    const outcomes = await Promise.all(
+      files.map((file, index) => queue(values[index], file, send => attempt(file, values[index], send))),
+    );
+    values.forEach((value, index) => tally(result, value.name, outcomes[index]));
+    return result;
+  }
+  for (let index = 0; index < files.length; index += 1) {
+    const value = uploadValue(files[index]);
+    host.progress?.(index, files.length, value);
+    tally(result, value.name, await attempt(files[index], value, host.send));
   }
   return result;
+}
+
+function tally(result: UploadResult, name: string, outcome: UploadOutcome) {
+  if (outcome.status === 'uploaded') {
+    result.uploaded.push(name);
+  } else if (outcome.status === 'skipped') {
+    result.skipped.push(name);
+  } else if (outcome.status === 'cancelled') {
+    result.cancelled = [...(result.cancelled ?? []), name];
+  } else {
+    result.failed.push({name, error: outcome.error || 'the upload failed'});
+  }
+}
+
+/**
+ * The `queue` of runUploads' host for the transfers queue (src/transfers/): each file a transfer
+ * of `owner`'s, sent through `send(url, file, control)`, a declined replacement shown as kept. A
+ * file that failed can be tried again from the transfers screen, its conflict asked again;
+ * `onRetried()` follows such a try that went through.
+ */
+export function queuedUpload<F>(
+  queue: TransferQueue,
+  owner: string,
+  send: (url: string, file: F, control: TransferControl) => Promise<UploadAnswer>,
+  {onRetried = () => {}}: {onRetried?: () => void} = {},
+): NonNullable<UploadHost<F>['queue']> {
+  return (value, _file, attempt) => {
+    let tries = 0;
+    const {finished} = queue.add({
+      owner,
+      direction: 'upload',
+      name: value.name,
+      size: value.size,
+      run: async control => {
+        tries += 1;
+        const outcome = await attempt((url, sent) => send(url, sent, control));
+        if (outcome.status === 'failed') {
+          throw new Error(outcome.error);
+        }
+        if (tries > 1 && outcome.status === 'uploaded') {
+          onRetried();
+        }
+        return outcome.status === 'skipped' ? {skipped: true} : {};
+      },
+    });
+    return finished.then((end): UploadOutcome => {
+      if (end.status === 'done') {
+        return {status: 'uploaded'};
+      }
+      if (end.status === 'skipped' || end.status === 'cancelled') {
+        return {status: end.status};
+      }
+      return {status: 'failed', error: end.error};
+    });
+  };
 }
 
 const NAMED = 3;
@@ -91,7 +179,8 @@ function names(list: string[]): string {
  * selection is never reported as all of it. */
 export function uploadReport(result: UploadResult): {text: string; error: boolean} {
   const {uploaded, skipped, failed} = result;
-  const total = uploaded.length + skipped.length + failed.length;
+  const cancelled = result.cancelled ?? [];
+  const total = uploaded.length + skipped.length + failed.length + cancelled.length;
   if (total === 0) {
     return {text: 'Nothing was uploaded.', error: false};
   }
@@ -104,6 +193,9 @@ export function uploadReport(result: UploadResult): {text: string; error: boolea
   }
   if (skipped.length) {
     parts.push(`Kept the existing ${names(skipped)}.`);
+  }
+  if (cancelled.length) {
+    parts.push(`Cancelled ${names(cancelled)}.`);
   }
   if (failed.length) {
     const shown = failed.slice(0, NAMED).map(entry => `${entry.name} (${entry.error})`).join('; ');

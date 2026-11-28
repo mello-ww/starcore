@@ -2085,6 +2085,184 @@ button.ui-viewer-link {
     .ui-picker { animation: none; }
 }
 
+/* ---------- the transfers screen (1.2, change 19: a document's `transfers`) ---------- */
+
+/* a round button in the top bar's shared slot; the accent while something runs */
+.ui-transfers-button {
+    position: relative;
+    width: 40px;
+    min-width: 40px;
+    padding: 0;
+    border-radius: 50%;
+}
+
+.ui-transfers-button.is-active,
+.ui-transfers-button.is-active:hover {
+    background: var(--sc-accent);
+    color: var(--sc-on-accent);
+}
+
+.ui-transfers-badge {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border: 2px solid var(--sc-bg);
+    border-radius: 9px;
+    background: var(--sc-text);
+    color: var(--sc-bg);
+    font: 700 10px/14px var(--sc-font-sans);
+    text-align: center;
+}
+
+.ui-transfers-badge:empty {
+    display: none;
+}
+
+/* no top bar to sit in: it floats at the top right instead */
+.ui-transfers-floating {
+    position: fixed;
+    top: var(--sc-space-4);
+    right: var(--sc-space-4);
+    z-index: 50;
+}
+
+.ui-transfers-sheet {
+    width: min(520px, 100%);
+    height: auto;
+    max-height: min(640px, 100%);
+}
+
+.ui-transfers-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ui-transfers-row {
+    display: flex;
+    align-items: center;
+    gap: var(--sc-space-3);
+    min-height: 60px;
+    padding: var(--sc-space-2);
+    border-radius: var(--sc-radius-control);
+}
+
+.ui-transfers-row:hover {
+    background: var(--sc-field);
+}
+
+.ui-transfers-glyph {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--sc-control);
+    color: var(--sc-text-icon);
+}
+
+.ui-transfers-row.is-running .ui-transfers-glyph {
+    background: var(--sc-accent);
+    color: var(--sc-on-accent);
+}
+
+.ui-transfers-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.ui-transfers-name,
+.ui-transfers-line {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ui-transfers-name {
+    color: var(--sc-text);
+    font: 600 14px/1.3 var(--sc-font-sans);
+}
+
+.ui-transfers-line {
+    margin-top: 2px;
+    color: var(--sc-text-2);
+    font: 400 12px/1.3 var(--sc-font-sans);
+    font-variant-numeric: tabular-nums;
+}
+
+.ui-transfers-row.is-failed .ui-transfers-line {
+    color: var(--sc-danger);
+}
+
+.ui-transfers-bar {
+    position: relative;
+    height: 4px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--sc-control);
+}
+
+.ui-transfers-bar[hidden] {
+    display: none;
+}
+
+.ui-transfers-fill {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--sc-accent);
+    transition: width 200ms ease;
+}
+
+/* how far it is isn't known yet: a short segment travels along the track */
+.ui-transfers-bar.is-unknown .ui-transfers-fill {
+    width: 30%;
+    animation: ui-transfers-unknown 1.4s ease-in-out infinite;
+}
+
+.ui-transfers-row.is-queued .ui-transfers-fill {
+    width: 0;
+    animation: none;
+}
+
+@keyframes ui-transfers-unknown {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(340%); }
+}
+
+.ui-transfers-action {
+    background: transparent;
+    color: var(--sc-text-2);
+}
+
+.ui-transfers-action:hover {
+    color: var(--sc-text);
+}
+
+.ui-transfers-empty {
+    margin: var(--sc-space-4) 0;
+    color: var(--sc-text-2);
+    font: 400 14px/1.4 var(--sc-font-sans);
+    text-align: center;
+}
+
+.ui-transfers-empty[hidden],
+.ui-transfers .ui-picker-foot[hidden] {
+    display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ui-transfers-fill { transition: none; }
+    .ui-transfers-bar.is-unknown .ui-transfers-fill { width: 100%; animation: none; opacity: 0.4; }
+}
+
 /* the choose action's dialog (change 8): a short list to pick one row from, or a new one */
 .ui-choose-sheet {
     width: min(440px, 100%);

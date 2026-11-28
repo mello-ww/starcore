@@ -24,6 +24,10 @@ it is File Explorer's only interface on both clients; the migration's history is
   file that already exists is replaced only once the person confirms; each file is reported
   ("Uploaded 2 of 3 files. Kept the existing notes.txt."). Files up to 2 GB; a file is written
   under a `.part` name and renamed once complete, so a failed upload leaves nothing behind.
+- **Transfers**: the round download button at the top right lists what is being downloaded,
+  shared, opened or uploaded, and what waits, with its progress, Cancel and Retry; on Android a
+  notification shows the running one. The document asks for it with `"transfers": true` (UI
+  contract 1.2, change 19, "Transfers" in `docs/reference/ui-contract.md`).
 - Errors are shown as notices, never as an empty page.
 
 ## How it works
@@ -55,5 +59,6 @@ show the storage. The migration's history is in `docs/archive/file-explorer-migr
 ## Tests
 
 `engine/tests/test_file_explorer.py` (routes), `engine/tests/test_file_explorer_ui.py` (the
-document and its view routes), `mission_control/tests/files.test.mjs` and `upload.test.mjs`,
-and the app's `mobile/__tests__/fileExplorerUiDocument.test.tsx` and `fileUpload.test.ts`.
+document and its view routes), `mission_control/tests/files.test.mjs`, `upload.test.mjs` and
+`transfers.test.mjs`, and the app's `mobile/__tests__/fileExplorerUiDocument.test.tsx`,
+`fileUpload.test.ts` and `transfers.test.tsx`.

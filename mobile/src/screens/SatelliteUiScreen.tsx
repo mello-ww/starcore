@@ -13,7 +13,7 @@ import {useAppActive} from '../hooks/useAppActive';
 import {useServers} from '../servers/ServersContext';
 import {UiApi} from '../satellites/ui/api';
 import {
-  findProvider, formatValue, isIconName, isSafeRoute, isVisible, locateProvider, missingRequirements, openedPage, opensOtherSatellites, resolve,
+  findProvider, formatValue, isIconName, isSafeRoute, isVisible, locateProvider, missingRequirements, offersTransfers, openedPage, opensOtherSatellites, resolve,
   resolveTemplate, servesBlock, type CapabilityProvider, type Providers, type Scope, type UiAction, type UiDocument, type UiSource,
 } from '../satellites/ui/contract';
 import {SatellitesApi} from '../satellites/api';
@@ -55,7 +55,12 @@ import {
   shareFile,
   uploadFile,
 } from '../files';
-import {runUploads, uploadReport} from '../files/upload';
+import {queuedUpload, runUploads, uploadReport} from '../files/upload';
+import {TopBarSlot} from '../components/TopBarSlot';
+import {nativeTransfer} from '../transfers/native';
+import {transfers} from '../transfers/queue';
+import {askNotifications, queueFile} from '../transfers/run';
+import {TransfersButton} from '../transfers/TransfersButton';
 import {BlockContext, confirmAction, UiBlocks, UiPageBlocks} from '../satellites/ui/UiBlocks';
 import {TOUCH_TARGET, tokens, useAccent} from '../theme';
 import type {SatellitesStackParamList} from '../navigation/MainTabs';
@@ -219,6 +224,10 @@ export function SatelliteUiScreen({route, navigation}: Props) {
   // an offline page (UI contract 1.2): what is kept for it, for this server, session and
   // Satellite - shown only while StarCore can't be reached (src/satellites/ui/offline.ts)
   const serverId = activeServer?.id ?? 'default';
+  // a document that asks for the transfers screen (1.2, change 19): its downloads, shares,
+  // opened files and uploads go through the app's queue, listed under this server and Satellite
+  const tracked = offersTransfers(document);
+  const owner = `${serverId}/${name}`;
   const session = sessionScope(sessionToken);
   const store = useMemo(() => new OfflineStore(serverId, session, name), [serverId, session, name]);
   useEffect(() => {
@@ -614,6 +623,18 @@ export function SatelliteUiScreen({route, navigation}: Props) {
     // params only matter through the page data they selected
   }, [navigation, page, data, document, name, topLevel]);
 
+  // the transfers screen's round button, in the header before the shared top-bar control
+  useEffect(() => {
+    if (!tracked) {
+      return;
+    }
+    navigation.setOptions({
+      headerRight: () => (
+        <TopBarSlot before={<TransfersButton owner={owner} onPress={() => navigation.push('Transfers', {owner})} />} />
+      ),
+    });
+  }, [navigation, tracked, owner]);
+
   const go = useCallback(
     (target: string, targetParams: Record<string, any> = {}) => {
       if (!document?.pages[target]) {
@@ -786,6 +807,34 @@ export function SatelliteUiScreen({route, navigation}: Props) {
           return false;
         }
         const fileTitle = fileName(action.name !== undefined ? resolve(action.name, scoped) : null, route);
+        if (tracked) {
+          // through the queue, after what is already there: its progress on the transfers screen
+          // and in the system's notification, where it can be cancelled and tried again
+          const kind = sharing ? 'share' : opening ? 'open' : 'save';
+          const end = await queueFile<string | void>(
+            owner,
+            kind,
+            fileTitle,
+            tracking =>
+              kind === 'share'
+                ? shareFile(mediaSource(route), fileTitle, tracking)
+                : kind === 'open'
+                  ? openFile(mediaSource(route), fileTitle, tracking)
+                  : saveFile(mediaSource(route), fileTitle, tracking),
+            {waiting: () => showToast(`Waiting its turn: ${fileTitle}`, false, true)},
+          );
+          if (end.status === 'done') {
+            showToast(kind === 'save' ? `Saved to Downloads: ${end.result}` : null);
+            return true;
+          }
+          showToast(
+            end.status === 'failed'
+              ? end.error || (sharing ? 'Could not share that.' : opening ? 'Could not open that.' : 'Could not save that.')
+              : null,
+            end.status === 'failed',
+          );
+          return false;
+        }
         try {
           if (sharing) {
             await shareFile(mediaSource(route), fileTitle);
@@ -814,12 +863,35 @@ export function SatelliteUiScreen({route, navigation}: Props) {
         if (!picked.length) {
           return false; // the picker was closed: nothing runs
         }
+        if (tracked) {
+          askNotifications();
+          showToast(picked.length > 1 ? `Uploading ${picked.length} files…` : `Uploading ${fileName(picked[0].name, 'upload')}…`, false, true);
+        }
         const result = await runUploads(picked, action, {
           url: (template, fileValue) => {
             const route = resolveTemplate(template, {...scoped, value: fileValue});
             return isSafeRoute(route) ? mediaSource(route).uri : null;
           },
           send: (url, file) => uploadFile(file, {uri: url, headers: mediaSource('').headers}),
+          // listed on the transfers screen, all at once, each sent in turn; a file tried again
+          // there reloads the page once it is in
+          queue: tracked
+            ? queuedUpload(
+                transfers,
+                owner,
+                (url, file, control) =>
+                  nativeTransfer(control, fileName(file.name, 'upload'), tracking =>
+                    uploadFile(file, {uri: url, headers: mediaSource('').headers}, tracking),
+                  ),
+                {
+                  onRetried: () => {
+                    kept.current = null;
+                    store.forgetSatellite().catch(() => undefined);
+                    loadData();
+                  },
+                },
+              )
+            : undefined,
           confirm: (fileValue, message) => {
             const asked = message === undefined ? '' : String(resolve(message as any, {...scoped, value: fileValue}) ?? '');
             return confirmAction(fileValue.name, 'Replace', asked || 'It is already there. Replace it?');
@@ -1038,7 +1110,7 @@ export function SatelliteUiScreen({route, navigation}: Props) {
       }
       return finish(result);
     },
-    [api, name, go, loadData, navigation, showToast, audio, providers, store, mediaSource, satellites, recheck, document, finishAction, gated, openProvided],
+    [api, name, go, loadData, navigation, showToast, audio, providers, store, mediaSource, satellites, recheck, document, finishAction, gated, openProvided, tracked, owner],
   );
 
   /** The secure action (1.2) on these items: one request, and one prompt when the session

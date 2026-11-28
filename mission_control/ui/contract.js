@@ -39,10 +39,11 @@ export const ICONS = new Set([
 // (mission_control/media/), which the play action plays through
 // and the media picker (ui/picker.js), which the pick action chooses through; the audio host
 // also applies every playback and player preference a block's requires may name (gapless,
-// crossfade, the player's theme, density and visualizer)
+// crossfade, the player's theme, density and visualizer); and its own transfers screen
+// (ui/transfers.js), which a document's `transfers` asks for
 export const CLIENT_CAPABILITIES = new Set([
-    "media.audio", "media.audio-crossfade", "media.audio-density", "media.audio-gapless", "media.audio-theme",
-    "media.audio-visualizer", "media.picker",
+    "device.transfers", "media.audio", "media.audio-crossfade", "media.audio-density", "media.audio-gapless",
+    "media.audio-theme", "media.audio-visualizer", "media.picker",
 ]);
 // Satellite capabilities this client has a shared block for, and the
 // protocol versions it speaks
@@ -201,6 +202,13 @@ export function missingRequirements(requires, providers) {
 
 /** The first enabled Satellite that provides `name` in a protocol version
  * this client speaks, from GET /api/catalog's capabilities - or null. */
+/** Whether a document asks for this client's own transfers screen (1.2, change 19): its
+ * `transfers`, never in a protected document, which lists nothing of itself outside it. */
+export function offersTransfers(document) {
+    return Boolean(document && document.transfers === true && document.protected === undefined
+        && CLIENT_CAPABILITIES.has("device.transfers"));
+}
+
 /** Whether this client has the screen a sync action (1.2) opens: the client capability
  * SYNC_CAPABILITIES names for its Satellite capability. */
 export function canOpenSync(action) {
