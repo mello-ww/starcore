@@ -1,5 +1,6 @@
 import React, {memo, useCallback, useEffect, useMemo, useReducer, useRef, useState} from 'react';
-import {ActivityIndicator, Alert, Animated, Clipboard, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ActivityIndicator, Animated, Clipboard, Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {confirmDialog} from '../../components/ConfirmDialog';
 import Icon from 'react-native-vector-icons/Feather';
 import {Glyph, useOwnIcons} from '../../components/Glyph';
 import {Bars, ChartScale, ColumnChart, Meter, Sparkline} from '../../components/charts';
@@ -1845,12 +1846,7 @@ function CodeBlock({block, scope}: {block: UiBlock; scope: Scope}) {
 /** Asks before an action that says to - resolves false when cancelled. `detail`, when given, is
  * shown beneath `message`. */
 export function confirmAction(message: string, label = 'Continue', detail?: string): Promise<boolean> {
-  return new Promise(done => {
-    Alert.alert(message, detail, [
-      {text: 'Cancel', style: 'cancel', onPress: () => done(false)},
-      {text: label, onPress: () => done(true)},
-    ], {cancelable: true, onDismiss: () => done(false)});
-  });
+  return confirmDialog({title: message, message: detail, confirmLabel: label});
 }
 
 const styles = StyleSheet.create({

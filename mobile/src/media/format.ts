@@ -24,3 +24,22 @@ export function bytes(size: number): string {
 export function trackCount(value: number | unknown[]): number {
   return Array.isArray(value) ? value.length : Number(value) || 0;
 }
+
+/** What the full player's header says about where the queue came from. A playback context is a
+ * machine value ("album:<id>", "radio:<id>", "library:downloads"), kept for history and radio
+ * rules, so it is never shown as it is: only what can be named from it, else "Now playing". */
+export function contextLabel(context: string | null | undefined, album?: string | null): string {
+  if (!context) {
+    return 'Now playing';
+  }
+  if (context === 'library:downloads') {
+    return 'Downloads';
+  }
+  if (context.startsWith('radio:')) {
+    return 'Radio';
+  }
+  if (context.startsWith('album:') && album) {
+    return album;
+  }
+  return context.includes(':') ? 'Now playing' : context;
+}

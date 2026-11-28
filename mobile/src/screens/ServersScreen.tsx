@@ -1,6 +1,7 @@
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import React from 'react';
-import {Alert, FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
+import {FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
+import {confirmDialog} from '../components/ConfirmDialog';
 import {useServers} from '../servers/ServersContext';
 import {Button} from '../components/Button';
 import {Surface} from '../components/Surface';
@@ -23,10 +24,12 @@ export function ServersScreen({navigation}: Props) {
   const {color: accent} = useAccent();
 
   const confirmRemove = (id: string, name: string) => {
-    Alert.alert(`Remove "${name}"?`, 'This only forgets it on this device - the server itself is unaffected.', [
-      {text: 'Cancel', style: 'cancel'},
-      {text: 'Remove', style: 'destructive', onPress: () => remove(id)},
-    ]);
+    confirmDialog({
+      title: `Remove "${name}"?`,
+      message: 'This only forgets it on this device - the server itself is unaffected.',
+      confirmLabel: 'Remove',
+      destructive: true,
+    }).then(confirmed => { if (confirmed) { remove(id); } });
   };
 
   return (

@@ -3,6 +3,7 @@ import {BackHandler, StatusBar, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {AuthProvider} from './auth/AuthContext';
+import {ConfirmHost} from './components/ConfirmDialog';
 import {DeveloperModeProvider} from './developer/DeveloperModeContext';
 import {OnboardingNavigator} from './navigation/OnboardingNavigator';
 import {RootNavigator} from './navigation/RootNavigator';
@@ -43,6 +44,7 @@ export default function App() {
       <SafeAreaProvider>
         <AccentProvider>
           <StatusBar barStyle="light-content" backgroundColor={colors.void} />
+          <ConfirmHost />
           <ServersProvider>
             <ActiveServerDeveloperMode>
               <ServersGate />

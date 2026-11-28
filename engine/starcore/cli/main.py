@@ -72,6 +72,7 @@ def run(engine: StarCore):
 
 
 def main():
+    bridge.tolerate_unencodable_output()
     engine = StarCore()
     _install_stop_signals(engine)
     engine.start()

@@ -134,13 +134,18 @@ def _run(engine, argv: list, context) -> runner.Outcome:
 
 # ---------- client side ----------
 
-def main(argv: list) -> int:
+def tolerate_unencodable_output():
+    """A console, or a file the output is redirected to, that can't show a character (the box
+    drawing of the banner on a Windows code page) gets "?" instead of a crash."""
     for stream in (sys.stdout, sys.stderr):
         try:
-            # a console that can't show a character gets "?" instead of a crash
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
+
+
+def main(argv: list) -> int:
+    tolerate_unencodable_output()
     reply = _send(argv)
     if reply is None:
         return _run_here(argv)

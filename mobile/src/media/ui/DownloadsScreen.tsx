@@ -1,5 +1,6 @@
 import React, {useEffect, useReducer} from 'react';
-import {Alert, FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
+import {FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
+import {confirmDialog} from '../../components/ConfirmDialog';
 import {colors, spacing, typography, useAccentStyles} from '../../theme';
 import {useAudioHost} from '../AudioHost';
 import {bytes} from '../format';
@@ -56,10 +57,12 @@ export function DownloadsScreen() {
           {entries.length > 0 && (
             <View style={styles.actions}>
               <Pressable onPress={() => player.playTracks(tracks, 0, 'library:downloads')}><Text style={accentStyle.text}>Play all</Text></Pressable>
-              <Pressable onPress={() => Alert.alert('Remove downloads', 'Remove every downloaded song from this phone?', [
-                {text: 'Cancel', style: 'cancel'},
-                {text: 'Remove', style: 'destructive', onPress: () => downloads.removeAll()},
-              ])}><Text style={styles.danger}>Remove all</Text></Pressable>
+              <Pressable onPress={() => confirmDialog({
+                title: 'Remove downloads',
+                message: 'Remove every downloaded song from this phone?',
+                confirmLabel: 'Remove',
+                destructive: true,
+              }).then(confirmed => { if (confirmed) { downloads.removeAll(); } })}><Text style={styles.danger}>Remove all</Text></Pressable>
             </View>
           )}
         </View>

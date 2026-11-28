@@ -5,6 +5,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {ModalSafeArea} from '../../components/ModalSafeArea';
 import {colors, spacing, touchTarget, typography, useAccent} from '../../theme';
 import {useAudioHost, usePlayerState} from '../AudioHost';
+import {contextLabel} from '../format';
 import {Artwork} from './Artwork';
 import {useAudioAdditions} from './AudioMenu';
 import {DevicesPanel} from './DevicesPanel';
@@ -71,7 +72,7 @@ function PlayerBody() {
       <View style={[styles.screen, {paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing.md}]}>
         <View style={styles.top} {...responder.panHandlers}>
           <Pressable onPress={close} style={styles.touch} accessibilityRole="button" accessibilityLabel="Close the player"><Icon name="chevron-down" size={26} color={colors.text} /></Pressable>
-          <Text numberOfLines={1} style={typography.label}>{remote ? `Playing on ${remote.name}` : state.context ?? 'Now playing'}</Text>
+          <Text numberOfLines={1} style={typography.label}>{remote ? `Playing on ${remote.name}` : contextLabel(state.context, track.album)}</Text>
           {showMenu ? (
             <Pressable onPress={showMenu} style={styles.touch} accessibilityRole="button" accessibilityLabel="Track options"><Icon name="more-vertical" size={22} color={colors.text} /></Pressable>
           ) : (

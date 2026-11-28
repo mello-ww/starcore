@@ -1,7 +1,8 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Alert, BackHandler, Pressable, StyleSheet, Text, View} from 'react-native';
+import {BackHandler, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useAuth} from '../auth/AuthContext';
 import type {UnlockResult} from '../auth/appLock';
+import {confirmDialog} from '../components/ConfirmDialog';
 import {PrimaryButton} from '../components/PrimaryButton';
 import {colors, spacing, typography, useAccentStyles} from '../theme';
 
@@ -71,14 +72,10 @@ export function LockScreen({onBack}: {onBack?: () => void}) {
   }, [onBack]);
 
   const confirmPasswordSignIn = () => {
-    Alert.alert(
-      'Sign in with your password?',
-      'This signs this device out of this server and asks for your StarCore password. Biometric unlock stays turned on.',
-      [
-        {text: 'Cancel', style: 'cancel'},
-        {text: 'Continue', onPress: () => logout()},
-      ],
-    );
+    confirmDialog({
+      title: 'Sign in with your password?',
+      message: 'This signs this device out of this server and asks for your StarCore password. Biometric unlock stays turned on.',
+    }).then(confirmed => { if (confirmed) { logout(); } });
   };
 
   return (

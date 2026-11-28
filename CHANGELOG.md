@@ -29,6 +29,12 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 - `deploy/linux/install.sh` with `STARCORE_MEDIA` set to another folder: the service now
   starts. The unit's write list still named `/srv/starcore`, which systemd refuses to start
   with when that folder doesn't exist; the drop-in now replaces the list instead of adding to it.
+- Android: the full-screen player's header no longer shows a raw playback context
+  (`album:1128ce...`); it names the album, Radio or Downloads, else "Now playing".
+- Android: confirmations (remove a server, remove downloads, sign in with a password, and every
+  action that asks first) use the app's own dark dialog instead of the system's light one.
+- `python -m starcore` started with its output redirected to a file no longer crashes on the
+  banner's box characters under a Windows code page.
 
 ## 0.1.0 - 2026-11-27
 
