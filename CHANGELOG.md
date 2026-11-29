@@ -3,6 +3,15 @@
 All notable changes to StarCore. Versions follow [semver](https://semver.org/); the version
 itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
+## Unreleased
+
+### Fixed
+
+- **The update reminder pointed at the previous release's APK right after an update.** The
+  Engine's check is cached for a day, so an Engine updated to a release published since still
+  reported the older one as the latest, with that release's APK link. An Engine whose version
+  differs from the one that made the cached check now asks GitHub again at once.
+
 ## 0.1.1 - 2026-11-29
 
 Phone backup keeps the capture date, pending transfers, and an update reminder. The Android app

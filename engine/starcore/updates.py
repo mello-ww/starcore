@@ -143,6 +143,10 @@ class UpdateChecker:
             return False
         if self._state.get("repository") != repository:
             return True
+        # an Engine updated since the last check (the release it was updated to is the one
+        # the cache may not know yet) asks again at once, whatever the day's wait
+        if self._state.get("engine") != self._version:
+            return True
         attempted = self._state.get("attempted") or 0
         wait = CHECK_INTERVAL if self._state.get("ok") else RETRY_INTERVAL
         return not isinstance(attempted, (int, float)) or self._clock() - attempted >= wait
@@ -160,7 +164,8 @@ class UpdateChecker:
             outcome = {"ok": False, "error": "could not reach GitHub"}
         with self._lock:
             kept = {} if self._state.get("repository") != repository else {"latest": self._state.get("latest")}
-            self._state = {"repository": repository, "attempted": self._clock(), **kept, **outcome}
+            self._state = {"repository": repository, "engine": self._version, "attempted": self._clock(),
+                           **kept, **outcome}
             self._save()
 
     def _refresh_in_background(self):

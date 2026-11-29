@@ -95,6 +95,14 @@ class CheckerTest(unittest.TestCase):
         self.assertTrue(self.checker()._due())
         self.assertEqual(self.calls, [REPO])
 
+    def test_an_updated_engine_asks_again_at_once(self):
+        self.checker().refresh()
+        self.assertFalse(self.checker()._due())
+        newer = updates.UpdateChecker(FakeConfig(), self.cache, "0.1.1", fetch=lambda repository: [], clock=self.clock)
+        self.assertTrue(newer._due(), "the cache was made before this Engine's own release existed")
+        newer.refresh()
+        self.assertFalse(newer._due())
+
     def test_a_failure_keeps_what_was_known_and_retries_within_the_hour(self):
         self.checker().refresh()
 
