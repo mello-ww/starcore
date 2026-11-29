@@ -47,6 +47,10 @@ FILE_CHUNK = 64 * 1024
 # how long a streamed (non-JSON) request body may go without a byte arriving
 # before the server gives up on it
 RAW_BODY_TIMEOUT = 60
+# the most of a streamed request body the server still reads, and throws away, so that an
+# answer given before the route read all of it reaches the client; past it the connection is
+# closed at once and the client sees it reset
+DRAIN_LIMIT = 4 * 1024 * 1024 * 1024
 
 # headers a reverse proxy adds to say who it is forwarding for. A request from
 # this machine that carries one of them came through a proxy (nginx sets both
@@ -493,15 +497,27 @@ class RequestHandler(BaseHTTPRequestHandler):
             response = handler(request)
         except Exception as error:
             print(f"[WARNING]: route '{segments[1]}' of satellite '{satellite.manifest.name}' failed: {error}")
-            self._send_json({"error": "the satellite could not handle this request"}, status=500)
-            return
+            response = Response(status=500, payload={"error": "the satellite could not handle this request"})
+        else:
+            if not isinstance(response, Response):
+                print(f"[WARNING]: route '{segments[1]}' of satellite '{satellite.manifest.name}' returned no response.")
+                response = Response(status=500, payload={"error": "the satellite returned an invalid response"})
 
-        if not isinstance(response, Response):
-            print(f"[WARNING]: route '{segments[1]}' of satellite '{satellite.manifest.name}' returned no response.")
-            self._send_json({"error": "the satellite returned an invalid response"}, status=500)
-            return
-
+        if raw is not None:
+            self._drain_unread(raw)
         self._send_response(response)
+
+    def _drain_unread(self, raw: RawBody):
+        """A route that answers before it has read the whole body (a conflict, a refusal, a write
+        that failed) leaves the client still sending it. Closing the connection on bytes nobody
+        read resets it, and the client, a browser, the app or a reverse proxy, loses the answer
+        with it: what is left is read and thrown away first, so the answer comes once the client
+        has sent what it announced. A client that waits for `100 Continue` before it sends
+        anything is answered at once instead: it sends no body after a final answer."""
+        expects = self.headers.get("Expect", "").strip().lower() == "100-continue"
+        if expects and raw.untouched:
+            return
+        raw.drain(DRAIN_LIMIT)
 
     # generic satellite lifecycle controls - enable, disable and reload work
     # the same way for every satellite, native or link, so unlike the routes a

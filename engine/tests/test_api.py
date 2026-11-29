@@ -5,6 +5,7 @@ import json
 import time
 import unittest
 
+from starcore.api.response import RawBody
 from tests.support import start_engine, stop_engine
 
 
@@ -195,6 +196,31 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(status, 500)
         self.assertEqual(payload, {"error": "internal error"})
         self.assertIn("C:/secret/path", trace.getvalue())  # the owner still sees what happened
+
+
+class RawBodyTest(unittest.TestCase):
+    """What the server reads of a streamed body a route answered before reading."""
+
+    def body(self, data: bytes) -> RawBody:
+        return RawBody(io.BytesIO(data), len(data))
+
+    def test_drain_reads_what_is_left(self):
+        raw = self.body(b"x" * 200_000)
+        self.assertTrue(raw.untouched)
+        raw.read(10)
+        self.assertFalse(raw.untouched)
+        self.assertTrue(raw.drain(1_000_000))
+        self.assertTrue(raw.finished)
+
+    def test_drain_leaves_a_body_larger_than_its_limit(self):
+        raw = self.body(b"x" * 1000)
+        self.assertFalse(raw.drain(999))
+        self.assertTrue(raw.untouched)
+
+    def test_drain_stops_where_the_body_was_cut(self):
+        raw = RawBody(io.BytesIO(b"x" * 10), 100)
+        self.assertFalse(raw.drain(1000))
+        self.assertTrue(raw.cut)
 
 
 class ShutdownTest(unittest.TestCase):

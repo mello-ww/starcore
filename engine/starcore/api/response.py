@@ -107,6 +107,20 @@ class RawBody:
         """Whether the whole body was read, so the connection can serve the next request."""
         return not self.cut and self._remaining <= 0
 
+    @property
+    def untouched(self) -> bool:
+        """Whether nothing of the body has been read yet."""
+        return not self.cut and self._remaining == self.length
+
+    def drain(self, limit: int) -> bool:
+        """Reads and throws away what is left of the body, when that is at most `limit` bytes.
+        True once all of it has come."""
+        if self._remaining > limit:
+            return False
+        while self.read():
+            pass
+        return self.finished
+
     def __iter__(self):
         while True:
             chunk = self.read()

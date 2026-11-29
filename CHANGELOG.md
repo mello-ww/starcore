@@ -68,6 +68,15 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   action that asks first) use the app's own dark dialog instead of the system's light one.
 - `python -m starcore` started with its output redirected to a file no longer crashes on the
   banner's box characters under a Windows code page.
+- **An upload that a route refuses before reading it now gets its answer.** A file uploaded
+  under a name the folder already has came back as "Broken pipe" on Android and "Failed to
+  fetch" in Mission Control, instead of the question whether to replace it. The route answered
+  409 at once, and the Engine then closed the connection on the bytes it had not read, which
+  resets it, so the client lost the answer. The Engine now reads and discards the rest of such
+  a body (up to 4 GiB) before it answers. This covers every early refusal of a raw body: a
+  conflict, a locked area, a write that failed. A client that waits for `100 Continue` before
+  sending still gets the answer at once. Nothing changes in the apps.
+
 ## 0.1.0 - 2026-11-27
 
 The first stable release. Every Satellite now has only its shared interface (UI contract 1.2)

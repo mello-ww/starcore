@@ -13,7 +13,9 @@ from urllib.parse import urlencode
 import json
 import os
 import shutil
+import socket
 import tempfile
+import time
 import unittest
 
 from tests.support import start_engine, stop_engine
@@ -615,6 +617,46 @@ class FileExplorerApiTest(unittest.TestCase):
             self.with_path("upload", self.directory, name="big.bin"), method="POST", raw=content)
         self.assertEqual(status, 200)
         self.assertEqual((self.directory / "big.bin").read_bytes(), content)
+
+    def send_unread(self, name: str, size: int, expect: bool = False) -> bytes:
+        """POSTs `size` bytes to an upload the route refuses before it reads the body, on a
+        plain socket as a client that keeps sending does, and returns what came back."""
+        connection = socket.create_connection(("127.0.0.1", self.engine.api.port), timeout=10)
+        try:
+            lines = [f"POST {self.with_path('upload', self.directory, name=name)} HTTP/1.1",
+                     "Host: 127.0.0.1", "Content-Type: application/octet-stream", f"Content-Length: {size}"]
+            if expect:
+                lines.append("Expect: 100-continue")
+            connection.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("ascii"))
+            if not expect:
+                chunk = b"x" * 65536
+                for _ in range(size // len(chunk)):
+                    connection.sendall(chunk)
+            answer = b""
+            while b"\r\n\r\n" not in answer:
+                part = connection.recv(65536)
+                if not part:
+                    break
+                answer += part
+            return answer
+        finally:
+            connection.close()
+
+    def test_a_large_conflicting_upload_still_gets_its_answer(self):
+        # answered before its body was read: closing on the unread bytes would reset the
+        # connection, and a client still sending would lose the answer
+        (self.directory / "big.bin").write_bytes(b"old")
+        answer = self.send_unread("big.bin", 16 * 1024 * 1024)
+        self.assertTrue(answer.startswith(b"HTTP/1.0 409"), answer[:80])
+        self.assertEqual((self.directory / "big.bin").read_bytes(), b"old")
+        self.assertEqual([item.name for item in self.directory.iterdir()], ["big.bin"])
+
+    def test_a_client_waiting_for_continue_gets_the_conflict_at_once(self):
+        (self.directory / "big.bin").write_bytes(b"old")
+        started = time.monotonic()
+        answer = self.send_unread("big.bin", 16 * 1024 * 1024, expect=True)
+        self.assertTrue(answer.startswith(b"HTTP/1.0 409"), answer[:80])
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_a_json_body_on_upload_is_rejected(self):
         status, payload = self.json_request(
