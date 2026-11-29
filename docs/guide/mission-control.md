@@ -77,6 +77,21 @@ text for a bug report - nothing about the server's address, accounts or paths. E
 from `/api/status` "build" (`engine/starcore/build_info.py`: the `VERSION` file and Git); see
 `docs/project/releasing.md`.
 
+### About and the update reminder
+
+About also shows the **latest release** the Engine found on GitHub and whether this server is
+behind it, with a link to the release page. When the server is behind, one discreet notice at the
+top of Home says so, with the same link; its cross dismisses it, and it comes back only when
+something else falls behind (a newer release, a new build). Being **ahead** of the latest release
+(a development build) is only noted in About, never a warning. The Android app compares three
+things instead of two - the app, the server and the latest release - and opens the APK itself
+when the release has one (`mobile/README.md`).
+
+The Engine checks GitHub once a day at most; `updates.check = false` turns that off. It is an
+outgoing request from your server, described in `docs/guide/deployment.md` ("The update check").
+The comparison itself is `mission_control/updates.js` and `mobile/src/platform/updates.ts`, both
+tested against `contracts/updates/cases.json`.
+
 ## Developer Mode
 
 The terminal icon at the top right turns Developer Mode on and off. It is off by default and

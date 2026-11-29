@@ -210,6 +210,16 @@ try {
     <p id="banner" class="banner" hidden></p>
 
     <section id="view-overview" class="view home">
+        <!-- one discreet reminder when the server is behind the latest release (updates.js);
+             dismissible, and back only when something else falls behind -->
+        <div class="home-alert update-notice" id="update-notice" role="status" hidden>
+            <span id="update-notice-text"></span>
+            <a class="home-link" id="update-notice-link" href="#" target="_blank" rel="noopener noreferrer">Latest release</a>
+            <button class="sc-icon-button" id="update-notice-dismiss" type="button" title="Dismiss" aria-label="Dismiss">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
+        </div>
+
         <section class="home-status" id="home-status" aria-live="polite">
             <div class="home-status-main">
                 <p class="sc-eyebrow">System</p>
@@ -337,6 +347,12 @@ try {
                 <div><dt>Build date</dt><dd id="about-date">-</dd></div>
             </dl>
             <p class="muted about-note">Mission Control is served by the StarCore Engine, so they share one version.</p>
+            <dl class="facts" id="about-updates">
+                <div><dt>Latest release</dt><dd id="about-latest">-</dd></div>
+                <div><dt>Update status</dt><dd id="about-update-state">-</dd></div>
+            </dl>
+            <p class="muted about-note" id="about-update-note"></p>
+            <p class="about-note"><a class="home-link about-release-link" id="about-release-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Open the latest release on GitHub</a></p>
             <div>
                 <button id="about-copy" class="button" type="button">Copy build info</button>
                 <span id="about-copied" class="muted" role="status" hidden>Copied</span>

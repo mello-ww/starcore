@@ -1,0 +1,16 @@
+{
+  "note": "Shared by mission_control/updates.js and mobile/src/platform/updates.ts: app, engine and latest in, the ids of what is behind and the number of 'ahead' notes out. app is null for Mission Control.",
+  "cases": [
+    {"name": "everything level", "app": {"version": "0.1.0", "build": 237}, "engine": {"version": "0.1.0", "build": 237}, "latest": {"version": "0.1.0"}, "behind": [], "ahead": 0},
+    {"name": "app a few builds behind its server", "app": {"version": "0.1.0", "build": 233}, "engine": {"version": "0.1.0", "build": 237}, "latest": {"version": "0.1.0"}, "behind": ["app-behind-server"], "ahead": 0},
+    {"name": "server behind its app", "app": {"version": "0.1.0", "build": 240}, "engine": {"version": "0.1.0", "build": 237}, "latest": null, "behind": ["server-behind-app"], "ahead": 0},
+    {"name": "an unknown build is never a difference", "app": {"version": "0.1.0", "build": null}, "engine": {"version": "0.1.0", "build": 237}, "latest": null, "behind": [], "ahead": 0},
+    {"name": "version wins over build", "app": {"version": "0.2.0", "build": 100}, "engine": {"version": "0.1.0", "build": 300}, "latest": null, "behind": ["server-behind-app"], "ahead": 0},
+    {"name": "both behind a newer release", "app": {"version": "0.1.0", "build": 237}, "engine": {"version": "0.1.0", "build": 237}, "latest": {"version": "0.1.1"}, "behind": ["app-behind-release", "server-behind-release"], "ahead": 0},
+    {"name": "only the server behind a release", "app": {"version": "0.2.0", "build": 1}, "engine": {"version": "0.1.0", "build": 1}, "latest": {"version": "0.2.0"}, "behind": ["server-behind-app", "server-behind-release"], "ahead": 0},
+    {"name": "ahead of the release is information only", "app": {"version": "0.2.0", "build": 5}, "engine": {"version": "0.2.0", "build": 5}, "latest": {"version": "0.1.0"}, "behind": [], "ahead": 2},
+    {"name": "a pre-release is before its release", "app": {"version": "0.1.0-rc.1", "build": 9}, "engine": {"version": "0.1.0-rc.1", "build": 9}, "latest": {"version": "0.1.0"}, "behind": ["app-behind-release", "server-behind-release"], "ahead": 0},
+    {"name": "web: only the server against the release", "app": null, "engine": {"version": "0.1.0", "build": 237}, "latest": {"version": "0.1.1"}, "behind": ["server-behind-release"], "ahead": 0},
+    {"name": "no usable release", "app": {"version": "0.1.0", "build": 1}, "engine": {"version": "0.1.0", "build": 1}, "latest": {"version": "nightly"}, "behind": [], "ahead": 0}
+  ]
+}

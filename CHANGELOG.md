@@ -7,6 +7,16 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
 ### Added
 
+- **Update reminder, on both clients.** The Engine reports the latest GitHub release in
+  `/api/status` "updates", checked at most once a day, cached, off with `updates.check = false`
+  (or `STARCORE_UPDATE_CHECK=0`) - an outgoing request from a self-hosted server, described in
+  `docs/guide/deployment.md`. Mission Control and the Android app compare the app, the server and
+  the latest release (the Engine's and the app's build number are the same `git rev-list --count`
+  counter): About shows where each stands and one dismissible notice on Home says what is behind,
+  linking the release page - and the APK itself on Android. Being ahead is information only. The
+  comparison is shared (`mission_control/updates.js`, `mobile/src/platform/updates.ts`,
+  `contracts/updates/cases.json`).
+
 - **Transfers in File Explorer and Photos (UI contract 1.2 change 19).** A round download
   button at the top right of each one, on both clients, opens the list of its downloads,
   shares, opened files and uploads: what runs and waits, with its progress, then the last
@@ -58,7 +68,6 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   action that asks first) use the app's own dark dialog instead of the system's light one.
 - `python -m starcore` started with its output redirected to a file no longer crashes on the
   banner's box characters under a Windows code page.
-
 ## 0.1.0 - 2026-11-27
 
 The first stable release. Every Satellite now has only its shared interface (UI contract 1.2)

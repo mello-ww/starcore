@@ -85,7 +85,9 @@ class DeveloperSettingsTest(unittest.TestCase):
     def test_engine_server_settings_are_developer_settings(self):
         settings = self.settings("/api/configuration")
         self.assertTrue(settings)
-        self.assertTrue(all(setting["developer"] is True for setting in settings.values()))
+        # the update check is the one everyday setting: a switch the owner may want without Developer Mode
+        self.assertTrue(all(setting["developer"] is True for key, setting in settings.items() if key != "check"))
+        self.assertIs(settings["check"]["developer"], False)
 
     # ---------- never a permission ----------
 

@@ -21,6 +21,9 @@ port = {port}
 
 [satellites]
 services = {services}
+
+[updates]
+check = false
 """
 
 

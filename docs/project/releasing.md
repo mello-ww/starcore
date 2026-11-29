@@ -32,6 +32,13 @@ guessed. None of this includes a server address, account, path or token, so "Cop
 in Mission Control (Configuration > About) and in the Android app (Settings > About) is safe to
 paste into a public bug report.
 
+The Engine's build and the app's are **the same counter** (`git rev-list --count HEAD` on both
+sides), so the clients compare them directly when the version is the same: an app at build 233
+against a server at build 237 is behind its server. Against the latest GitHub release only the
+version is compared (a release does not carry a build number), so publish every release with a
+new `VERSION`, and attach the APK (named `*.apk`) for the app's download link to find it. A
+shallow clone has a smaller count; keep the server's checkout complete.
+
 To start the next release, change `VERSION`, `engine/pyproject.toml` (then `uv lock` in
 `engine/`) and `mobile/package.json` + the two root entries of `mobile/package-lock.json`, and
 add a `CHANGELOG.md` section.

@@ -27,6 +27,13 @@ Mobile UI  ->  Existing StarCore API  ->  StarCore Engine  ->  Satellites
   Console and Config tabs and anything a Satellite marks `developer: true`. A display
   preference only - see docs/satellites/README.md, "Developer Mode".
 
+- An update reminder (`src/components/UpdateNotice.tsx`, `src/platform/updates.ts`): it compares
+  this app's build, the connected server's and the latest GitHub release the server reports
+  (`/api/status` "updates"). Settings > About shows where each stands; one dismissible notice on
+  Home says when the app or the server is behind, linking the APK of the latest release (or its
+  page). Being ahead is only a note. The server's once-a-day check can be turned off
+  (`docs/guide/deployment.md`, "The update check").
+
 Not built yet: notifications, an iOS build and a light theme.
 
 ## Prerequisites

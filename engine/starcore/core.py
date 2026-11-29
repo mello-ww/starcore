@@ -36,6 +36,7 @@ class SatelliteError(Exception):
 
 
 from . import build_info, runtime_paths
+from .updates import UpdateChecker
 from .auth import AuthStore
 from .engine_config import Configuration
 from .satellite_loader import SatelliteLoader, SatelliteLoadError
@@ -86,6 +87,10 @@ class StarCore:
         # cleared once the administrator exists) - see
         # RequestHandler._handle_auth_setup
         self.setup_code = None
+        # the latest GitHub release, checked at most once a day and only while running,
+        # unless updates.check is false - see starcore/updates.py
+        self.updates = UpdateChecker(self.config, runtime_paths.data_dir() / "updates.json",
+                                     build_info.read_version())
         # state-changing and refused commands - see starcore/cli/audit.py
         self.audit = AuditLog(runtime_paths.data_dir() / "audit.log")
         # set only while the one-shot CLI may reach this process - see
@@ -386,6 +391,8 @@ class StarCore:
             "commands": len(self.command_registry.all()),
             # version, channel, build number, commit and date - see build_info.py
             "build": build_info.info(),
+            # the latest published release, for the clients to compare - see updates.py
+            "updates": self.updates.snapshot(refresh=self._running),
             "mission_control": {
                 "enabled": self.mission_control_enabled,
                 "running": self.api.running,

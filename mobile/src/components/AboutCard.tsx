@@ -1,9 +1,11 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 // core Clipboard: deprecated in favour of a separate package, but still
 // shipped and working in React Native 0.73 - not worth a new native dependency
-import {Clipboard, StyleSheet, Text, View} from 'react-native';
+import {Clipboard, Linking, StyleSheet, Text, View} from 'react-native';
 import {useAuth} from '../auth/AuthContext';
+import {assessStatus} from './UpdateNotice';
 import {
+  AppBuildInfo,
   appBuildInfo,
   buildInfoReport,
   commitLabel,
@@ -36,6 +38,7 @@ export function AboutCard() {
   const [engine, setEngine] = useState<EngineBuildInfo | null>(null);
   const [engineError, setEngineError] = useState<string | undefined>();
   const [copied, setCopied] = useState(false);
+  const [body, setBody] = useState<any>(null);
 
   useEffect(() => {
     let live = true;
@@ -46,6 +49,7 @@ export function AboutCard() {
           return;
         }
         const build = status === 200 ? parseEngineBuild(body?.build) : null;
+        setBody(status === 200 ? body : null);
         setEngine(build);
         setEngineError(status !== 200 ? 'unreachable' : build ? undefined : 'version not reported');
       })
@@ -96,10 +100,56 @@ export function AboutCard() {
         </Text>
       )}
 
+      {body ? <UpdatesSection status={body} app={app} /> : null}
+
       <View style={styles.actions}>
         <Button title={copied ? 'Copied' : 'Copy build info'} variant="secondary" onPress={copy} />
       </View>
     </Surface>
+  );
+}
+
+/** Updates: this app, the server and the latest release side by side, and where to get the
+ * release. Behind is worded as a warning; ahead (a development build) is only a note. */
+function UpdatesSection({status, app}: {status: any; app: AppBuildInfo}) {
+  const {updates, result} = useMemo(() => assessStatus(status, app), [status, app]);
+  const latest = updates?.latest ?? null;
+  let state = 'Up to date';
+  let note = '';
+  if (result.behind.length) {
+    state = 'Behind';
+    note = result.behind.map(item => item.text).join(' ');
+  } else if (!updates || !updates.enabled) {
+    state = 'Check off';
+    note = 'This server does not check GitHub for releases (updates.check is off), so only the app and the server are compared.';
+  } else if (!latest) {
+    state = 'Not checked yet';
+    note = 'The server has not found the latest release yet.';
+  } else if (result.ahead.length) {
+    state = 'Ahead';
+    note = result.ahead.join(' ');
+  }
+  return (
+    <>
+      <Text style={type.title}>Updates</Text>
+      <View style={styles.facts}>
+        <Fact label="Latest release" value={latest ? latest.version : 'unknown'} testID="about-latest" />
+        <Fact label="Update" value={state} testID="about-update-state" />
+      </View>
+      {note ? (
+        <Text style={type.caption} testID="about-update-note">
+          {note}
+        </Text>
+      ) : null}
+      {latest ? (
+        <View style={styles.actions}>
+          {latest.apkUrl ? (
+            <Button title="Download the APK" onPress={() => Linking.openURL(latest.apkUrl as string).catch(() => undefined)} />
+          ) : null}
+          <Button title="Release page" variant="secondary" onPress={() => Linking.openURL(latest.url).catch(() => undefined)} />
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -122,6 +172,6 @@ const styles = StyleSheet.create({
   fact: {minWidth: '40%', gap: 2},
   factLabel: {color: palette.text3, fontSize: 11, fontWeight: '600', letterSpacing: 1.2, textTransform: 'uppercase'},
   factValue: {color: palette.text, fontFamily: fonts.mono, fontSize: 13},
-  actions: {flexDirection: 'row'},
+  actions: {flexDirection: 'row', flexWrap: 'wrap', gap: space.md},
   footnote: {color: palette.text3, fontFamily: fonts.mono, fontSize: 11, textAlign: 'center', opacity: 0.7},
 });

@@ -578,9 +578,83 @@ async function handleCopyBuildInfo() {
     handleCopyBuildInfo.timer = setTimeout(() => { note.hidden = true; }, 2500);
 }
 
+// ---------- updates reminder ----------
+// The Engine reports the latest GitHub release (engine/starcore/updates.py); Mission Control is
+// served by that same Engine, so the only comparison here is the server against the release.
+// updates.js holds the comparison the Android app shares.
+
+const UPDATE_DISMISSED_KEY = "starcore.updateNoticeDismissed";
+let updateAssessment = null;
+
+function readDismissedUpdate() {
+    try {
+        return localStorage.getItem(UPDATE_DISMISSED_KEY);
+    } catch (error) {
+        return null;
+    }
+}
+
+async function renderUpdates(status) {
+    const updates = status.updates;
+    const module = await import("/updates.js").catch(() => null);
+    if (!module || !status.build) {
+        return;
+    }
+    const latest = updates && updates.latest ? updates.latest : null;
+    const result = module.assess({ engine: { version: status.build.version, build: status.build.build }, latest });
+    const links = module.releaseLinks(latest);
+    updateAssessment = result;
+
+    let state = "Up to date";
+    let note = "";
+    if (!updates || updates.enabled === false) {
+        state = "Check off";
+        note = "The update check is turned off (Configuration > updates.check), so this server never asks GitHub.";
+    } else if (!latest) {
+        state = updates.error ? "Not checked" : "Checking";
+        note = updates.error ? "GitHub could not be reached; the check retries within the hour." : "";
+    } else if (result.behind.length) {
+        state = "Behind";
+        note = result.behind.map((item) => item.text).join(" ");
+    } else if (result.ahead.length) {
+        state = "Ahead";
+        note = result.ahead.join(" ");
+    }
+    setText("about-latest", latest ? latest.version : "-");
+    setText("about-update-state", state);
+    setText("about-update-note", note);
+    const aboutLink = document.getElementById("about-release-link");
+    aboutLink.hidden = !links.page;
+    if (links.page) {
+        aboutLink.href = links.page;
+    }
+
+    const notice = document.getElementById("update-notice");
+    const show = result.behind.length > 0 && readDismissedUpdate() !== result.signature;
+    notice.hidden = !show;
+    if (show) {
+        setText("update-notice-text", result.behind.map((item) => item.text).join(" "));
+        const link = document.getElementById("update-notice-link");
+        link.hidden = !links.page;
+        if (links.page) {
+            link.href = links.page;
+        }
+    }
+}
+
+document.getElementById("update-notice-dismiss").addEventListener("click", () => {
+    try {
+        localStorage.setItem(UPDATE_DISMISSED_KEY, updateAssessment ? updateAssessment.signature : "");
+    } catch (error) {
+        // storage refused: the notice just comes back on the next load
+    }
+    document.getElementById("update-notice").hidden = true;
+});
+
 function renderCore(status) {
     document.title = `${status.engine} Mission Control`;
     renderBuild(status.build);
+    renderUpdates(status);
 
     const state = document.getElementById("core-state");
     state.textContent = status.running ? "running" : "stopped";

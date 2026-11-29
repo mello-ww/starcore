@@ -18,6 +18,9 @@ The Engine currently serves an HTTP API. It is started with the Core and configu
 
 ```
 GET  /api/status                  current Core status, including "build": {version, channel, build, commit, dirty, date}
+                                  and "updates": {enabled, repository, checked, error, latest: {version, prerelease,
+                                  url, apk_url, published} | null} - the latest GitHub release, cached for a day
+                                  (docs/guide/deployment.md, "The update check")
 GET  /api/satellites              every loaded Satellite, and the catalog revision
 GET  /api/satellites/<name>       a single Satellite, matched case-insensitively
 GET  /api/catalog                 the UI contract this Engine speaks and every Satellite capability's providers
@@ -237,6 +240,11 @@ and `request.raw` is a `RawBody` the handler reads in chunks (`request.raw.read(
 never buffered whole into memory. This is what lets a Satellite accept a file upload as a
 raw request body (see File Explorer's `upload` route) without a second, JSON-only dispatch
 path or a second body-parsing implementation.
+A handler may answer without reading the body at all, for example a conflict or a refusal. The
+server then reads and discards what is left of it before it sends the answer (up to
+`DRAIN_LIMIT`, 4 GiB), because closing the connection on unread bytes resets it, and a client
+still sending would lose the answer. A client that sent `Expect: 100-continue` and is still
+waiting is answered at once, since it sends nothing after a final answer.
 
 Errors are returned as `{"error": "..."}` with an HTTP status: `400` for a malformed request body, `404` for an unknown endpoint or Satellite, `405` for a method a given endpoint doesn't support. The API exposes no way to run arbitrary code or shell commands - only registered commands can be executed.
 

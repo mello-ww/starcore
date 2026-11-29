@@ -8,6 +8,7 @@ import {useAuth} from '../auth/AuthContext';
 import {AccentCustomColor} from '../components/AccentCustomColor';
 import {DeveloperModeButton} from '../developer/DeveloperModeButton';
 import {TopBarSlot} from '../components/TopBarSlot';
+import {UpdateNotice} from '../components/UpdateNotice';
 import {useDeveloperMode} from '../developer/DeveloperModeContext';
 import {SatellitesApi} from '../satellites/api';
 import {STATUS_LABELS, satelliteIcon, statusDotColor as dotColor} from '../satellites/icons';
@@ -172,6 +173,8 @@ export function HomeScreen() {
             <AccentCustomColor />
           </View>
         )}
+
+        {status && <UpdateNotice status={status} />}
 
         <View style={styles.statusCard}>
           <DotMatrix />

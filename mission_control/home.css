@@ -781,6 +781,18 @@ body[data-route="overview"] #updated {
     font-size: 0.8rem;
 }
 
+.update-notice {
+    margin-bottom: 12px;
+}
+
+.update-notice[hidden] {
+    display: none;
+}
+
+.about-release-link {
+    margin-left: 0;
+}
+
 #about-copied {
     margin-left: 0.6rem;
     font-size: 0.8rem;

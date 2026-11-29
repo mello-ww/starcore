@@ -8,3 +8,10 @@ port = 8080
 
 [satellites]
 directory = "../satellites"
+
+[updates]
+# Once a day the Engine asks GitHub's public API for the latest release, so Mission Control
+# and the Android app can say when they or the server are behind. That is an outgoing request
+# from this server (no account, address or version is sent); set check = false to stop it.
+check = true
+repository = "mello-ww/starcore"

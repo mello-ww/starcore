@@ -43,6 +43,14 @@ def _validate_bool(value) -> bool:
     raise ConfigurationError(f"'{value}' is not a valid true/false value")
 
 
+def _validate_repository(value) -> str:
+    from .updates import REPOSITORY
+    text = str(value).strip()
+    if not REPOSITORY.match(text):
+        raise ConfigurationError("repository must look like owner/name")
+    return text
+
+
 # the settings the CLI 'config' command and Mission Control's Configuration page
 # can inspect and change - deliberately just [server] for now, kept generic so
 # adding another section later doesn't require touching the CLI or the API
@@ -81,6 +89,17 @@ SETTINGS = {
         "validate": _validate_optional_path,
         "description": "Path to the TLS private key file (PEM), used when https_enabled is true",
         "restart_required": True,
+        "developer": True,
+    },
+    ("updates", "check"): {
+        "validate": _validate_bool,
+        "description": "Once a day, ask GitHub for the latest release (an outgoing request from this server) to remind when something is behind",
+        "restart_required": False,
+    },
+    ("updates", "repository"): {
+        "validate": _validate_repository,
+        "description": "The GitHub repository (owner/name) whose latest release the update check reads",
+        "restart_required": False,
         "developer": True,
     },
 }

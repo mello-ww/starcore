@@ -223,6 +223,32 @@ already tracked, and every `config.toml` you already have already has every key 
 is a no-op for an existing install: nothing in your `config.toml` files changes the first time you
 restart on this version.
 
+### The update check (an outgoing request)
+
+StarCore is self-hosted and otherwise only talks to the devices you connect. **One thing is the
+exception:** while it runs, the Engine asks GitHub's public API for the latest release of the
+project, so Mission Control and the Android app can remind you when something is behind
+(`docs/guide/mission-control.md`, "About and the update reminder").
+
+- **What is sent:** one HTTPS `GET https://api.github.com/repos/<updates.repository>/releases`,
+  with a fixed `User-Agent: StarCore-update-check`. No account, address, version or installation
+  identifier is in it; GitHub sees the server's IP address, as for any request.
+- **How often:** at most once a day. The answer is cached in the data directory (`updates.json`),
+  so a restart does not ask again; a failed check is retried after an hour. A request never waits
+  for it.
+- **Turn it off:** in `engine/config.toml`, `[updates]` `check = false` (also in Mission Control's
+  Configuration page, or `config updates.check false`; no restart needed), or start the process
+  with `STARCORE_UPDATE_CHECK=0` (containers). Then nothing is sent and nothing is cached; the
+  clients still compare the app with the server, just not with the latest release.
+- **Which repository:** `updates.repository` (`owner/name`), `"mello-ww/starcore"` by default,
+  the project's own public releases. Point it at a fork to follow that instead.
+
+```toml
+[updates]
+check = true
+repository = "mello-ww/starcore"
+```
+
 ## Persistent data
 
 Each Satellite that stores anything keeps it under its own `data/` directory by default (`satellites/native/photo/data/`, `satellites/native/music/data/` - see `.gitignore`), resolved relative to the Satellite's own location, not the working directory or the platform. This is unchanged by this milestone and identical on Windows and Linux.
