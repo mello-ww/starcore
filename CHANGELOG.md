@@ -3,7 +3,11 @@
 All notable changes to StarCore. Versions follow [semver](https://semver.org/); the version
 itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
-## Unreleased
+## 0.1.1 - 2026-11-29
+
+Phone backup keeps the capture date, pending transfers, and an update reminder. The Android app
+needs the new APK; the server updates with `install.sh --update`. See
+`docs/releases/v0.1.1.md`.
 
 ### Added
 
@@ -76,6 +80,10 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   a body (up to 4 GiB) before it answers. This covers every early refusal of a raw body: a
   conflict, a locked area, a write that failed. A client that waits for `100 Continue` before
   sending still gets the answer at once. Nothing changes in the apps.
+- **A file or folder named with parentheses can be acted on.** Both clients now encode a route
+  binding's `! ' ( ) *` too (`encodeRouteValue` in each contract module), since
+  `encodeURIComponent` leaves them as they are and the route check refused them. The contract
+  itself is unchanged.
 
 ## 0.1.0 - 2026-11-27
 
