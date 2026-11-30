@@ -210,7 +210,8 @@ def version_arguments(ffmpeg: str, source, destination, profile: dict, copy_audi
 def encode_version(source, destination, profile: dict, duration=None, started=None) -> bool:
     """Writes one version of `source` at `destination`. The sound is copied when it is one an
     MP4 is played with everywhere (_COPIED_AUDIO), and encoded otherwise, or when FFmpeg
-    refuses the copy. `started` is given each FFmpeg process as it begins, so a caller can stop it.
+    refuses the copy. `started` is given each FFmpeg process as it begins, so a caller can stop
+    it; when it answers False, the process is stopped at once and no other is started.
 
     False, with nothing left at `destination`, when FFmpeg is missing, fails both times, is
     stopped, or takes too long."""
@@ -219,16 +220,21 @@ def encode_version(source, destination, profile: dict, duration=None, started=No
     if ffmpeg is None or not Path(source).is_file():
         return False
 
-    description = _describe(ffmpeg, source)
+    description = _describe(ffmpeg, source, started)
+    if description is None:
+        return False
     tone_map = any(transfer in description for transfer in _HDR_TRANSFERS) and _can_tone_map(ffmpeg)
     sound = _AUDIO_STREAM.search(description)
     detail = ""
     for copy_audio in ((True, False) if sound is None or sound.group(1) in _COPIED_AUDIO else (False,)):
         arguments = version_arguments(ffmpeg, source, destination, profile, copy_audio, tone_map)
-        finished, detail = _run_quietly(arguments, _version_timeout(duration), started)
-        if finished and destination.is_file() and destination.stat().st_size > 0:
+        state, detail = _run_quietly(arguments, _version_timeout(duration), started)
+        if state == "done" and destination.is_file() and destination.stat().st_size > 0:
             return True
         destination.unlink(missing_ok=True)
+        if state != "failed":
+            # stopped by the caller, or far too long: a second run would only do the same
+            break
 
     print(f"[WARNING]: a lighter version of {source} could not be made ({detail[-200:] or 'FFmpeg failed'}).")
     return False
@@ -242,7 +248,9 @@ def _version_timeout(duration) -> float:
 
 
 def _run_quietly(arguments: list, timeout: float, started=None) -> tuple:
-    """Runs FFmpeg below the server's own priority. (whether it ended well, its last words)."""
+    """Runs a process below the server's own priority: (how it ended, what it said on its error
+    stream). How it ended is "done", "failed", "timeout", or "stopped" when `started`, which is
+    given the process as it begins, answered False: it is then killed before it does anything."""
     options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.PIPE}
     if os.name == "nt":
         options["creationflags"] = subprocess.BELOW_NORMAL_PRIORITY_CLASS
@@ -253,27 +261,30 @@ def _run_quietly(arguments: list, timeout: float, started=None) -> tuple:
     try:
         process = subprocess.Popen(arguments, **options)
     except OSError as error:
-        return False, str(error)
+        return "failed", str(error)
     try:
-        if started is not None:
-            started(process)
+        if started is not None and started(process) is False:
+            process.kill()
+            process.communicate()
+            return "stopped", ""
         _, errors = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         process.kill()
         process.communicate()
-        return False, "it took too long"
-    return process.returncode == 0, errors.decode(errors="replace").strip()
+        return "timeout", "it took too long"
+    return ("done" if process.returncode == 0 else "failed"), errors.decode(errors="replace").strip()
 
 
-def _describe(ffmpeg: str, source) -> bytes:
+def _describe(ffmpeg: str, source, started=None):
     """What FFmpeg says of the file's streams (it needs no ffprobe): read for the sound's
-    codec and for an HDR picture. Empty when it can't be asked."""
-    try:
-        answer = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-i", f"file:{source}"],
-                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return b""
-    return answer.stderr
+    codec and for an HDR picture. Empty when it can't be asked, None when `started` stopped it:
+    this look holds the file open too, so a caller can stop it like an encode."""
+    state, said = _run_quietly([ffmpeg, "-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-i", f"file:{source}"],
+                               60, started)
+    if state == "stopped":
+        return None
+    # with no output named FFmpeg ends "badly", having said what was asked of it
+    return said.encode() if state in ("done", "failed") else b""
 
 
 def _can_tone_map(ffmpeg: str) -> bool:

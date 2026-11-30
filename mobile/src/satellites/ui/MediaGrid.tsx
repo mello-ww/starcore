@@ -1847,13 +1847,18 @@ function ViewerPage({
   // one was, paused if it was: the player is a new one, sought once it has loaded
   const player = useRef<VideoRef>(null);
   const progress = useRef(0);
+  // whether the person has it playing: what they asked for, not what the player manages to do
+  // (a video that stalls on a slow connection, or is being sought, reports "not playing" too)
   const wasPlaying = useRef(true);
+  const buffering = useRef(false);
   const resume = useRef<{at: number; paused: boolean} | null>(null);
   const address = video ? (video as {uri?: string}).uri : undefined;
   const lastAddress = useRef(address);
   if (lastAddress.current !== address) {
     resume.current = active && lastAddress.current !== undefined ? {at: progress.current, paused: !wasPlaying.current} : null;
     lastAddress.current = address;
+    // the new player says for itself when it waits
+    buffering.current = false;
   }
   useEffect(() => {
     if (!active) {
@@ -1861,6 +1866,7 @@ function ViewerPage({
       resume.current = null;
       progress.current = 0;
       wasPlaying.current = true;
+      buffering.current = false;
     }
   }, [active]);
   // a protected document's pictures come from memory (videos stream, kept nowhere)
@@ -1882,8 +1888,13 @@ function ViewerPage({
             onProgress={event => {
               progress.current = event.currentTime;
             }}
+            onBuffer={event => {
+              buffering.current = event.isBuffering;
+            }}
             onPlaybackStateChanged={event => {
-              wasPlaying.current = event.isPlaying;
+              if (event.isPlaying || (!buffering.current && !event.isSeeking)) {
+                wasPlaying.current = event.isPlaying;
+              }
             }}
             onLoad={() => {
               const kept = resume.current;

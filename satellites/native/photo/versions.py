@@ -12,6 +12,7 @@ from pathlib import Path
 import os
 import re
 import secrets
+import shutil
 import threading
 import time
 
@@ -97,8 +98,16 @@ def _positive(value) -> bool:
 
 GIGABYTE = 1024 ** 3
 DEFAULT_LIMIT_GB = 100
-# before a version FFmpeg couldn't make is tried again (unless FFmpeg itself changed)
-RETRY_SECONDS = 300
+# before a version FFmpeg couldn't make is tried again (unless FFmpeg itself changed): after
+# its first failure, its second, and every one after that. A video FFmpeg can't convert, or an
+# FFmpeg that can't encode at all, then costs a try a day instead of two every few minutes.
+RETRY_DELAYS = (300, 3600, 86400)
+# after this many failures a version no longer counts as one being made: it is still tried,
+# but the library's note stops waiting for it
+GIVE_UP_AFTER = 3
+# no version is made while the library's disk has less than this free: the versions are a
+# convenience, the room is the library's own (its originals, its index)
+FREE_RESERVE_BYTES = 5 * 1024 ** 3
 # how long the worker sleeps with nothing to do before it looks at the whole library again
 IDLE_SECONDS = 300
 # how long a release waits for the FFmpeg it stopped to let go of its file
@@ -106,6 +115,10 @@ STOP_SECONDS = 10
 
 _VERSION_FILE = re.compile(r"^([0-9a-f]+)-([0-9a-z]+)\.mp4$")
 _PART_FILE = re.compile(r"^\.([0-9a-f]+)-[0-9a-z]+\.[0-9a-f]+\.part$")
+
+
+def _now() -> float:
+    return time.monotonic()
 
 
 class VersionBusy(Exception):
@@ -129,7 +142,7 @@ class VideoVersions:
         self._made = {}        # (photo id, version name) -> its size on disk
         self._removed = {}     # the same, for versions the disk limit removed: their real size is still known
         self._queue = deque()  # photo ids, the next first
-        self._failures = {}    # (photo id, version name) -> (the FFmpeg tried, when)
+        self._failures = {}    # (photo id, version name) -> (the FFmpeg tried, when, how many times)
         self._running = None   # the encode in progress: {"id", "process", "cancelled", "part"}
         self._inside = None    # the ids under the disk limit, until something changes
         self._refill_due = False
@@ -189,12 +202,16 @@ class VideoVersions:
         many have all of theirs, and whether the limit keeps some videos without any."""
         wanted = ready = 0
         limit_reached = False
+        if not self.available:
+            # nothing is being made, so nothing is waited for
+            return {"wanted": 0, "ready": 0, "limit_reached": False}
         with self._lock:
             inside = self._inside_ids()
             for photo in self._videos():
                 if photo.get("trashed_at"):
                     continue
-                needed = [name for name in names_for(photo) if not is_light(photo, name)]
+                needed = [name for name in names_for(photo)
+                          if not is_light(photo, name) and not self._given_up(photo["id"], name)]
                 if not needed:
                     continue
                 if photo["id"] not in inside:
@@ -203,6 +220,13 @@ class VideoVersions:
                 wanted += 1
                 ready += all((photo["id"], name) in self._made for name in needed)
         return {"wanted": wanted, "ready": ready, "limit_reached": limit_reached}
+
+    def short_of_space(self) -> bool:
+        """Whether the library's disk is too full for another version to be made."""
+        try:
+            return shutil.disk_usage(self.library.root).free < FREE_RESERVE_BYTES
+        except OSError:
+            return False
 
     # ---------- the queue ----------
 
@@ -247,7 +271,7 @@ class VideoVersions:
     def run_next(self) -> bool:
         """Makes one version: the first one missing of the first video waiting. False when
         there was nothing to make."""
-        if not self.available:
+        if not self.available or self.short_of_space():
             return False
         while True:
             with self._lock:
@@ -286,10 +310,16 @@ class VideoVersions:
                     del self._made[key]
                 else:
                     remaining.append(key[1])
+            folder = self.root / photo_id[:2]
+            if folder.is_dir():
+                # and by what is on the disk, in case a version is there that this store never
+                # recorded: nothing of the video may stay
+                for stray in folder.glob(f"{photo_id}-*.mp4"):
+                    if not _delete(stray) and stray.name not in remaining:
+                        remaining.append(stray.name)
             for known in (self._failures, self._removed):
                 for key in [key for key in known if key[0] == photo_id]:
                     del known[key]
-            folder = self.root / photo_id[:2]
             if folder.is_dir():
                 for part in folder.glob(f".{photo_id}-*.part"):
                     if not _delete(part):
@@ -388,21 +418,27 @@ class VideoVersions:
                 if made and not cancelled and photo_id in self.library._photos and part.is_file():
                     os.replace(part, target)
                     self._made[(photo_id, name)] = target.stat().st_size
+                    self._failures.pop((photo_id, name), None)
                     self._inside = None
                     self._evict()
                     return
                 _delete(part)
                 if not cancelled:
-                    self._failures[(photo_id, name)] = (videos._load_ffmpeg(), time.monotonic())
+                    binary = videos._load_ffmpeg()
+                    before = self._failures.get((photo_id, name))
+                    count = before[2] + 1 if before is not None and before[0] == binary else 1
+                    self._failures[(photo_id, name)] = (binary, _now(), count)
 
-    def _started(self, process) -> None:
+    def _started(self, process):
+        """Told of each FFmpeg an encode starts. False when the encode was cancelled meanwhile
+        (its video left, or the server is stopping): the process is then stopped by its
+        starter, and no other is started for this encode."""
         with self._lock:
             running = self._running
-            if running is None:
-                return
+            if running is None or running["cancelled"]:
+                return False
             running["process"] = process
-            if running["cancelled"]:
-                _stop(process, wait=False)
+            return True
 
     def _offered(self, photo: dict) -> bool:
         if photo.get("media_type") != "video" or photo.get("trashed_at") or not self.available:
@@ -420,8 +456,14 @@ class VideoVersions:
         failure = self._failures.get((photo_id, name))
         if failure is None:
             return False
-        binary, when = failure
-        return videos._load_ffmpeg() == binary and time.monotonic() - when < RETRY_SECONDS
+        binary, when, count = failure
+        delay = RETRY_DELAYS[min(count, len(RETRY_DELAYS)) - 1]
+        return videos._load_ffmpeg() == binary and _now() - when < delay
+
+    def _given_up(self, photo_id: str, name: str) -> bool:
+        """A version this FFmpeg failed to make several times: no longer waited for."""
+        failure = self._failures.get((photo_id, name))
+        return failure is not None and failure[2] >= GIVE_UP_AFTER and failure[0] == videos._load_ffmpeg()
 
     def _videos(self) -> list:
         return [photo for photo in list(self.library._photos.values()) if photo.get("media_type") == "video"]

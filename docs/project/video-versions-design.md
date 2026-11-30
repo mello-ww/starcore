@@ -76,9 +76,12 @@ the Android app, with the same behaviour on each (parity).
 | `480p` | 480 px | H.264 Main, about 1 Mbit/s | 1.2 Mbit/s | the original's, unchanged |
 
 - **The sound is kept identical** (the owner's decision): the original's audio track is copied
-  into the version as it is, never encoded again. Only when it cannot be put in an MP4 as it is
-  (uncompressed sound in a MOV, the speech codec of an old 3GP) is it encoded to AAC, at
-  192 kbit/s. *That exception is my call.* A video without sound gets a version without sound.
+  into the version as it is, never encoded again, when it is AAC or MP3, which is what phones
+  and cameras record and what every browser and phone plays from an MP4. Any other sound
+  (uncompressed in a MOV, the speech codec of an old 3GP, AC-3, Opus) is encoded to AAC, at
+  192 kbit/s: a recent FFmpeg would copy some of these into an MP4 that players then can't
+  read. *That exception is my call, widened during the build.* A video without sound gets a
+  version without sound.
 
 - **Short side, not height**: a portrait phone video's 720p version is 720 px wide. The size
   comes from the displayed size (`videos.probe`, which already applies the track's rotation).

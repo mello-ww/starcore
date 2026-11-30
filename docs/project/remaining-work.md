@@ -494,6 +494,23 @@ design and the plan: [`video-versions-design.md`](video-versions-design.md),
 - [ ] A refused release has already deleted the versions it could; they are made again later.
 - [ ] Adaptive streaming (HLS), where the quality follows the connection during playback, if
       Auto proves too coarse (the design's approach C).
+- [ ] From the final review, small and not done:
+  - on the web, the quality menu stays open if the viewer moves to another item or closes
+    under it, and a late error from a video already replaced can switch the new one's source;
+  - on Android, under Auto on mobile data the original starts for a moment before the network
+    is known; a switch shows a black frame instead of the poster; after "This video can't be
+    played here" the pill stays and does nothing;
+  - accessibility: the web pill has no `aria-expanded` and no focus ring of its own, a
+    "preparing" entry can't be reached by keyboard, the Android choices say `selected` rather
+    than `checked`;
+  - the menu ticks Auto while a stored size this video lacks is what applies;
+  - a non-square-pixel original (old camcorders) may get a stretched version; an HDR original
+    is tone-mapped before it is scaled, which is slow on 4K;
+  - an unreadable index at start would let the sweep delete every version (a day of work, no
+    data); the versions' status walks every record on each library page;
+  - with the Engine's services turned off, Photo is now reported "stopped" (it has a service);
+  - the disk limit keeps the most recent stretch that fits: one very long recent recording
+    that does not fit leaves every older video without versions.
 
 ## Outside this migration
 

@@ -294,6 +294,9 @@ class LibraryWithVideos(EngineLoaded):
         self.source = self.directory / "source"
         self.source.mkdir()
         self.encoded = []      # (photo id, version name), in the order they were made
+        self.attempts = []     # every version name the stand-in was asked for, made or not
+        self.again = False     # whether the stand-in asks to start a second FFmpeg, as after a failed run
+        self.restarted = []    # what it was answered each time
         self.fail = set()      # version names the stand-in refuses
         self.hold = None       # an Event the stand-in waits for, once it has started
         self.holding = threading.Event()
@@ -309,6 +312,7 @@ class LibraryWithVideos(EngineLoaded):
 
     def _encode(self, source, destination, profile, duration=None, started=None) -> bool:
         name = next(name for name, known in self.versions.PROFILES.items() if known is profile)
+        self.attempts.append(name)
         process = mock.Mock()
         self.processes.append(process)
         if started is not None:
@@ -316,6 +320,11 @@ class LibraryWithVideos(EngineLoaded):
         if self.hold is not None:
             self.holding.set()
             self.hold.wait(10)
+        if self.again:
+            answer = started(mock.Mock()) if started is not None else None
+            self.restarted.append(answer)
+            if answer is False:
+                return False
         if name in self.fail:
             return False
         Path(destination).write_bytes(b"version " + name.encode())
@@ -416,7 +425,7 @@ class VideoVersionsTest(LibraryWithVideos):
         self.fail = set()
         self.store.refill()
         self.assertFalse(self.store.run_next())   # too soon to try the two that failed again
-        with mock.patch.object(self.versions, "RETRY_SECONDS", 0):
+        with mock.patch.object(self.versions, "RETRY_DELAYS", (0, 0, 0)):
             self.store.refill()
             self.run_all()
         self.assertEqual(len(self.files()), 4)
@@ -877,6 +886,156 @@ class VersionRoutesTest(unittest.TestCase):
         status, _, body = self.get("library")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["video_versions"], {"wanted": 1, "ready": 0, "limit_reached": False})
+
+
+class FinalReviewTest(LibraryWithVideos):
+    """What the whole-branch review found (the plan's ledger, "Final:")."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = 1000.0
+        clock = mock.patch.object(self.versions, "_now", lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def test_nothing_is_wanted_without_ffmpeg_or_when_turned_off(self):
+        gallery = import_module("satellites.native.photo.gallery")
+        self.add_video(60)
+        self.assertEqual(self.store.status()["wanted"], 1)
+        self.store.configure({"video_versions": False})
+        self.assertEqual(self.store.status(), {"wanted": 0, "ready": 0, "limit_reached": False})
+        self.assertIsNone(gallery.versions_note(self.store.status()))
+        self.store.configure({"video_versions": True})
+        with mock.patch.object(videos_module(), "thumbnails_available", return_value=False):
+            self.assertEqual(self.store.status(), {"wanted": 0, "ready": 0, "limit_reached": False})
+
+    def test_a_version_that_keeps_failing_is_tried_less_often_and_leaves_the_count(self):
+        self.add_video(60)
+        self.fail = {"720p"}
+        self.run_all()
+        self.assertEqual(self.attempts.count("720p"), 1)
+        self.assertEqual(self.store.status(), {"wanted": 1, "ready": 0, "limit_reached": False})
+        for later, tried in ((299, 1), (301, 2), (301 + 3599, 2), (301 + 3601, 3), (301 + 3601 + 86399, 3),
+                             (301 + 3601 + 86401, 4)):
+            self.now = 1000.0 + later
+            self.store.refill()
+            self.run_all()
+            self.assertEqual(self.attempts.count("720p"), tried, later)
+        # after three failures it no longer holds the count back: its other version is made
+        self.assertEqual(self.store.status(), {"wanted": 1, "ready": 1, "limit_reached": False})
+
+    def test_a_version_made_after_a_failure_is_no_longer_held_against_it(self):
+        photo = self.add_video(60)
+        self.fail = {"720p"}
+        self.run_all()
+        self.fail = set()
+        self.now += 301
+        self.store.refill()
+        self.run_all()
+        self.assertEqual([entry["ready"] for entry in self.store.listing(photo)], [True, True])
+        self.assertEqual(self.store._failures, {})
+
+    def test_an_encode_stopped_by_a_release_is_told_not_to_start_again(self):
+        photo = self.add_video(60)
+        self.hold = threading.Event()
+        self.again = True      # the stand-in asks to start a second FFmpeg, as a failed first run does
+        worker = threading.Thread(target=self.store.run_next)
+        worker.start()
+        self.assertTrue(self.holding.wait(5))
+        self.library.remove_moved(photo["id"])
+        self.hold.set()
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(self.restarted, [False])
+        self.assertEqual(self.files(), [])
+
+    def test_a_release_deletes_a_version_the_store_did_not_know_of(self):
+        photo = self.add_video(60)
+        stray = self.store.path(photo["id"], "720p")
+        stray.parent.mkdir(parents=True, exist_ok=True)
+        stray.write_bytes(b"made, but never recorded")
+        self.assertNotIn((photo["id"], "720p"), self.store._made)
+        self.library.remove_moved(photo["id"])
+        self.assertEqual(self.files(), [])
+
+    def test_nothing_is_made_when_the_disk_is_nearly_full(self):
+        gallery = import_module("satellites.native.photo.gallery")
+        usage = mock.Mock(free=self.versions.FREE_RESERVE_BYTES - 1)
+        self.add_video(60)
+        with mock.patch.object(self.versions.shutil, "disk_usage", return_value=usage):
+            self.assertTrue(self.store.short_of_space())
+            self.assertFalse(self.store.run_next())
+            self.assertEqual(self.attempts, [])
+            self.assertEqual(gallery.versions_note(self.store.status(), self.store.short_of_space()),
+                             "Video versions: 0 of 1 ready · the disk is nearly full")
+        self.assertFalse(self.store.short_of_space())
+        self.assertTrue(self.store.run_next())      # still queued, and made once there is room
+
+
+class EncodeAttemptsTest(EngineLoaded):
+    """encode_version's attempts, with FFmpeg's runs stood in for: when a second one is worth it."""
+
+    def setUp(self):
+        self.videos = videos_module()
+        self.directory = Path(tempfile.mkdtemp(prefix="starcore-encode-attempts-"))
+        self.addCleanup(shutil.rmtree, self.directory, True)
+        self.source = self.directory / "clip.mp4"
+        self.source.write_bytes(b"not read: FFmpeg is stood in for")
+        self.target = self.directory / ".clip.part"
+        self.runs = []
+        self.states = []
+        for name, value in (("_load_ffmpeg", lambda: "ffmpeg"), ("_run_quietly", self._run)):
+            patcher = mock.patch.object(self.videos, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _run(self, arguments, timeout, started=None):
+        if "-vf" not in arguments:      # the first look at the file's streams
+            return self.describe
+        self.runs.append("copy" if arguments[arguments.index("-c:a") + 1] == "copy" else "encode")
+        return self.states.pop(0), ""
+
+    describe = ("failed", "Stream #0:1[0x2](und): Audio: aac (LC), 48000 Hz")
+
+    def encode(self) -> bool:
+        return self.videos.encode_version(self.source, self.target, self.versions.PROFILES["720p"])
+
+    def test_a_failed_copy_is_tried_once_more_with_the_sound_encoded(self):
+        self.states = ["failed", "failed"]
+        self.assertFalse(self.encode())
+        self.assertEqual(self.runs, ["copy", "encode"])
+
+    def test_a_stopped_encode_is_not_started_again(self):
+        self.states = ["stopped", "failed"]
+        self.assertFalse(self.encode())
+        self.assertEqual(self.runs, ["copy"])
+
+    def test_an_encode_that_took_too_long_is_not_started_again(self):
+        self.states = ["timeout", "failed"]
+        self.assertFalse(self.encode())
+        self.assertEqual(self.runs, ["copy"])
+
+    def test_a_look_at_the_file_that_was_stopped_starts_no_encode(self):
+        self.describe = ("stopped", "")
+        self.assertFalse(self.encode())
+        self.assertEqual(self.runs, [])
+
+
+class RunQuietlyTest(EngineLoaded):
+    def test_a_process_told_to_stop_as_it_starts_is_killed_and_reported_stopped(self):
+        import sys
+        began = time.monotonic()
+        state, _ = videos_module()._run_quietly([sys.executable, "-c", "import time; time.sleep(30)"], 60,
+                                                started=lambda process: False)
+        self.assertEqual(state, "stopped")
+        self.assertLess(time.monotonic() - began, 10)
+
+    def test_a_process_that_ends_well_or_badly_says_so(self):
+        import sys
+        run = videos_module()._run_quietly
+        self.assertEqual(run([sys.executable, "-c", "pass"], 60)[0], "done")
+        self.assertEqual(run([sys.executable, "-c", "raise SystemExit(3)"], 60)[0], "failed")
+        self.assertEqual(run([sys.executable, "-c", "import time; time.sleep(30)"], 0.5)[0], "timeout")
 
 
 if __name__ == "__main__":

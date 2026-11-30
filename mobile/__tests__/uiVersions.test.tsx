@@ -189,6 +189,28 @@ describe('a viewer with video versions (change 21)', () => {
     expect(texts(tree)).toContain("This video can't be played here.");
   });
 
+  it('goes on playing after a switch made while the video was stalled or being sought', async () => {
+    const {tree} = await open([{id: 'v1', kind: 'video', versions: both}]);
+    await act(async () => {
+      player(tree).props.onProgress({currentTime: 12});
+      // the connection can't keep up: the player waits, which it reports as not playing
+      player(tree).props.onBuffer({isBuffering: true});
+      player(tree).props.onPlaybackStateChanged({isPlaying: false});
+    });
+    await act(async () => pill(tree).props.onPress());
+    await act(async () => choice(tree, '480p').props.onPress());
+    expect(playing(tree)).toBe('https://server.test/versions/v1/480p');
+    expect(player(tree).props.paused).toBe(false);
+    // a seek is not a pause either
+    await act(async () => {
+      player(tree).props.onBuffer({isBuffering: false});
+      player(tree).props.onPlaybackStateChanged({isPlaying: false, isSeeking: true});
+    });
+    await act(async () => pill(tree).props.onPress());
+    await act(async () => choice(tree, '720p').props.onPress());
+    expect(player(tree).props.paused).toBe(false);
+  });
+
   it('keeps the position and the pause across a switch', async () => {
     const {tree} = await open([{id: 'v1', kind: 'video', versions: both}]);
     await act(async () => {

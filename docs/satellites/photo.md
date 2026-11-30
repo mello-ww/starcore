@@ -208,7 +208,9 @@ viewer offers them (UI contract 1.2, change 21, `viewer.versions`; the design is
 - **When**: a video is queued as it enters the library; at start, every video without its
   versions is queued, the newest first; playing a video moves it to the front. One FFmpeg runs
   at a time, below the server's own priority (`satellite.py` starts and stops the worker). A
-  video FFmpeg can't convert is tried again later and never holds the queue.
+  video FFmpeg can't convert never holds the queue: it is tried again after five minutes, then
+  an hour, then once a day, and after three failures the library's note stops waiting for it.
+  Nothing is made while the library's disk has less than 5 GB free.
 - **The disk limit**: versions are kept for the most recent stretch of the library that fits
   `video_versions_limit_gb`, counted at each version's real size once made and at the most it
   should weigh before. A video older than that stretch has none, lists none, and is not queued.

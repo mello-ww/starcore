@@ -374,7 +374,7 @@ def library_view(satellite, limit=None, cursor=None, group="month") -> dict:
         "previous": previous,
         "summary": _summary(len(photos), sum(photo.get("size") or 0 for photo in photos)),
         "tools": tools_note(),
-        "versions_note": versions_note(versions.status()),
+        "versions_note": versions_note(versions.status(), versions.short_of_space()),
     }
     if cursor is None:
         # the page data's own: a page after it is read for its items and cursors only
@@ -392,11 +392,13 @@ def tools_note():
     return (". ".join(missing) + ".") if missing else None
 
 
-def versions_note(status: dict):
+def versions_note(status: dict, short_of_space: bool = False):
     """How far the videos' lighter versions are, while there is something to say: None once
-    every video that gets them has them."""
+    every video that gets them has them. `short_of_space`: none is made for lack of room."""
     if status["ready"] < status["wanted"]:
         note = f"Video versions: {status['ready']} of {status['wanted']} ready"
+        if short_of_space:
+            return f"{note} · the disk is nearly full"
         return f"{note} · the disk limit is reached" if status["limit_reached"] else note
     if status["limit_reached"]:
         return "Video versions: the disk limit is reached, so older videos have none"
