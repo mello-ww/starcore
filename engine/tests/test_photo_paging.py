@@ -43,7 +43,7 @@ class KeysetPagingTest(unittest.TestCase):
     def walk(self, records, limit):
         seen, cursor, pages = [], None, 0
         while True:
-            chosen, cursor = self.gallery.page(records, limit, cursor and self.gallery.paging({"limit": str(limit), "cursor": cursor})[1])
+            chosen, cursor, _ = self.gallery.page(records, limit, cursor and self.gallery.paging({"limit": str(limit), "cursor": cursor})[1])
             seen.extend(photo["id"] for photo in chosen)
             pages += 1
             if cursor is None:
@@ -59,7 +59,7 @@ class KeysetPagingTest(unittest.TestCase):
 
     def test_photos_added_or_removed_between_pages_never_duplicate_or_skip_the_others(self):
         records = photos(1000, seed=2)
-        first, cursor = self.gallery.page(records, 100, None)
+        first, cursor, _ = self.gallery.page(records, 100, None)
         key = self.gallery.paging({"limit": "100", "cursor": cursor})[1]
         # between two pages: one photo shown already is removed, one not yet shown is removed,
         # and one newer and one older are added
@@ -70,7 +70,7 @@ class KeysetPagingTest(unittest.TestCase):
         changed.append({"id": "0000000000000001", "captured_at": "2000-01-01T00:00:00"})
         rest = []
         while True:
-            chosen, cursor = self.gallery.page(changed, 100, key)
+            chosen, cursor, _ = self.gallery.page(changed, 100, key)
             rest.extend(photo["id"] for photo in chosen)
             if cursor is None:
                 break
@@ -83,25 +83,78 @@ class KeysetPagingTest(unittest.TestCase):
         records = photos(50, seed=4)  # in the order they were added, not by date
         seen, cursor = [], None
         while True:
-            chosen, cursor = self.gallery.page_in_order(records, 7, cursor and self.gallery.paging({"limit": "7", "cursor": cursor})[1])
+            chosen, cursor, _ = self.gallery.page_in_order(records, 7, cursor and self.gallery.paging({"limit": "7", "cursor": cursor})[1])
             seen.extend(photo["id"] for photo in chosen)
             if cursor is None:
                 break
         self.assertEqual(seen, [photo["id"] for photo in records])
-        self.assertEqual(self.gallery.page_in_order(records, None, None), (records, None))
+        self.assertEqual(self.gallery.page_in_order(records, None, None), (records, None, None))
 
     def test_an_album_page_survives_its_last_photo_leaving(self):
         records = photos(20, seed=5)
-        first, cursor = self.gallery.page_in_order(records, 5, None)
+        first, cursor, _ = self.gallery.page_in_order(records, 5, None)
         key = self.gallery.paging({"limit": "5", "cursor": cursor})[1]
         # the last photo shown is taken out of the album before the next page
         changed = [photo for photo in records if photo["id"] != first[-1]["id"]]
-        following, _ = self.gallery.page_in_order(changed, 5, key)
+        following, _, _ = self.gallery.page_in_order(changed, 5, key)
         self.assertEqual([photo["id"] for photo in following], [photo["id"] for photo in records[5:10]])
         # an untouched list continues straight after it
         self.assertEqual(self.gallery.page_in_order(records, 5, key)[0], records[5:10])
         with self.assertRaises(self.gallery.PagingError):
             self.gallery.page_in_order(records, 5, ("x", "y"))
+
+    # change 20: every page names the page before it, so a grid that jumped into the middle of
+    # the library can load what comes before; a cursor carries its direction
+    def five(self):
+        return [{"id": name, "captured_at": f"2026-10-0{9 - index}T10:00:00"} for index, name in enumerate("abcde")]
+
+    def decode(self, cursor, limit):
+        return self.gallery.paging({"limit": str(limit), "cursor": cursor})[1]
+
+    def test_a_page_names_the_page_before_it(self):
+        records, ids = self.five(), lambda chosen: [photo["id"] for photo in chosen]
+        for name, page in (("by date", self.gallery.page), ("in order", self.gallery.page_in_order)):
+            with self.subTest(name):
+                first, following, before = page(records, 2, None)
+                self.assertEqual(ids(first), ["a", "b"])
+                self.assertIsNone(before)
+                second, following, before = page(records, 2, self.decode(following, 2))
+                self.assertEqual(ids(second), ["c", "d"])
+                back, following_back, before_back = page(records, 2, self.decode(before, 2))
+                self.assertEqual(ids(back), ["a", "b"])
+                self.assertIsNone(before_back)
+                self.assertEqual(ids(page(records, 2, self.decode(following_back, 2))[0]), ["c", "d"])
+
+    def test_the_page_before_a_position_stops_at_the_start(self):
+        records, ids = self.five(), lambda chosen: [photo["id"] for photo in chosen]
+        for name, page in (("by date", self.gallery.page), ("in order", self.gallery.page_in_order)):
+            with self.subTest(name):
+                # before "b": only "a" is there, and nothing before it
+                middle = page(records, 3, self.decode(page(records, 1, None)[1], 3))
+                self.assertEqual(ids(middle[0]), ["b", "c", "d"])
+                back, following, before = page(records, 3, self.decode(middle[2], 3))
+                self.assertEqual(ids(back), ["a"])
+                self.assertIsNone(before)
+                self.assertEqual(ids(page(records, 3, self.decode(following, 3))[0]), ["b", "c", "d"])
+
+    def test_the_page_before_a_photo_that_left_the_album_starts_at_its_place(self):
+        records = self.five()
+        _, _, before = self.gallery.page_in_order(records, 2, self.decode(self.gallery.page_in_order(records, 2, None)[1], 2))
+        # "c", the page's first photo, is taken out of the album before the page before is asked
+        changed = [photo for photo in records if photo["id"] != "c"]
+        back, _, _ = self.gallery.page_in_order(changed, 2, self.decode(before, 2))
+        self.assertEqual([photo["id"] for photo in back], ["a", "b"])
+
+    def test_a_cursor_before_must_be_one_this_list_gave(self):
+        import base64
+
+        def encoded(parts):
+            return base64.urlsafe_b64encode(json.dumps(parts).encode("utf-8")).decode("ascii").rstrip("=")
+
+        self.assertEqual(self.gallery.paging({"limit": "5", "cursor": encoded(["<", "x", "y"])})[1], ("<", "x", "y"))
+        for parts in (["x", "y", "z"], ["<", "x", "y", "z"], ["<", "x", 3]):
+            with self.assertRaises(self.gallery.PagingError, msg=parts):
+                self.gallery.paging({"limit": "5", "cursor": encoded(parts)})
 
     def test_days_left_in_the_bin_read_like_photos_own_screens(self):
         from datetime import datetime, timezone
@@ -126,9 +179,9 @@ class KeysetPagingTest(unittest.TestCase):
 
         records = photos(20000, seed=3)
         started = time.perf_counter()
-        chosen, cursor = self.gallery.page(records, 120, None)
+        chosen, cursor, _ = self.gallery.page(records, 120, None)
         for _ in range(10):
-            chosen, cursor = self.gallery.page(records, 120, self.gallery.paging({"limit": "120", "cursor": cursor})[1])
+            chosen, cursor, _ = self.gallery.page(records, 120, self.gallery.paging({"limit": "120", "cursor": cursor})[1])
         per_page = (time.perf_counter() - started) / 11
         self.assertLess(per_page, 0.5)  # measured locally at a few tens of milliseconds
 

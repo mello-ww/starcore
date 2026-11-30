@@ -395,6 +395,16 @@ never makes another appear twice or go missing. A `limit` or `cursor` that can't
 Photo's own screens: its cursor holds the last photo shown and its position, and a page starts
 after that photo, or where it was if it has left the album since.
 
+Each page also names the page before it in `previous` (null at the start): a cursor that asks for
+the photos just before the page's first one, so a grid opened in the middle of the library can
+load what comes before (UI contract 1.2's `more.previous`). Every item carries its `ratio`, its
+width over its height as shown (the two swapped for an EXIF orientation that turns it a quarter;
+null without a size), for the natural grid's rows. The Library (`gallery`) answers, on its first
+page, a `timeline`: one stop per month - per camera when grouped by camera - each with its
+`label`, its `mark` (the year, for the bar's marks; null by camera or without a date) and the
+`cursor` of the page that starts there (null for the first). Each of its items names its `stop`,
+so the bar can show where the grid is.
+
 The map pages differently, because clustering needs every point of an area: `gallery/map?overview=1`
 answers only the count and bounds of the located photos, and `gallery/map?bbox=s,w,n,e&zoom=z`
 the photos in that area - one by one up to 300, and beyond that one cluster per cell of a grid

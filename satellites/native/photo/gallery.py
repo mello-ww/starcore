@@ -19,11 +19,14 @@ GET gallery/backup            the devices that back up here (backup.py), for the
 GET media?kinds=              the media.gallery capability's list: what a picker may offer
 
 Every list of photos also takes `limit` (1-500) and `cursor`: it then answers one page, with the
-cursor of the next in `next` (null at the end). Without `limit` it answers everything, as it
-always did. The cursor is the position of the page's last photo in a fixed order (newest first,
-then by id), not a page number: a photo added or removed between two pages never makes another
-one appear twice or go missing. An album keeps its own order instead (see page_in_order()). The
-map takes `bbox` and `zoom` instead (see map_view()).
+cursor of the next in `next` (null at the end) and of the one before in `previous` (null at the
+start). Without `limit` it answers everything, as it always did. The cursor is the position of a
+photo in a fixed order (newest first, then by id), not a page number: a photo added or removed
+between two pages never makes another one appear twice or go missing. `next` asks for the photos
+after the page's last one, `previous` for those before its first one (UI contract 1.2's
+more.previous). An album keeps its own order instead (see page_in_order()). The Library also
+answers its `timeline`: a stop per month (or per camera), with the cursor of the page that starts
+there, and each item names its `stop`. The map takes `bbox` and `zoom` instead (see map_view()).
 """
 
 import base64
@@ -73,6 +76,14 @@ def _month(moment) -> str:
         return "Unknown date"
     local = moment.astimezone() if moment.tzinfo else moment
     return f"{MONTHS[local.month - 1]} {local.year}"
+
+
+def _year(moment):
+    """The year a month's stops are marked with on the timeline bar, or None without a date."""
+    if moment is None:
+        return None
+    local = moment.astimezone() if moment.tzinfo else moment
+    return str(local.year)
 
 
 def _camera(metadata: dict):
@@ -126,6 +137,19 @@ def _physical_album(photo: dict, physical) -> str:
     return physical.get(path, albums_module.UNSORTED_PHYSICAL_ID)
 
 
+def _ratio(photo: dict):
+    """The photo's width over its height as it is shown, for a natural grid's rows: the two are
+    swapped for an EXIF orientation that turns it a quarter (5 to 8), since the stored size is
+    the sensor's. A video's size already is the one it plays at (videos.SIZE_PROBE). None
+    without both sizes."""
+    width, height = photo.get("width"), photo.get("height")
+    if not isinstance(width, (int, float)) or not isinstance(height, (int, float)) or width <= 0 or height <= 0:
+        return None
+    if (photo.get("metadata") or {}).get("orientation") in (5, 6, 7, 8):
+        width, height = height, width
+    return round(width / height, 4)
+
+
 def item(photo: dict, favorites: set, physical: dict = None) -> dict:
     """One photo or video as the gallery shows it. `physical` (_physical_ids) adds the physical
     album the photo is in, as `album`."""
@@ -148,6 +172,8 @@ def item(photo: dict, favorites: set, physical: dict = None) -> dict:
         "imported": _epoch(_moment(photo.get("imported_at"))),
         "size": photo.get("size"),
         "dimensions": dimensions,
+        # width / height as displayed, for a natural grid's rows (UI contract 1.2, change 20)
+        "ratio": _ratio(photo),
         "megapixels": megapixels,
         # the viewer's Dimensions line: both in one field, which leaves room for Exposure
         "resolution": " · ".join(part for part in (dimensions, megapixels) if part) or None,
@@ -194,9 +220,15 @@ def paging(query) -> tuple:
             cursor = tuple(json.loads(base64.urlsafe_b64decode(raw_cursor + "=" * (-len(raw_cursor) % 4))))
         except (ValueError, binascii.Error, TypeError):
             raise PagingError("'cursor' is not one this list gave")
-        if len(cursor) != 2 or not all(isinstance(part, str) for part in cursor):
+        # two parts: the page after that position; three, "<" first: the page before it
+        if not all(isinstance(part, str) for part in cursor) or not (
+                len(cursor) == 2 or (len(cursor) == 3 and cursor[0] == BEFORE)):
             raise PagingError("'cursor' is not one this list gave")
     return limit, cursor
+
+
+# a cursor's first part when it asks for the page before its position
+BEFORE = "<"
 
 
 def _cursor(key: tuple) -> str:
@@ -209,46 +241,67 @@ def _newest_first(photo: dict) -> tuple:
     return (photo.get("captured_at") or photo.get("imported_at") or "", photo["id"])
 
 
+def _window(count: int, limit: int, start: int, end: int = None) -> tuple:
+    """(start, end) of a page in a list of `count`: from `start` on, or, given `end`, the up to
+    `limit` items just before it."""
+    if end is None:
+        return start, min(count, start + limit)
+    return max(0, end - limit), end
+
+
 def page(photos: list, limit, cursor, key=_newest_first) -> tuple:
-    """(this page of `photos`, the next cursor or None). `photos` is sorted by `key`,
-    descending; the page starts after the cursor's position in that order (keyset paging)."""
+    """(this page of `photos`, the next cursor or None, the previous cursor or None). `photos`
+    is sorted by `key`, descending; the page starts after the cursor's position in that order
+    (keyset paging), or, for a cursor before (BEFORE), ends just before it."""
     ordered = sorted(photos, key=key, reverse=True)
     if limit is None:
-        return ordered, None
-    start = 0
-    if cursor is not None:
-        # the first photo strictly after the cursor: binary search in a descending order
+        return ordered, None, None
+    before = cursor is not None and len(cursor) == 3
+    position = cursor[1:] if before else cursor
+    found = 0
+    if position is not None:
+        # the first photo strictly after the position (or, for a page before, the first at it
+        # or after it): binary search in a descending order
         low, high = 0, len(ordered)
         while low < high:
             middle = (low + high) // 2
-            if key(ordered[middle]) < cursor:
+            if key(ordered[middle]) < position or (before and key(ordered[middle]) == position):
                 high = middle
             else:
                 low = middle + 1
-        start = low
-    chosen = ordered[start:start + limit]
-    more = start + limit < len(ordered)
-    return chosen, (_cursor(key(chosen[-1])) if more and chosen else None)
+        found = low
+    start, end = _window(len(ordered), limit, *((0, found) if before else (found,)))
+    chosen = ordered[start:end]
+    following = _cursor(key(chosen[-1])) if chosen and end < len(ordered) else None
+    previous = _cursor((BEFORE, *key(chosen[0]))) if chosen and start > 0 else None
+    return chosen, following, previous
 
 
 def page_in_order(photos: list, limit, cursor) -> tuple:
-    """(this page of `photos`, the next cursor or None), keeping `photos` in the order given -
-    an album's own order. The cursor holds the last photo's id and its position: the next page
-    starts after that photo, or, if it has left the album since, where it was."""
+    """(this page of `photos`, the next cursor or None, the previous cursor or None), keeping
+    `photos` in the order given - an album's own order. A cursor holds a photo's id and its
+    position: the next page starts after that photo, the page before (BEFORE) ends just before
+    it - or, if it has left the album since, where it was."""
     if limit is None:
-        return list(photos), None
-    start = 0
+        return list(photos), None, None
+    before = cursor is not None and len(cursor) == 3
+    start, end = 0, min(limit, len(photos))
     if cursor is not None:
-        position, last_id = cursor
+        position, photo_id = cursor[1:] if before else cursor
         if not position.isdigit():
             raise PagingError("'cursor' is not one this list gave")
         ids = [photo["id"] for photo in photos]
-        # gone: whatever followed it has moved up into its place
-        start = ids.index(last_id) + 1 if last_id in ids else min(int(position), len(photos))
-    chosen = photos[start:start + limit]
-    end = start + len(chosen)
-    more = end < len(photos)
-    return chosen, (_cursor((str(end - 1), chosen[-1]["id"])) if more and chosen else None)
+        if before:
+            # gone: whatever followed it has moved up into its place
+            start, end = _window(len(photos), limit, 0, ids.index(photo_id) if photo_id in ids
+                                 else min(int(position), len(photos)))
+        else:
+            start, end = _window(len(photos), limit, ids.index(photo_id) + 1 if photo_id in ids
+                                 else min(int(position), len(photos)))
+    chosen = photos[start:end]
+    following = _cursor((str(end - 1), chosen[-1]["id"])) if chosen and end < len(photos) else None
+    previous = _cursor((BEFORE, str(start), chosen[0]["id"])) if chosen and start > 0 else None
+    return chosen, following, previous
 
 
 def _favorites(satellite) -> set:
@@ -267,30 +320,61 @@ GROUPINGS = ("month", "camera", "all")
 UNKNOWN_CAMERA = "Unknown camera"
 
 
+def _stops(ordered: list, label, mark, before) -> list:
+    """The timeline bar's stops (UI contract 1.2, change 20): one per distinct `label(photo)`, at
+    its first photo in `ordered` - a label out of place opens no second stop - each with
+    `mark(photo)` and the cursor that starts a page at that photo: None for the first,
+    `before(index)` (the cursor after the photo before it) for the others."""
+    stops, seen = [], set()
+    for index, photo in enumerate(ordered):
+        name = label(photo)
+        if name in seen:
+            continue
+        seen.add(name)
+        stops.append({"label": name, "mark": mark(photo), "cursor": before(index) if index else None})
+    return stops
+
+
 def library_view(satellite, limit=None, cursor=None, group="month") -> dict:
     if group not in GROUPINGS:
         raise PagingError("'group' must be month, camera or all")
     photo_library = library(satellite)
     favorites = _favorites(satellite)
     photos = photo_library.all()
+    newest = sorted(photos, key=_newest_first, reverse=True)
+    taken = lambda photo: _moment(photo.get("captured_at") or photo.get("imported_at"))
     if group == "camera":
         # newest first within each camera; paged by position, since the order is no longer by date
-        newest = sorted(photos, key=_newest_first, reverse=True)
-        label = lambda photo: _camera(photo.get("metadata") or {})
-        ordered = sorted(newest, key=lambda photo: (label(photo) is None, (label(photo) or "").lower()))
-        shown, following = page_in_order(ordered, limit, cursor)
+        camera = lambda photo: _camera(photo.get("metadata") or {})
+        ordered = sorted(newest, key=lambda photo: (camera(photo) is None, (camera(photo) or "").lower()))
+        shown, following, previous = page_in_order(ordered, limit, cursor)
+        stop = lambda photo: camera(photo) or UNKNOWN_CAMERA
+        mark = lambda photo: None
+        before = lambda index: _cursor((str(index - 1), ordered[index - 1]["id"]))
     else:
-        shown, following = page(photos, limit, cursor)
+        ordered = newest
+        shown, following, previous = page(newest, limit, cursor)
+        stop = lambda photo: _month(taken(photo))
+        mark = lambda photo: _year(taken(photo))
+        before = lambda index: _cursor(_newest_first(ordered[index - 1]))
     physical = _physical_ids(satellite)
-    items = [item(photo, favorites, physical) for photo in shown]
-    for entry in items:
-        entry["group"] = entry["month"] if group == "month" else (entry["camera"] or UNKNOWN_CAMERA) if group == "camera" else None
-    return {
+    items = []
+    for photo in shown:
+        entry = item(photo, favorites, physical)
+        entry["stop"] = stop(photo)
+        entry["group"] = None if group == "all" else entry["stop"]
+        items.append(entry)
+    view = {
         "items": items,
         "next": following,
+        "previous": previous,
         "summary": _summary(len(photos), sum(photo.get("size") or 0 for photo in photos)),
         "tools": tools_note(),
     }
+    if cursor is None:
+        # the page data's own: a page after it is read for its items and cursors only
+        view["timeline"] = _stops(ordered, stop, mark, before)
+    return view
 
 
 def tools_note():
@@ -369,7 +453,7 @@ def album_view(satellite, album_id: str, limit=None, cursor=None) -> dict:
         kind = album.get("kind", "virtual")
     custom = kind == "virtual"
     # the album's own order (when photos were added, or the folder's), like Photo's own screens
-    shown, following = page_in_order(photos, limit, cursor)
+    shown, following, previous = page_in_order(photos, limit, cursor)
     return {
         "id": album["id"],
         "name": album["name"],
@@ -384,6 +468,7 @@ def album_view(satellite, album_id: str, limit=None, cursor=None) -> dict:
         }.get(kind),
         "items": [{**item(photo, favorites), "removable": custom} for photo in shown],
         "next": following,
+        "previous": previous,
     }
 
 
@@ -403,7 +488,7 @@ def search_view(satellite, query=None, kind=None, limit=None, cursor=None) -> di
     there is something to look for; `kind` (image, video, or all) narrows the photos."""
     text = (query or "").strip().lower()
     if not text:
-        return {"items": [], "next": None, "albums": [], "prompt": "Type to search your library.", "summary": None}
+        return {"items": [], "next": None, "previous": None, "albums": [], "prompt": "Type to search your library.", "summary": None}
     favorites = _favorites(satellite)
     photos = [photo for photo in library(satellite).all() if _matches(photo, text)]
     if kind in ("image", "video"):
@@ -412,12 +497,12 @@ def search_view(satellite, query=None, kind=None, limit=None, cursor=None) -> di
     albums = [album for album in albums_view(satellite)["albums"]
               if not album.get("trash") and text in album["title"].lower()] if cursor is None else []
     count = len(photos)
-    shown, following = page(photos, limit, cursor)
+    shown, following, previous = page(photos, limit, cursor)
     summary = (f"{count} {'result' if count == 1 else 'results'}" if count
                else None if albums else "No photos match your search.")
     physical = _physical_ids(satellite)
-    return {"items": [item(photo, favorites, physical) for photo in shown], "next": following, "albums": albums,
-            "prompt": None, "summary": summary}
+    return {"items": [item(photo, favorites, physical) for photo in shown], "next": following, "previous": previous,
+            "albums": albums, "prompt": None, "summary": summary}
 
 
 # a viewport with at most this many photos gets them all; more are grouped into clusters
@@ -552,7 +637,7 @@ def media_view(satellite, kinds=None, limit=None, cursor=None) -> dict:
     wanted = {kind for kind in (kinds or "").split(",") if kind in ("image", "video")} or {"image", "video"}
     offered = [photo for photo in library(satellite).all()
                if ("video" if photo.get("media_type") == "video" else "image") in wanted]
-    shown, following = page(offered, limit, cursor)
+    shown, following, previous = page(offered, limit, cursor)
     items = []
     for photo in shown:
         kind = "video" if photo.get("media_type") == "video" else "image"
@@ -563,7 +648,7 @@ def media_view(satellite, kinds=None, limit=None, cursor=None) -> dict:
             "duration": photo.get("duration") if kind == "video" else None,
             "group": _month(_moment(photo.get("captured_at") or photo.get("imported_at"))),
         })
-    return {"items": items, "next": following}
+    return {"items": items, "next": following, "previous": previous}
 
 
 def picked_ids(satellite, items) -> list:
@@ -612,7 +697,7 @@ def trash_view(satellite, limit=None, cursor=None) -> dict:
     photo_library = library(satellite)
     retention = configuration.trash_retention_days(satellite)
     photos = photo_library.trashed(retention)
-    shown, following = page(photos, limit, cursor, key=_binned_first)
+    shown, following, previous = page(photos, limit, cursor, key=_binned_first)
     now = datetime.now(timezone.utc)
     items = []
     for photo in shown:
@@ -624,6 +709,7 @@ def trash_view(satellite, limit=None, cursor=None) -> dict:
     return {
         "items": items,
         "next": following,
+        "previous": previous,
         "summary": _summary(len(photos), sum(photo.get("size") or 0 for photo in photos)),
         "note": f"Items are deleted for good {retention} {days} after they were moved here.",
     }

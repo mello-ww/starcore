@@ -265,6 +265,84 @@ class PhotoUiDocumentTest(unittest.TestCase):
         self.assertNotIn("required", saved["photo_directory"], "an empty default import folder is allowed")
 
 
+class LibraryTimelineTest(unittest.TestCase):
+    """Change 20: what the Library answers for its natural rows and its timeline bar - each
+    item's displayed proportions, a stop per month (or per camera) with the cursor that starts
+    it, and the stop each item belongs to. On a library held in memory, as the view reads it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = start_engine()  # loads the satellite package so it can be imported
+
+    @classmethod
+    def tearDownClass(cls):
+        stop_engine(cls.engine)
+
+    def setUp(self):
+        from unittest import mock
+        from satellites.native.photo import gallery
+
+        self.gallery = gallery
+        self.records = []
+        library = mock.Mock()
+        library.all.side_effect = lambda: list(self.records)
+        for name, value in (("library", lambda satellite: library), ("_favorites", lambda satellite: set()),
+                            ("_physical_ids", lambda satellite: {})):
+            patcher = mock.patch.object(gallery, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def photo(self, name, taken, camera=None, **extra):
+        metadata = {"camera_make": camera} if camera else {}
+        return {"id": name, "filename": f"{name}.jpg", "captured_at": taken, "metadata": metadata, **extra}
+
+    def view(self, **query):
+        return self.gallery.library_view(None, **query)
+
+    def test_an_item_carries_its_displayed_proportions(self):
+        item = lambda **photo: self.gallery.item({"id": "x", **photo}, set())
+        self.assertEqual(item(width=4000, height=3000)["ratio"], 1.3333)
+        self.assertEqual(item(width=4000, height=3000, metadata={"orientation": 6})["ratio"], 0.75)
+        self.assertEqual(item(width=1080, height=1920, media_type="video")["ratio"], 0.5625)
+        self.assertIsNone(item(height=3000)["ratio"])
+
+    def test_the_library_lists_a_stop_per_month(self):
+        self.records = [self.photo("n1", "2026-11-20T10:00:00"), self.photo("n2", "2026-11-02T10:00:00"),
+                        self.photo("o1", "2026-10-15T10:00:00"), self.photo("m1", "2019-03-01T10:00:00")]
+        view = self.view(limit=2)
+        stops = view["timeline"]
+        self.assertEqual([stop["label"] for stop in stops], ["November 2026", "October 2026", "March 2019"])
+        self.assertEqual([stop["mark"] for stop in stops], ["2026", "2026", "2019"])
+        self.assertIsNone(stops[0]["cursor"])
+        self.assertEqual([item["stop"] for item in view["items"]], ["November 2026", "November 2026"])
+        self.assertIsNone(view["previous"])
+        jumped = self.view(limit=2, cursor=self.gallery.paging({"limit": "2", "cursor": stops[2]["cursor"]})[1])
+        self.assertEqual([item["id"] for item in jumped["items"]], ["m1"])
+        self.assertEqual(jumped["items"][0]["stop"], "March 2019")
+        back = self.view(limit=2, cursor=self.gallery.paging({"limit": "2", "cursor": jumped["previous"]})[1])
+        self.assertEqual([item["id"] for item in back["items"]], ["n2", "o1"])
+        everything = self.view(limit=2, group="all")
+        self.assertEqual(everything["timeline"], stops)
+        self.assertEqual([item["group"] for item in everything["items"]], [None, None])
+        self.assertEqual([item["stop"] for item in everything["items"]], ["November 2026", "November 2026"])
+
+    def test_a_label_out_of_place_opens_no_second_stop(self):
+        # the same month on both sides of another (a photo's own time zone around midnight)
+        stops = self.gallery._stops(["November", "December", "November"], lambda label: label,
+                                    lambda label: None, lambda index: f"c{index}")
+        self.assertEqual([(stop["label"], stop["cursor"]) for stop in stops], [("November", None), ("December", "c1")])
+
+    def test_grouped_by_camera_the_stops_are_the_cameras(self):
+        self.records = [self.photo("a", "2026-11-20T10:00:00", "Zeiss"), self.photo("b", "2026-11-19T10:00:00", "Acme"),
+                        self.photo("c", "2026-11-18T10:00:00", "Zeiss"), self.photo("d", "2026-11-17T10:00:00")]
+        view = self.view(limit=1, group="camera")
+        stops = view["timeline"]
+        self.assertEqual([stop["label"] for stop in stops], ["Acme", "Zeiss", "Unknown camera"])
+        self.assertEqual({stop["mark"] for stop in stops}, {None})
+        jumped = self.view(limit=1, group="camera", cursor=self.gallery.paging({"limit": "1", "cursor": stops[1]["cursor"]})[1])
+        self.assertEqual([(item["id"], item["stop"]) for item in jumped["items"]], [("a", "Zeiss")])
+
+
 class PhotoGalleryApiTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
