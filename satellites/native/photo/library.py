@@ -11,6 +11,7 @@ import threading
 import time
 
 from . import images, videos
+from .versions import VideoVersions
 
 SATELLITE_NAME = "Photo"
 INDEX_VERSION = 1
@@ -45,8 +46,11 @@ def library(satellite):
     with _creating:
         if root not in _libraries:
             _libraries[root] = PhotoLibrary(root, satellite.config.get("thumbnail_size", 480))
+        photo_library = _libraries[root]
 
-    return _libraries[root]
+    # the settings as they are now: a change applies without a restart
+    photo_library.versions.configure(satellite.config)
+    return photo_library
 
 
 def library_for(engine):
@@ -95,6 +99,8 @@ class PhotoLibrary:
         # every load, yet retries once ffmpeg is installed or a while has passed
         self._thumbnail_failures = {}
         self._load()
+        # the videos' lighter versions (versions.py): their files, queue and worker
+        self.versions = VideoVersions(self)
 
     # ---------- library ----------
 

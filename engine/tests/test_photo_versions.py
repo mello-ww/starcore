@@ -9,7 +9,10 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 from tests.support import start_engine, stop_engine
 
@@ -71,8 +74,9 @@ class VersionRulesTest(EngineLoaded):
         self.assertFalse(self.versions.is_light(video(duration=0), "720p"))
 
     def test_estimate(self):
-        self.assertEqual(self.versions.estimate_bytes(video(), "720p"), 19_950_000)  # (2500 + 160) kbit/s * 60 s
-        self.assertEqual(self.versions.estimate_bytes(video(), "480p"), 8_700_000)
+        # the most it should weigh: its peak and 320 kbit/s of sound, for 60 s
+        self.assertEqual(self.versions.estimate_bytes(video(), "720p"), 24_900_000)
+        self.assertEqual(self.versions.estimate_bytes(video(), "480p"), 11_400_000)
         self.assertEqual(self.versions.estimate_bytes(video(size=22_500_000), "720p"), 0)
         self.assertEqual(self.versions.estimate_bytes(video(duration=None), "720p"), 0)
 
@@ -275,6 +279,270 @@ class RealEncodeTest(EngineLoaded):
     def test_a_missing_source_gives_false(self):
         self.assertFalse(self._encode(self.directory / "gone.mp4"))
         self.assertFalse(self.target.exists())
+
+
+class LibraryWithVideos(EngineLoaded):
+    """A library in a temporary directory, with a stand-in for FFmpeg: `encode` writes a few
+    bytes where a version goes, unless a test tells it to fail or to wait."""
+
+    def setUp(self):
+        from tests.test_photo import photo_library
+        self.directory = Path(tempfile.mkdtemp(prefix="starcore-photo-versions-"))
+        self.source = self.directory / "source"
+        self.source.mkdir()
+        self.encoded = []      # (photo id, version name), in the order they were made
+        self.fail = set()      # version names the stand-in refuses
+        self.hold = None       # an Event the stand-in waits for, once it has started
+        self.holding = threading.Event()
+        self.processes = []
+        self.library = photo_library(self.directory / "library")
+        self.store = self.library.versions
+        self.store._encode = self._encode
+        patcher = mock.patch.object(videos_module(), "thumbnails_available", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(shutil.rmtree, self.directory, True)
+        self.addCleanup(self.store.stop)
+
+    def _encode(self, source, destination, profile, duration=None, started=None) -> bool:
+        name = next(name for name, known in self.versions.PROFILES.items() if known is profile)
+        process = mock.Mock()
+        self.processes.append(process)
+        if started is not None:
+            started(process)
+        if self.hold is not None:
+            self.holding.set()
+            self.hold.wait(10)
+        if name in self.fail:
+            return False
+        Path(destination).write_bytes(b"version " + name.encode())
+        self.encoded.append((Path(source).stem, name))
+        return True
+
+    def add_video(self, seconds: int, width=1920, height=1080, taken="2026-01-01T00:00:00", megabits=17.0) -> dict:
+        """A video `seconds` long (which also makes its content, so its id, its own)."""
+        from tests.test_photo_video import mp4
+        path = self.source / f"clip-{seconds}-{width}.mp4"
+        path.write_bytes(mp4(width=width, height=height, timescale=600, duration=600 * seconds))
+        photo = self.library.add_file(path)
+        photo["size"] = int(megabits * 1_000_000 / 8 * seconds)
+        photo["captured_at"] = taken
+        self.store.refill()
+        return photo
+
+    def add_image(self) -> dict:
+        from tests.test_photo import png
+        path = self.source / "picture.png"
+        path.write_bytes(png(8, 8))
+        return self.library.add_file(path)
+
+    def files(self) -> list:
+        root = self.library.root / "versions"
+        return sorted(path.name for path in root.rglob("*") if path.is_file())
+
+    def run_all(self) -> int:
+        count = 0
+        while self.store.run_next():
+            count += 1
+            self.assertLess(count, 50, "the queue never ends")
+        return count
+
+
+class VideoVersionsTest(LibraryWithVideos):
+    def test_a_new_video_lists_its_versions_as_not_ready(self):
+        photo = self.add_video(60)
+        self.assertEqual(self.store.listing(photo), [
+            {"name": "720p", "label": "720p", "short": 720, "ready": False},
+            {"name": "480p", "label": "480p", "short": 480, "ready": False}])
+        self.assertIsNone(self.store.source(photo, "720p"))
+
+    def test_run_next_makes_one_version_at_a_time_then_reports_nothing_to_do(self):
+        photo = self.add_video(60)
+        self.assertTrue(self.store.run_next())
+        self.assertEqual([entry["ready"] for entry in self.store.listing(photo)], [True, False])
+        self.assertTrue(self.store.run_next())
+        self.assertFalse(self.store.run_next())
+        self.assertEqual([entry["ready"] for entry in self.store.listing(photo)], [True, True])
+        self.assertEqual(self.files(), [f"{photo['id']}-480p.mp4", f"{photo['id']}-720p.mp4"])
+        self.assertEqual(self.store.source(photo, "720p"), self.store.path(photo["id"], "720p"))
+        self.assertEqual(self.store.path(photo["id"], "720p"),
+                         self.library.root / "versions" / photo["id"][:2] / f"{photo['id']}-720p.mp4")
+
+    def test_a_light_original_is_ready_without_a_file_and_is_its_own_source(self):
+        photo = self.add_video(60, megabits=3.0)
+        self.assertEqual([entry["ready"] for entry in self.store.listing(photo)], [True, False])
+        self.assertEqual(self.store.source(photo, "720p"), self.library.original_path(photo))
+        self.run_all()
+        self.assertEqual(self.files(), [f"{photo['id']}-480p.mp4"])
+
+    def test_the_newest_video_is_made_first_and_a_wanted_one_jumps_the_queue(self):
+        old = self.add_video(30, taken="2026-01-01T00:00:00")
+        new = self.add_video(40, taken="2026-03-01T00:00:00")
+        mid = self.add_video(50, taken="2026-02-01T00:00:00")
+        self.store.run_next()
+        self.assertEqual(self.encoded[0][0], new["id"])
+        self.store.want(old["id"])
+        self.run_all()
+        self.assertEqual([photo_id for photo_id, _ in self.encoded],
+                         [new["id"], old["id"], old["id"], new["id"], mid["id"], mid["id"]])
+
+    def test_without_ffmpeg_or_when_turned_off_nothing_is_listed_or_made(self):
+        photo = self.add_video(60)
+        self.store.configure({"video_versions": False})
+        self.assertFalse(self.store.available)
+        self.assertEqual(self.store.listing(photo), [])
+        self.assertFalse(self.store.run_next())
+        self.store.configure({"video_versions": True})
+        with mock.patch.object(videos_module(), "thumbnails_available", return_value=False):
+            self.assertEqual(self.store.listing(photo), [])
+            self.assertFalse(self.store.run_next())
+        self.assertEqual(self.files(), [])
+
+    def test_an_image_and_a_small_video_list_nothing(self):
+        self.assertEqual(self.store.listing(self.add_image()), [])
+        small = self.add_video(60, width=848, height=480)
+        self.assertEqual(self.store.listing(small), [])
+        self.assertFalse(self.store.run_next())
+
+    def test_a_failed_encode_does_not_block_the_queue_and_is_not_retried_at_once(self):
+        first = self.add_video(30, taken="2026-03-01T00:00:00")
+        second = self.add_video(40, taken="2026-01-01T00:00:00")
+        self.fail = {"720p"}
+        self.run_all()
+        self.assertEqual(self.encoded, [(first["id"], "480p"), (second["id"], "480p")])
+        self.fail = set()
+        self.store.refill()
+        self.assertFalse(self.store.run_next())   # too soon to try the two that failed again
+        with mock.patch.object(self.versions, "RETRY_SECONDS", 0):
+            self.store.refill()
+            self.run_all()
+        self.assertEqual(len(self.files()), 4)
+
+    def test_a_binned_video_keeps_its_versions_but_lists_none(self):
+        photo = self.add_video(60)
+        self.run_all()
+        self.library.trash(photo["id"])
+        self.assertEqual(self.store.listing(photo), [])
+        self.store.refill()
+        self.assertEqual(self.store.sweep(), 0)
+        self.assertEqual(len(self.files()), 2)
+        self.library.restore(photo["id"])
+        self.assertEqual([entry["ready"] for entry in self.store.listing(photo)], [True, True])
+
+    def test_a_video_outside_the_limit_lists_nothing_is_not_queued_and_loses_its_versions(self):
+        old = self.add_video(60, taken="2026-01-01T00:00:00")
+        mid = self.add_video(61, taken="2026-02-01T00:00:00")
+        new = self.add_video(62, taken="2026-03-01T00:00:00")
+        self.run_all()
+        self.assertEqual(len(self.files()), 6)
+        made = len(self.encoded)
+        self.store.limit_bytes = 50       # the stand-in's versions weigh 12 bytes each: room for two videos'
+        self.store.refill()
+        self.assertEqual(self.store.listing(old), [])
+        self.assertEqual(len(self.files()), 4)
+        self.assertFalse([name for name in self.files() if name.startswith(old["id"])])
+        self.store.want(old["id"])
+        self.assertFalse(self.store.run_next())
+        self.assertEqual(len(self.encoded), made)
+        self.assertEqual(len(self.store.listing(new)), 2)
+        self.assertEqual(len(self.store.listing(mid)), 2)
+        self.assertEqual(self.store.status(), {"wanted": 2, "ready": 2, "limit_reached": True})
+
+    def test_lowering_the_limit_removes_the_oldest_versions_and_makes_nothing_again(self):
+        old = self.add_video(60, taken="2026-01-01T00:00:00")
+        new = self.add_video(61, taken="2026-03-01T00:00:00")
+        self.run_all()
+        self.assertEqual(len(self.files()), 4)
+        made = len(self.encoded)
+        self.store.limit_bytes = 40       # the stand-in's versions weigh 12 bytes each: room for one video's
+        self.store.refill()
+        self.assertEqual(self.files(), [f"{new['id']}-480p.mp4", f"{new['id']}-720p.mp4"])
+        self.assertFalse(self.store.run_next())
+        self.assertEqual(len(self.encoded), made)
+        self.assertEqual(self.store.listing(old), [])
+
+    def test_a_video_heavier_than_expected_is_removed_once_and_never_made_again(self):
+        photo = self.add_video(60)
+        photo["duration"] = None           # nothing to estimate from: it fits until its versions are weighed
+        self.store.limit_bytes = 20        # room for one of the stand-in's versions, not for both
+        self.store.refill()
+        self.run_all()
+        self.assertEqual(self.files(), [])
+        made = len(self.encoded)
+        self.assertEqual(made, 2)
+        for _ in range(3):
+            self.store.refill()
+            self.assertFalse(self.store.run_next())
+        self.assertEqual(len(self.encoded), made)
+        self.assertEqual(self.store.listing(photo), [])
+
+    def test_a_limit_smaller_than_one_video_makes_nothing(self):
+        self.store.limit_bytes = 1000
+        photo = self.add_video(60)
+        self.assertFalse(self.store.run_next())
+        self.assertEqual(self.store.listing(photo), [])
+        self.assertEqual(self.store.status(), {"wanted": 0, "ready": 0, "limit_reached": True})
+
+    def test_sweep_deletes_parts_unknown_names_and_versions_of_ids_the_library_lacks(self):
+        photo = self.add_video(60)
+        self.run_all()
+        folder = self.store.path(photo["id"], "720p").parent
+        (folder / f".{photo['id']}-720p.abcd.part").write_bytes(b"half")
+        (folder / f"{photo['id']}-1080p.mp4").write_bytes(b"unknown name")
+        (folder / "notes.txt").write_bytes(b"stray")
+        gone = self.library.root / "versions" / "ff" / "ffffffffffffffff-720p.mp4"
+        gone.parent.mkdir(parents=True)
+        gone.write_bytes(b"its video left")
+        self.assertEqual(self.store.sweep(), 4)
+        self.assertEqual(self.files(), [f"{photo['id']}-480p.mp4", f"{photo['id']}-720p.mp4"])
+
+    def test_versions_found_on_disk_are_known_at_once(self):
+        from tests.test_photo import photo_library
+        photo = self.add_video(60)
+        self.run_all()
+        again = photo_library(self.library.root)
+        with mock.patch.object(videos_module(), "thumbnails_available", return_value=True):
+            self.assertEqual([entry["ready"] for entry in again.versions.listing(again.get(photo["id"]))], [True, True])
+
+    def test_status_counts_videos_inside_the_limit_that_need_a_version(self):
+        self.add_video(30, taken="2026-03-01T00:00:00")
+        self.add_video(40, taken="2026-02-01T00:00:00")
+        self.add_video(50, width=848, height=480)     # needs none
+        self.add_video(60, megabits=0.5)              # light for both: needs none
+        self.assertEqual(self.store.status(), {"wanted": 2, "ready": 0, "limit_reached": False})
+        self.store.run_next()
+        self.store.run_next()
+        self.assertEqual(self.store.status(), {"wanted": 2, "ready": 1, "limit_reached": False})
+
+    def test_a_version_finished_after_its_video_left_is_not_landed(self):
+        photo = self.add_video(60)
+        self.hold = threading.Event()
+        worker = threading.Thread(target=self.store.run_next)
+        worker.start()
+        self.assertTrue(self.holding.wait(5))
+        with self.library._changing:
+            del self.library._photos[photo["id"]]
+        self.hold.set()
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(self.files(), [])
+
+    def test_start_and_stop_run_the_worker(self):
+        photo = self.add_video(60)
+        self.store.start()
+        deadline = time.monotonic() + 5
+        while self.store.status()["ready"] < 1 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.store.status()["ready"], 1)
+        self.store.stop()
+        self.assertEqual([entry["ready"] for entry in self.store.listing(photo)], [True, True])
+
+    def test_the_library_s_settings_reach_the_store(self):
+        self.store.configure({"video_versions": True, "video_versions_limit_gb": 2})
+        self.assertEqual(self.store.limit_bytes, 2 * 1024 ** 3)
+        self.store.configure({})
+        self.assertEqual(self.store.limit_bytes, 100 * 1024 ** 3)
+        self.assertTrue(self.store.enabled)
 
 
 if __name__ == "__main__":
