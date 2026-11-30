@@ -5,6 +5,16 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
 ## Unreleased
 
+### Added
+
+- **Photos in justified rows, each at its own proportions.** A media-grid may take
+  `shape: "natural"` with `item.ratio` (UI contract 1.2, change 20): its rows fill the width,
+  every tile keeps its picture's width over height (clamped to 0.5-2.4), and the last row of a
+  group stays at the usual height. Both clients lay the rows out with the same function, checked
+  against a shared fixture. Photos' Library, Search and albums use it; Photos sends each item's
+  `ratio`, turned for an EXIF orientation. The rows follow the thumbnail size on the web and the
+  columns pinched to on Android (needs a new APK).
+
 ### Fixed
 
 - **The update reminder pointed at the previous release's APK right after an update.** The

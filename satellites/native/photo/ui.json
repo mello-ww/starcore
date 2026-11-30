@@ -28,7 +28,8 @@
           "more": {"route": "gallery?limit=120&group={$state.group}&cursor={$value}", "cursor": "$.next"},
           "size": "medium",
           "empty": "No photos yet. Import a folder from the server.",
-          "item": {"image": "thumbnails/{$.id}", "key": "$.id", "kind": "$.kind", "duration": "$.duration", "group": "$.group"},
+          "shape": "natural",
+          "item": {"image": "thumbnails/{$.id}", "key": "$.id", "ratio": "$.ratio", "kind": "$.kind", "duration": "$.duration", "group": "$.group"},
           "quick": [
             {"label": "Favorite", "icon": "heart", "visible": "$.can_favorite",
              "action": {"route": "albums/favorites/photos", "body": {"photo_id": "$.id"}, "then": "refresh"}},
@@ -103,7 +104,8 @@
           "items": "$.items",
           "more": {"route": "gallery/search?q={$state.q}&kind={$state.kind}&limit=120&cursor={$value}", "cursor": "$.next"},
           "size": "medium",
-          "item": {"image": "thumbnails/{$.id}", "key": "$.id", "kind": "$.kind", "duration": "$.duration"},
+          "shape": "natural",
+          "item": {"image": "thumbnails/{$.id}", "key": "$.id", "ratio": "$.ratio", "kind": "$.kind", "duration": "$.duration"},
           "quick": [
             {"label": "Favorite", "icon": "heart", "visible": "$.can_favorite",
              "action": {"route": "albums/favorites/photos", "body": {"photo_id": "$.id"}, "then": "refresh"}},
@@ -328,7 +330,8 @@
           "more": {"route": "gallery/albums/{$params.id}?limit=120&cursor={$value}", "cursor": "$.next"},
           "size": "medium",
           "empty": "This album is empty.",
-          "item": {"image": "thumbnails/{$.id}", "key": "$.id", "kind": "$.kind", "duration": "$.duration"},
+          "shape": "natural",
+          "item": {"image": "thumbnails/{$.id}", "key": "$.id", "ratio": "$.ratio", "kind": "$.kind", "duration": "$.duration"},
           "quick": [
             {"label": "Favorite", "icon": "heart", "visible": "$.can_favorite",
              "action": {"route": "albums/favorites/photos", "body": {"photo_id": "$.id"}, "then": "refresh"}},

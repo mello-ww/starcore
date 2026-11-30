@@ -13,6 +13,7 @@ import {ZoomableImage} from '../../components/ZoomableImage';
 import {useReducedMotion} from '../../components/motion';
 import {MemoryImages, useImageSource} from './memoryImages';
 import {keptPages} from './offline';
+import {clampRatio, justifyRows} from './justified';
 import {tokens, useAccent} from '../../theme';
 import {formatValue, isIconName, isSafeRoute, isVisible, resolve, resolveLink, resolveTemplate, type Scope, type OwnIcons, type UiAction, type UiBlock} from './contract';
 import type {BlockContext} from './UiBlocks';
@@ -130,6 +131,12 @@ export function rowOfEntry(rows: Row[], index: number): number {
   return rows.findIndex(row => row.kind === 'tiles' && row.entries.some(entry => entry.index === index));
 }
 
+/** The tile width a square grid of `columns` gives at `width`: a natural grid's row height
+ * (change 20), so a pinch to fewer columns makes its rows taller. */
+export function rowTargetFor(width: number, columns: number): number {
+  return (width - GAP * (columns - 1)) / columns;
+}
+
 /** How many columns a grid of `width` shows at `size`. */
 export function gridColumns(width: number, size: string): number {
   if (size === 'full') {
@@ -149,9 +156,14 @@ interface Entry {
   scope: Scope;
   kind: 'image' | 'video';
   thumb: Source | null;
+  /** width / height, for a natural grid's rows (change 20); 1 without one */
+  ratio?: number;
 }
 
-export type Row = {kind: 'group'; label: string; id: string} | {kind: 'tiles'; entries: Entry[]; id: string};
+/** A natural grid's tiles row (change 20) carries its height and each tile's width, in dp. */
+export type Row =
+  | {kind: 'group'; label: string; id: string}
+  | {kind: 'tiles'; entries: Entry[]; id: string; height?: number; widths?: number[]};
 
 /** What a grid holds: its page data's items, the pages loaded after them through `more`, and
  * the provider's cursor for the next. Kept in a ref so a page arriving late can be dropped. */
@@ -288,6 +300,7 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
           scope: itemScope,
           kind: mediaKind(item.kind !== undefined ? resolve(item.kind, itemScope) : 'image'),
           thumb: source(item.image, itemScope),
+          ratio: clampRatio(item.ratio !== undefined ? resolve(item.ratio, itemScope) : null),
         };
       }),
     [base, version, scope.page, scope.state, source, keyOf],
@@ -541,13 +554,31 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
   const shelfSize = Math.floor((available - GAP * columns) / (columns + 0.35));
   const aspect = shape === 'wide' ? 16 / 9 : 1;
   const hasText = item.title !== undefined || item.subtitle !== undefined;
+  const natural = shape === 'natural' && !shelf;
 
   const rows: Row[] = useMemo(() => {
     const out: Row[] = [];
     let label: string | undefined;
     let row: Entry[] = [];
+    // a natural grid's group: justified rows at a square grid's tile width (change 20), whole
+    // dp, a full row's last tile taking the remainder; nothing before the grid has a width
+    const justify = () => {
+      let at = 0;
+      for (const line of justifyRows(row.map(entry => entry.ratio ?? 1), available, GAP, rowTargetFor(available, columns))) {
+        const entries = row.slice(at, at + line.count);
+        const widths = entries.map(entry => Math.round((entry.ratio ?? 1) * line.height));
+        if (line.full) {
+          widths[widths.length - 1] = Math.round(available) - GAP * (widths.length - 1) - widths.slice(0, -1).reduce((sum, width) => sum + width, 0);
+        }
+        out.push({kind: 'tiles', entries, id: `t-${entries[0].key}`, height: Math.round(line.height), widths});
+        at += line.count;
+      }
+      row = [];
+    };
     const flush = () => {
-      if (row.length) {
+      if (natural) {
+        justify();
+      } else if (row.length) {
         out.push({kind: 'tiles', entries: row, id: `t-${row[0].key}`});
         row = [];
       }
@@ -565,19 +596,24 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
         }
       }
       row.push(entry);
-      if (row.length === columns) {
+      if (row.length === columns && !natural) {
         flush();
       }
     }
     flush();
     return out;
-  }, [entries, shown, columns, item.group, formats.group, shelf]);
+  }, [entries, shown, columns, item.group, formats.group, shelf, natural, available]);
 
   const layout = useMemo(() => {
     const tileHeight = Math.round(cell / aspect) + GAP + (hasText ? TEXT_HEIGHT : 0);
     let offset = 0;
     return rows.map(row => {
-      const length = row.kind === 'group' ? GROUP_HEIGHT : tileHeight;
+      const length =
+        row.kind === 'group'
+          ? GROUP_HEIGHT
+          : row.height !== undefined
+            ? row.height + GAP + (hasText ? TEXT_HEIGHT : 0)
+            : tileHeight;
       const at: [number, number] = [offset, length];
       offset += length;
       return at;
@@ -634,13 +670,14 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
     [runAction],
   );
 
-  const renderTile = (entry: Entry, tileSize: number) => (
+  // `height`: a natural row's (change 20), the tile then drawn `tileSize` wide at that height
+  const renderTile = (entry: Entry, tileSize: number, height?: number) => (
     <Tile
       key={entry.key}
       entry={entry}
       size={tileSize}
       textHeight={hasText ? TEXT_HEIGHT : 0}
-      aspect={aspect}
+      aspect={height ? tileSize / height : aspect}
       round={shape === 'round'}
       title={item.title !== undefined ? asText(resolve(item.title, entry.scope)) : ''}
       subtitle={item.subtitle !== undefined ? resolve(item.subtitle, entry.scope) : null}
@@ -667,7 +704,7 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
       </Text>
     ) : (
       <View key={row.id} style={styles.row}>
-        {row.entries.map(entry => renderTile(entry, cell))}
+        {row.entries.map((entry, at) => (row.widths ? renderTile(entry, row.widths[at], row.height) : renderTile(entry, cell)))}
       </View>
     );
 
@@ -950,6 +987,7 @@ const Tile = memo(function Tile({
   const content = (
     <>
       <View
+        testID={`media-frame-${entry.key}`}
         style={[
           styles.frame,
           {width: size, height},

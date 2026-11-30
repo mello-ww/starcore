@@ -4,7 +4,7 @@ import renderer, {act} from 'react-test-renderer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {UiBlocks, type BlockContext} from '../src/satellites/ui/UiBlocks';
 import {
-  columnRange, firstEntryFrom, gridColumns, gridPreferenceKey, rowAt, rowOfEntry, type Row,
+  columnRange, firstEntryFrom, gridColumns, gridPreferenceKey, rowAt, rowOfEntry, rowTargetFor, type Row,
 } from '../src/satellites/ui/MediaGrid';
 import {forgetUiPreferences, uiPreferences} from '../src/satellites/ui/preferences';
 import {pinchedColumns} from '../src/components/pinchColumns';
@@ -119,6 +119,29 @@ describe('a media-grid’s size', () => {
     ];
     expect(rowOfEntry(after, 3)).toBe(2);
     expect(rowOfEntry(after, 9)).toBe(-1);
+  });
+});
+
+describe('a natural media-grid’s size', () => {
+  it('a natural grid’s rows follow the columns the person pinched to', () => {
+    expect(rowTargetFor(360, 3)).toBe(118);
+    expect(rowTargetFor(360, 2)).toBe(178.5);
+    const entry = (index: number) => ({index, key: `p${index}`} as any);
+    // three columns' rows, then two columns' taller ones: the item at the top is found again
+    const before: Row[] = [
+      {kind: 'group', label: 'May', id: 'g0'},
+      {kind: 'tiles', entries: [entry(0), entry(1), entry(2)], id: 't0', height: 118, widths: [118, 118, 118]},
+      {kind: 'tiles', entries: [entry(3), entry(4)], id: 't3', height: 140, widths: [210, 147]},
+    ];
+    const after: Row[] = [
+      {kind: 'group', label: 'May', id: 'g0'},
+      {kind: 'tiles', entries: [entry(0), entry(1)], id: 't0', height: 178, widths: [178, 179]},
+      {kind: 'tiles', entries: [entry(2)], id: 't2', height: 178, widths: [178]},
+      {kind: 'tiles', entries: [entry(3), entry(4)], id: 't3', height: 178, widths: [267, 90]},
+    ];
+    const layout: Array<[number, number]> = [[0, 40], [40, 121], [161, 143]];
+    expect(firstEntryFrom(before, rowAt(layout, 170))).toBe(3);
+    expect(rowOfEntry(after, 3)).toBe(3);
   });
 });
 

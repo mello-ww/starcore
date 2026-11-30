@@ -299,6 +299,7 @@ What it covers:
 | | Photo's own page and screens | Shared interface |
 | --- | --- | --- |
 | Library grid, newest first, by month; video badge and duration | yes | yes |
+| Each photo at its own proportions, in justified rows (Library, Search, an album) | no, square tiles | yes, both clients (`shape: "natural"`, UI contract 1.2 change 20); the rows follow the thumbnail size, and on Android the columns pinched to |
 | Group the Library by camera, or not at all ("All") | web only | yes, both clients (Group by: Month, Camera, All) |
 | Viewer: full image, video playback, previous and next, details | yes | yes (no OpenStreetMap link) |
 | Viewer: pinch to zoom an image (Android) | yes, two fingers to pan | yes, one finger to pan while zoomed, double tap to zoom |

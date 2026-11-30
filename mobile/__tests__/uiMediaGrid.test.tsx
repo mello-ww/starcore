@@ -1,5 +1,5 @@
 import React from 'react';
-import {Image, Modal, Pressable, Text} from 'react-native';
+import {Dimensions, Image, Modal, Pressable, StyleSheet, Text} from 'react-native';
 import renderer, {act} from 'react-test-renderer';
 import {UiBlocks, type BlockContext} from '../src/satellites/ui/UiBlocks';
 import {clock, gridColumns, GRID_PAGE, quickAction, tileAction, tileIcon} from '../src/satellites/ui/MediaGrid';
@@ -198,6 +198,45 @@ describe('the media-grid block', () => {
     const block: UiBlock = {type: 'media-grid', items: [{id: 'x'}], item: {image: '../other/{$.id}'}};
     const tree = render([block], {}, context());
     expect(tree.root.findAllByType(Image)).toHaveLength(0);
+  });
+});
+
+describe('a natural media-grid (change 20)', () => {
+  // a window whose grid is 360 wide (the screen's padding on each side), three medium columns
+  const at = (width: number) =>
+    jest.spyOn(Dimensions, 'get').mockReturnValue({width, height: 800, scale: 2, fontScale: 1});
+  afterEach(() => jest.restoreAllMocks());
+  const natural: UiBlock = {type: 'media-grid', id: 'natural', items: '$.items', shape: 'natural', item: {image: 'thumbs/{$.id}', key: '$.id', ratio: '$.ratio'}, viewer: {image: 'full/{$.id}'}};
+  const frames = (tree: ReturnType<typeof renderer.create>) =>
+    tree.root
+      .findAll((node: any) => typeof node.type === 'string' && String(node.props.testID ?? '').startsWith('media-frame-'))
+      .map((node: any) => {
+        const style = StyleSheet.flatten(node.props.style);
+        return {key: String(node.props.testID).slice('media-frame-'.length), width: style.width, height: style.height};
+      });
+
+  it('draws a natural grid in rows that fill its width', () => {
+    at(360 + 32);
+    const tree = render([natural], {items: [1.33, 1.33, 1.33, 0.75].map((ratio, index) => ({id: `p${index}`, ratio}))}, context());
+    const [a, b, c, d] = frames(tree);
+    expect(a.height).toBe(b.height);
+    expect(a.width + b.width + 3).toBe(360);
+    expect(c.height).toBe(118);
+    expect(d.height).toBe(118);
+    expect(c.width + d.width + 3).toBeLessThan(360);
+    expect(Math.abs(d.width / d.height - 0.75)).toBeLessThan(0.01);
+  });
+
+  it('an item without a ratio is a square tile', () => {
+    at(360 + 32);
+    const [only] = frames(render([natural], {items: [{id: 'p0'}]}, context()));
+    expect(only.width).toBe(only.height);
+  });
+
+  it('a grid with no width yet draws no row and throws nothing', () => {
+    at(0);
+    const tree = render([natural], {items: [{id: 'p0', ratio: 1.5}]}, context());
+    expect(frames(tree)).toEqual([]);
   });
 });
 
