@@ -1,2 +1,5 @@
 # shell scripts run on Linux servers: always LF, whatever the checkout platform
 *.sh text eol=lf
+
+# patch-package patches apply to the LF files npm installs: always LF
+*.patch text eol=lf

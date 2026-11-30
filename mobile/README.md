@@ -83,6 +83,16 @@ possibly `minSdkVersion`) across the whole Android project has to be a
 deliberate, separate decision, not a side effect of `npm update` quietly
 picking up a newer 6.x release.
 
+`6.16.0` stretches every video to the shape of its view on Android: it plays
+into a surface of its own, added beside PlayerView's aspect-ratio frame rather
+than inside it. `patches/react-native-video+6.16.0.patch` (applied by
+`patch-package` from `postinstall`) keeps PlayerView's own surface, the one
+inside that frame; upstream fixed it in 6.20.0, which needs `compileSdk 35`.
+Drop the patch when that upgrade happens. To change it, edit the file under
+`node_modules/` and run `npx patch-package react-native-video`, excluding the
+package's `android/build`, `android/.gradle` and `android/buildOutput_*`
+folders if a build has left them there.
+
 ### Music playback
 
 Audio plays through the shared AudioHost (`src/media/`, see

@@ -19,14 +19,23 @@ def _box(box_type: bytes, payload: bytes) -> bytes:
     return struct.pack(">I4s", 8 + len(payload), box_type) + payload
 
 
-def _tkhd(width: int, height: int, version: int = 0) -> bytes:
-    if version == 1:
-        body = bytes([1, 0, 0, 0]) + b"\x00" * 8 + b"\x00" * 8 + b"\x00" * 4 + b"\x00" * 4 + b"\x00" * 8
-        body += b"\x00" * (88 - len(body))
-        body += struct.pack(">II", width << 16, height << 16)
-    else:
-        body = bytes([0, 0, 0, 0]) + b"\x00" * (76 - 4)
-        body += struct.pack(">II", width << 16, height << 16)
+# the transform matrix's a, b, c, d (16.16 fixed point) for each display rotation,
+# as a camera writes them: the stored frame is turned by that much when shown
+_ROTATIONS = {0: (1, 0, 0, 1), 90: (0, 1, -1, 0), 180: (-1, 0, 0, -1), 270: (0, -1, 1, 0)}
+
+
+def _matrix(rotation) -> bytes:
+    if rotation is None:
+        return b"\x00" * 36
+    a, b, c, d = _ROTATIONS[rotation]
+    return struct.pack(">9i", a << 16, b << 16, 0, c << 16, d << 16, 0, 0, 0, 1 << 30)
+
+
+def _tkhd(width: int, height: int, version: int = 0, rotation=None) -> bytes:
+    header = 88 - 36 if version == 1 else 76 - 36
+    body = bytes([version, 0, 0, 0]) + b"\x00" * (header - 4)
+    body += _matrix(rotation)
+    body += struct.pack(">II", width << 16, height << 16)
     return _box(b"tkhd", body)
 
 
@@ -48,7 +57,7 @@ def _hdlr(handler_type: bytes) -> bytes:
 
 
 def mp4(width=1920, height=1080, timescale=600, duration=1800, major_brand=b"isom",
-        mvhd_version=0, tkhd_version=0, video_track=True) -> bytes:
+        mvhd_version=0, tkhd_version=0, video_track=True, rotation=None) -> bytes:
     """A minimal, synthetic but structurally real MP4: just enough of the
     ISOBMFF box tree (ftyp/moov/mvhd/trak/tkhd/mdia/hdlr) for videos.py's own
     parser to read - no encoded video frames, since probe() never looks at
@@ -57,7 +66,7 @@ def mp4(width=1920, height=1080, timescale=600, duration=1800, major_brand=b"iso
     ftyp = _box(b"ftyp", major_brand + b"\x00\x00\x02\x00" + b"isom" + b"mp42")
     hdlr = _hdlr(b"vide" if video_track else b"soun")
     mdia = _box(b"mdia", hdlr)
-    trak = _box(b"trak", _tkhd(width, height, tkhd_version) + mdia)
+    trak = _box(b"trak", _tkhd(width, height, tkhd_version, rotation) + mdia)
     moov = _box(b"moov", _mvhd(timescale, duration, mvhd_version) + trak)
     return ftyp + moov
 
@@ -105,6 +114,18 @@ class VideoProbeTest(unittest.TestCase):
 
         self.assertEqual((info["width"], info["height"]), (1920, 1080))
         self.assertEqual(info["duration"], 10.0)
+
+    def test_a_rotated_video_reports_the_size_it_is_shown_at(self):
+        # a phone held upright stores a landscape frame and a 90 degree matrix; the
+        # grid and the player need the portrait size it plays at
+        for version in (0, 1):
+            for rotation, size in ((0, (1920, 1080)), (90, (1080, 1920)),
+                                   (180, (1920, 1080)), (270, (1080, 1920))):
+                with self.subTest(version=version, rotation=rotation):
+                    path = self.write("clip.mp4", mp4(1920, 1080, tkhd_version=version,
+                                                      rotation=rotation))
+                    info = self.videos.probe(path)
+                    self.assertEqual((info["width"], info["height"]), size)
 
     def test_an_audio_only_track_is_not_mistaken_for_the_video_track(self):
         path = self.write("clip.mp4", mp4(video_track=False))
@@ -248,3 +269,27 @@ class VideoLibraryIngestionTest(unittest.TestCase):
         photo = reloaded.all()[0]
         self.assertEqual(photo["media_type"], "photo")
         self.assertIsNone(photo["duration"])
+
+    def test_a_video_sized_by_an_older_probe_is_measured_again_once(self):
+        # imported before the probe read a track's rotation: an upright phone video was
+        # stored landscape, and the grid and the player lay it out by that size
+        import json
+        self.write("upright.mp4", mp4(1920, 1080, rotation=90))
+        self.library.import_directory(self.source)
+        data = json.loads(self.library.index_path.read_text(encoding="utf-8"))
+        for photo in data["photos"].values():
+            photo["width"], photo["height"] = 1920, 1080
+            del photo["size_probe"]
+        self.library.index_path.write_text(json.dumps(data), encoding="utf-8")
+
+        reloaded = self.library_module.PhotoLibrary(self.library.root)
+        photo = reloaded.all()[0]
+        self.assertEqual((photo["width"], photo["height"]), (1080, 1920))
+        saved = next(iter(json.loads(self.library.index_path.read_text(encoding="utf-8"))["photos"].values()))
+        self.assertEqual((saved["width"], saved["height"], saved["size_probe"]),
+                         (1080, 1920, videos_module().SIZE_PROBE))
+
+        # measured once: a later start leaves the index as it is
+        written = self.library.index_path.stat().st_mtime_ns
+        self.library_module.PhotoLibrary(self.library.root)
+        self.assertEqual(self.library.index_path.stat().st_mtime_ns, written)

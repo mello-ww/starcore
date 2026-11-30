@@ -16,6 +16,12 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   server. Folder and Show in folder now appear only for a photo imported from a server folder;
   a photo in a physical album offers **Show in album**, which opens that album in Photos (on
   Android, the viewer closes as the album opens: needs a new APK).
+- **Videos were stretched to fill the player on Android.** react-native-video 6.16.0 plays into
+  a surface outside the player's aspect-ratio frame; the app now patches it (`patch-package`)
+  to keep the player's own surface, so a video keeps its proportions (needs a new APK).
+- **A video filmed upright on a phone was recorded as landscape.** Its size ignored the track's
+  rotation; it is now read, and the library measures again, once at start, the videos already
+  in it.
 
 ## 0.1.1 - 2026-11-29
 

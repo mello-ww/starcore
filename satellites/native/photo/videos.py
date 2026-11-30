@@ -38,6 +38,11 @@ CONTENT_TYPES = {
     "3gp": "video/3gpp",
 }
 
+# raised whenever probe() starts measuring a video's size differently, so the library
+# measures again, once, every video an older probe recorded (library.py's _load);
+# 2 reads the track's rotation, so an upright phone video is portrait
+SIZE_PROBE = 2
+
 # how far into the clip to grab the poster frame - a fixed second in, capped to
 # the clip's own length, so a very short video still gets a real frame instead
 # of nothing (seeking past the end simply fails and thumbnail() reports that)
@@ -301,11 +306,17 @@ def _tkhd_size(trak: bytes):
             # whose own offset depends on whether the times/duration fields
             # above it are 32-bit (version 0) or 64-bit (version 1)
             offset = 88 if version == 1 else 76
+            a, b, _, c, d = struct.unpack(">5i", payload[offset - 36:offset - 16])
             width_fixed, height_fixed = struct.unpack(">II", payload[offset:offset + 8])
         except struct.error:
             return None
 
         # 16.16 fixed-point, as ISOBMFF stores every "unity matrix" dimension
-        return (width_fixed >> 16) or None, (height_fixed >> 16) or None
+        width, height = (width_fixed >> 16) or None, (height_fixed >> 16) or None
+        # a phone held upright stores a landscape frame with a quarter-turn matrix
+        # (a = d = 0): it plays, and must be laid out, at the swapped size
+        if abs(b) > abs(a) and abs(c) > abs(d):
+            width, height = height, width
+        return width, height
 
     return None

@@ -308,6 +308,7 @@ class PhotoLibrary:
             "format": information["format"],
             "media_type": media_type,
             "duration": information.get("duration") if media_type == "video" else None,
+            "size_probe": videos.SIZE_PROBE if media_type == "video" else None,
             "imported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "captured_at": exif["captured_at"] or captured_at,
             "metadata": {
@@ -601,10 +602,31 @@ class PhotoLibrary:
                 photo.setdefault("physical_path", None)
                 photo.setdefault("origin", None)
             self._photos = photos
+            if self._measure_videos_again():
+                self._save()
 
         erased = index.get("erased")
         if isinstance(erased, dict):
             self._erased = {key: value for key, value in erased.items() if isinstance(key, str)}
+
+    def _measure_videos_again(self) -> bool:
+        """Measures again, once, each video an older probe sized (videos.SIZE_PROBE): one
+        recorded upright on a phone was stored landscape, and the grid and the player lay it
+        out by that size. Whether any record changed, so the index is saved."""
+        changed = False
+        for photo in self._photos.values():
+            if photo.get("media_type") != "video" or photo.get("size_probe") == videos.SIZE_PROBE:
+                continue
+            try:
+                information = videos.probe(self.original_path(photo))
+            except (OSError, PhotoImportError, videos.UnsupportedVideo):
+                information = {}
+            # a file that can't be read now keeps its size, and isn't tried at every start
+            if information.get("width") and information.get("height"):
+                photo["width"], photo["height"] = information["width"], information["height"]
+            photo["size_probe"] = videos.SIZE_PROBE
+            changed = True
+        return changed
 
     def _save(self):
         write_index(self.index_path, {"version": INDEX_VERSION, "photos": self._photos, "erased": self._erased})

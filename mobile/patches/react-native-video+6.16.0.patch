@@ -1,0 +1,31 @@
+diff --git a/node_modules/react-native-video/android/src/main/java/com/brentvatne/exoplayer/ExoPlayerView.kt b/node_modules/react-native-video/android/src/main/java/com/brentvatne/exoplayer/ExoPlayerView.kt
+index 0000000..0000000 100644
+--- a/node_modules/react-native-video/android/src/main/java/com/brentvatne/exoplayer/ExoPlayerView.kt
++++ b/node_modules/react-native-video/android/src/main/java/com/brentvatne/exoplayer/ExoPlayerView.kt
+@@ -132,6 +132,26 @@
+     }
+ 
+     fun updateSurfaceView(viewType: Int) {
++        // StarCore patch (patches/react-native-video+6.16.0.patch): the default surface is
++        // PlayerView's own, inside its AspectRatioFrameLayout, so resizeMode keeps the video's
++        // proportions. The surface added below fills this whole view, outside that frame, and
++        // stretched every video to the view's shape. Fixed upstream in 6.20.0 (#4871), which
++        // needs compileSdk 35 and media3 1.8.
++        if (viewType != ViewType.VIEW_TYPE_TEXTURE && viewType != ViewType.VIEW_TYPE_SURFACE_SECURE) {
++            surfaceView?.let { custom ->
++                playerView.player?.let { player ->
++                    when (custom) {
++                        is SurfaceView -> player.clearVideoSurfaceView(custom)
++                        is TextureView -> player.clearVideoTextureView(custom)
++                    }
++                    (playerView.videoSurfaceView as? SurfaceView)?.let { player.setVideoSurfaceView(it) }
++                }
++                removeView(custom)
++                surfaceView = null
++            }
++            return
++        }
++
+         val currentSurfaceView = surfaceView
+         val newSurfaceView: View = when (viewType) {
+             ViewType.VIEW_TYPE_TEXTURE -> TextureView(context)

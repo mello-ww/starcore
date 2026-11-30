@@ -115,8 +115,12 @@ the file carries one. A phone backup without EXIF uses the date the phone sends 
 MediaStore's `DATE_TAKEN`, else the file's own date on the phone). Anything else simply has no
 capture date and is shown by its import date. Nothing is guessed or invented.
 
-`width`/`height` are `null` for a video whose display size couldn't be read from its container
-(a track StarCore couldn't parse) - never guessed. `metadata` (below) is photo-only; a video's
+`width`/`height` are a video's display size: a track turned a quarter by its matrix (a phone
+held upright) reports the swapped size, so an upright video is portrait. `size_probe` records
+which version of that measurement sized it; at start the library measures again, once, every
+video an older one sized, and saves the index. `width`/`height` are `null` for a video whose
+display size couldn't be read from its container (a track StarCore couldn't parse) - never
+guessed. `metadata` (below) is photo-only; a video's
 record simply carries it with every field `null`.
 
 A JPEG's EXIF segment, when present, also fills a nested `metadata` object on the record:
