@@ -296,6 +296,63 @@ describe('a media-grid with a page before', () => {
   });
 });
 
+// ---------- the timeline bar (change 20) ----------
+
+const dated: UiBlock = {
+  type: 'media-grid', items: '$.items', item: {image: 'thumbs/{$.id}', key: '$.id', group: '$.stop'},
+  more: {route: 'items?cursor={$value}', cursor: '$.next', previous: '$.previous'},
+  timeline: {stops: '$.timeline', at: '$.stop'},
+};
+const timeline = [
+  {label: 'A', cursor: null, mark: null},
+  {label: 'B', cursor: 'cb', mark: null},
+  {label: 'C', cursor: 'cc', mark: null},
+];
+const datedPage = (items: Array<[string, string]>, previous: string | null) => ({
+  items: items.map(([id, stop]) => ({id, stop})), next: null, previous, timeline,
+});
+
+async function mountDated(ctx: BlockContext) {
+  const data = datedPage([['a1', 'A'], ['a2', 'A'], ['b1', 'B']], null);
+  let tree!: ReturnType<typeof renderer.create>;
+  await act(async () => {
+    tree = renderer.create(<VirtualMediaGrid block={dated} scope={{data, page: data, params: {}}} context={ctx} />);
+  });
+  const list = () => tree.root.find((node: any) => node.props.testID === 'media-grid-list' && node.props.getItemLayout);
+  const bar = () => tree.root.find((node: any) => node.props.accessibilityRole === 'adjustable' && node.props.onLayout);
+  return {tree, list, bar};
+}
+
+describe('a media-grid with a timeline', () => {
+  it('a grid with a timeline shows the bar at the stop of its top item', async () => {
+    const {tree, list, bar} = await mountDated(context(jest.fn()));
+    expect(bar().props.accessibilityValue.text).toBe('A');
+    expect(list().props.showsVerticalScrollIndicator).toBe(false);
+    const rows = list().props.data;
+    const b = rows.findIndex((row: any) => row.kind === 'tiles' && row.entries[0].key === 'b1');
+    const y = list().props.getItemLayout(null, b).offset;
+    act(() => list().props.onScroll({nativeEvent: {contentOffset: {y}, layoutMeasurement: {height: 100}, contentSize: {height: 10000}}}));
+    expect(bar().props.accessibilityValue.text).toBe('B');
+    act(() => tree.unmount());
+  });
+
+  it('seeking a stop that is not loaded jumps to its cursor on release, and not before', async () => {
+    const server = byCursor({cc: datedPage([['c1', 'C']], '<c')});
+    const {tree, bar} = await mountDated(context(server.load));
+    act(() => bar().props.onLayout({nativeEvent: {layout: {x: 0, y: 0, width: 32, height: 90}}}));
+    act(() => bar().props.onResponderGrant({nativeEvent: {locationY: 80}}));
+    act(() => bar().props.onResponderMove({nativeEvent: {locationY: 85}}));
+    expect(server.load).not.toHaveBeenCalled();
+    expect(bar().props.accessibilityValue.text).toBe('C');
+    await act(async () => bar().props.onResponderRelease({nativeEvent: {locationY: 85}}));
+    expect(server.load.mock.calls.map(call => call[0])).toEqual(['items?cursor=cc']);
+    await tick();
+    const rows = tree.root.find((node: any) => node.props.testID === 'media-grid-list' && node.props.getItemLayout).props.data;
+    expect(rows.map((row: any) => (row.kind === 'tiles' ? row.entries.map((entry: any) => entry.key) : row.label))).toEqual(['C', ['c1']]);
+    act(() => tree.unmount());
+  });
+});
+
 describe('a viewport map', () => {
   const block: UiBlock = {
     type: 'map', items: '$.items', bounds: '$.bounds',

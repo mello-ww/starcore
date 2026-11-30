@@ -20,6 +20,9 @@ import {formatValue, isIconName, isSafeRoute, isVisible, resolve, resolveLink, r
 import type {BlockContext} from './UiBlocks';
 import {holdPlayerAside} from '../../media/ui/dock';
 import {RowMenuSheet} from './RowMenu';
+import {TimelineBar, type TimelineBarHandle} from './TimelineBar';
+import {firstLoaded, readStops, stopIndex, type Stop} from './timeline';
+import {useFloatingPlayerInset} from '../../components/FloatingPlayerInset';
 import {rowMenu, runsHere} from './rows';
 
 const {palette, space, type, radii} = tokens;
@@ -89,6 +92,24 @@ export function clock(seconds: unknown): string {
 }
 
 /** The narrowest a tile gets when the person pinches in. */
+/** Where the timeline bar's stop `index` begins in the loaded run (`labels`, each item's stop):
+ * its first item's index when that item is known to be loaded, else -1. `origin` is the cursor
+ * the run began at (null: the page data, which opens at the first stop; undefined: unknown).
+ * Mission Control's gallery.js answers the same. */
+export function seekTarget(labels: unknown[], stops: Stop[], index: number, origin: string | null | undefined): number {
+  const stop = stops[index];
+  if (!stop) {
+    return -1;
+  }
+  let opensAt: string | null = null;
+  if (origin === null) {
+    opensAt = stops.length ? stops[0].label : null;
+  } else if (origin !== undefined) {
+    opensAt = stops.find(entry => entry.cursor === origin)?.label ?? null;
+  }
+  return firstLoaded(labels, stop.label, opensAt);
+}
+
 const MIN_TILE = 48;
 
 /** The fewest and most columns a person can pinch a grid of `width` to. */
@@ -1177,6 +1198,73 @@ export function VirtualMediaGrid({
     const at = firstEntryFrom(current.rows, rowAt(current.layout, Math.max(0, y - headHeight.current)));
     current.mark(at >= 0 ? current.entries[at]?.key ?? null : null);
   };
+  // ---------- the timeline bar (change 20) ----------
+  const inset = useFloatingPlayerInset();
+  const timeline = block.timeline as {stops?: unknown; at?: unknown} | undefined;
+  const stops = useMemo(
+    () => (timeline && model.backward && !context.picking && (block.item as any)?.key !== undefined ? readStops(resolve(timeline.stops, scope)) : []),
+    [timeline, model.backward, context.picking, block.item, scope],
+  );
+  const hasBar = stops.length >= 2;
+  const labels = useMemo(
+    () => (hasBar ? model.entries.map(entry => resolve(timeline!.at, entry.scope)) : []),
+    [hasBar, model.entries, timeline],
+  );
+  const [thumb, setThumb] = useState(0);
+  const bar = useRef<TimelineBarHandle>(null);
+  // a stop chosen on the bar stays on the thumb while the item it scrolled to is at the top (a row
+  // can begin with an item of the stop before), or, for a jump, until the jump has landed
+  const hold = useRef<{index: number; key?: string; cursor?: string | null} | null>(null);
+  const topEntry = (y: number) => {
+    const current = latest.current;
+    return current.layout.length ? firstEntryFrom(current.rows, rowAt(current.layout, Math.max(0, y - headHeight.current))) : -1;
+  };
+  const follow = (y: number, end: boolean) => {
+    if (!hasBar) {
+      return;
+    }
+    const current = latest.current;
+    const top = topEntry(y);
+    const held = hold.current;
+    if (held) {
+      const keep = held.key !== undefined
+        ? current.entries[top]?.key === held.key
+        : current.origin !== held.cursor || pending.current !== null;
+      if (keep) {
+        setThumb(held.index);
+        return;
+      }
+      hold.current = null;
+    }
+    // the last stop can be too short to reach the top: at the end, the thumb shows the last item's
+    const at = end && !current.cursor && current.entries.length ? current.entries.length - 1 : top;
+    const index = at >= 0 ? stopIndex(stops, labels[at]) : -1;
+    if (index >= 0) {
+      setThumb(index);
+    }
+  };
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  useEffect(() => {
+    followRef.current(scrolled.current, false);
+  }, [labels]);
+  const seekStop = (index: number, final: boolean) => {
+    const current = latest.current;
+    const target = seekTarget(labels, stops, index, current.origin);
+    if (target >= 0) {
+      const row = rowOfEntry(current.rows, target);
+      if (row >= 0 && current.layout[row]) {
+        const top = row > 0 && current.rows[row - 1]?.kind === 'group' ? row - 1 : row;
+        list.current?.scrollToOffset({offset: current.layout[top][0] + headHeight.current, animated: false});
+        hold.current = {index, key: current.entries[target].key};
+      }
+      return;
+    }
+    if (final) {
+      hold.current = {index, cursor: stops[index].cursor};
+      current.jumpTo(stops[index].cursor);
+    }
+  };
   const content = (
     <FlatList
       ref={list}
@@ -1205,6 +1293,10 @@ export function VirtualMediaGrid({
           model.loadMore();
         }
         markTop(contentOffset.y);
+        if (hasBar) {
+          follow(contentOffset.y, contentSize.height - (contentOffset.y + layoutMeasurement.height) < 2);
+          bar.current?.reveal();
+        }
         if (model.hasPrevious && contentOffset.y - headHeight.current < layoutMeasurement.height * 1.5) {
           model.loadPrevious();
         }
@@ -1213,6 +1305,8 @@ export function VirtualMediaGrid({
       onContentSizeChange={settle}
       refreshControl={refreshControl}
       contentContainerStyle={contentContainerStyle}
+      // the timeline bar takes the scroll indicator's place
+      showsVerticalScrollIndicator={!hasBar}
       ListHeaderComponent={
         <View style={styles.virtualHead} onLayout={event => (headHeight.current = event.nativeEvent.layout.height)}>
           {header}
@@ -1228,9 +1322,17 @@ export function VirtualMediaGrid({
       }
     />
   );
+  const grid = model.pinch ? <GestureDetector gesture={model.pinch}>{content}</GestureDetector> : content;
   return (
     <>
-      {model.pinch ? <GestureDetector gesture={model.pinch}>{content}</GestureDetector> : content}
+      {hasBar ? (
+        <View style={styles.timelined}>
+          {grid}
+          <TimelineBar stops={stops} index={thumb} onSeek={seekStop} bottomInset={inset} ref={bar} />
+        </View>
+      ) : (
+        grid
+      )}
       {model.viewer}
     </>
   );
@@ -1643,6 +1745,7 @@ function ViewerButton({icon, label, onPress, active}: {icon: string; label: stri
 }
 
 const styles = StyleSheet.create({
+  timelined: {flex: 1},
   grid: {},
   // a shelf runs to the screen's edges, its first tile in line with the page
   shelf: {marginHorizontal: -space.lg, paddingHorizontal: space.lg},
