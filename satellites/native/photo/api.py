@@ -21,6 +21,8 @@ def routes() -> dict:
         "photos": photos,
         "thumbnails": thumbnails,
         "originals": originals,
+        # a video's lighter versions (versions.py): versions/{id}/{name}
+        "versions": versions_route,
         "scan": scan,
         "import": import_directory,
         "albums": albums_route,
@@ -363,7 +365,34 @@ def _serve(request, thumbnail: bool):
     if photo is None:
         return error_response(f"unknown photo '{request.path[0]}'")
 
+    if not thumbnail and photo.get("media_type") == "video":
+        # someone is watching it: its lighter versions are made next
+        photo_library.versions.want(photo["id"])
     return _serve_media(photo_library, photo, thumbnail)
+
+
+def versions_route(request):
+    """GET versions/{id}/{name}: one lighter version of a video in the active library, served
+    like its original (ranges included). 404 while it isn't made, which also moves the video
+    to the front of the queue; an original already as light as the version is served in its
+    place. Only an id the index knows and a name the video gets ever become a path."""
+    if request.method != "GET":
+        return error_response("only GET is supported here", status=405)
+    if len(request.path) != 2:
+        return error_response("a video and one of its versions are needed: versions/{id}/{name}")
+
+    photo_library = library(request.satellite)
+    photo = photo_library.get(request.path[0])
+    if photo is None:
+        return error_response(f"unknown photo '{request.path[0]}'")
+
+    source = photo_library.versions.source(photo, request.path[1])
+    if source is None:
+        photo_library.versions.want(photo["id"])
+        return error_response(f"no '{request.path[1]}' version of '{photo['id']}' is available", status=404)
+
+    original = photo_library.original_path(photo)
+    return file_response(source, photo_library.content_type(photo) if source == original else "video/mp4", IMMUTABLE)
 
 
 def _serve_media(photo_library, photo, thumbnail: bool):

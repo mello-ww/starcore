@@ -181,6 +181,52 @@ shows a plain video placeholder. Install ffmpeg through your OS's package manage
 the video is still stored, still playable through its own `originals/<id>` route, and still
 fully manageable (trash/restore/erase) either way.
 
+## Video versions
+
+A phone records a video far heavier than a mobile connection carries (1080p at about
+17 Mbit/s, 4K at about 45), so the original starts slowly and stalls away from Wi-Fi. Photo
+therefore prepares lighter **versions** of each video in advance, with FFmpeg, and the shared
+viewer offers them (UI contract 1.2, change 21, `viewer.versions`; the design is
+`docs/project/video-versions-design.md`).
+
+| Name | Short side | Picture | Peak | Sound |
+| --- | --- | --- | --- | --- |
+| `720p` | 720 px | H.264 High, about 2.5 Mbit/s | 3 Mbit/s | the original's, unchanged |
+| `480p` | 480 px | H.264 Main, about 1 Mbit/s | 1.2 Mbit/s | the original's, unchanged |
+
+- **Which a video gets** (`versions.py`): those smaller than it is, by its short side as it is
+  shown (a portrait video's `720p` is 720 px wide). A version is never an enlargement, so a
+  480p video has none. When the original's own bit rate is within 1.2 times a version's, none
+  is made and the original is served in its place.
+- **What one is** (`videos.py`, `encode_version`): upright with no rotation tag, 8-bit 4:2:0,
+  under a capped peak, its index at the start of the file so it plays from the first bytes.
+  The sound is copied as it is when it is AAC or MP3 (what cameras record), and encoded to AAC
+  at 192 kbit/s otherwise. An HDR picture is tone-mapped when the server's FFmpeg has `zscale`
+  and `tonemap`.
+- **Where**: `<storage>/versions/<first two of the id>/<id>-<name>.mp4`, a folder of their own
+  beside `photos/` and `thumbnails/`.
+- **When**: a video is queued as it enters the library; at start, every video without its
+  versions is queued, the newest first; playing a video moves it to the front. One FFmpeg runs
+  at a time, below the server's own priority (`satellite.py` starts and stops the worker). A
+  video FFmpeg can't convert is tried again later and never holds the queue.
+- **The disk limit**: versions are kept for the most recent stretch of the library that fits
+  `video_versions_limit_gb`, counted at each version's real size once made and at the most it
+  should weigh before. A video older than that stretch has none, lists none, and is not queued.
+- **A video's state**: the bin keeps its versions (it lists none while binned); erasing it
+  deletes them; **releasing it to a protected store deletes them first**, stops one being made,
+  and is refused (409) if one can't be deleted, so no readable copy stays behind. At start,
+  anything under `versions/` that no video of the library accounts for is deleted.
+- Without FFmpeg, or with `video_versions = false`, nothing is made and no viewer offers a
+  choice: every video plays its original, as before.
+
+```toml
+video_versions = true          # lighter versions of each video, made in the background
+video_versions_limit_gb = 100  # disk space they may use; past it, only the most recent videos keep theirs
+```
+
+The library page says how far the work is while there is something to say ("Video versions:
+120 of 340 ready"), and `GET library` reports it as `video_versions`.
+
 ## API
 
 Everything the page needs is served below the Satellite:
@@ -191,6 +237,8 @@ GET  /api/satellites/photo/photos             every active photo, newest first
 GET  /api/satellites/photo/photos/<id>        one photo's metadata
 GET  /api/satellites/photo/thumbnails/<id>    cached thumbnail
 GET  /api/satellites/photo/originals/<id>     the stored original
+GET  /api/satellites/photo/versions/<id>/<name>   a video's lighter version (720p, 480p), served like the original;
+                                              404 until it is made
 POST /api/satellites/photo/scan               preview a directory  {"source": "..."}; the answer includes a readable "message"
 POST /api/satellites/photo/import             import a directory   {"source": "..."}; the answer includes a readable "message"
 GET  /api/satellites/photo/configuration      current source_paths/sync_default_path/trash_retention_days/... settings

@@ -150,9 +150,11 @@ def _ratio(photo: dict):
     return round(width / height, 4)
 
 
-def item(photo: dict, favorites: set, physical: dict = None) -> dict:
+def item(photo: dict, favorites: set, physical: dict = None, versions=None) -> dict:
     """One photo or video as the gallery shows it. `physical` (_physical_ids) adds the physical
-    album the photo is in, as `album`."""
+    album the photo is in, as `album`. `versions` (the library's VideoVersions) adds a video's
+    lighter versions, as a viewer offers them (UI contract 1.2, change 21); without it a video
+    has none, and an image never has the key."""
     metadata = photo.get("metadata") or {}
     taken = _moment(photo.get("captured_at") or photo.get("imported_at"))
     video = photo.get("media_type") == "video"
@@ -191,6 +193,7 @@ def item(photo: dict, favorites: set, physical: dict = None) -> dict:
         "album": _physical_album(photo, physical),
         "favorite": favorite,
         "can_favorite": not favorite,
+        **({"versions": versions.listing(photo) if versions is not None else []} if video else {}),
     }
 
 
@@ -358,9 +361,10 @@ def library_view(satellite, limit=None, cursor=None, group="month") -> dict:
         mark = lambda photo: _year(taken(photo))
         before = lambda index: _cursor(_newest_first(ordered[index - 1]))
     physical = _physical_ids(satellite)
+    versions = library(satellite).versions
     items = []
     for photo in shown:
-        entry = item(photo, favorites, physical)
+        entry = item(photo, favorites, physical, versions)
         entry["stop"] = stop(photo)
         entry["group"] = None if group == "all" else entry["stop"]
         items.append(entry)
@@ -370,6 +374,7 @@ def library_view(satellite, limit=None, cursor=None, group="month") -> dict:
         "previous": previous,
         "summary": _summary(len(photos), sum(photo.get("size") or 0 for photo in photos)),
         "tools": tools_note(),
+        "versions_note": versions_note(versions.status()),
     }
     if cursor is None:
         # the page data's own: a page after it is read for its items and cursors only
@@ -385,6 +390,17 @@ def tools_note():
     if not videos.thumbnails_available():
         missing.append("FFmpeg is not installed on the server, so videos have no preview frame")
     return (". ".join(missing) + ".") if missing else None
+
+
+def versions_note(status: dict):
+    """How far the videos' lighter versions are, while there is something to say: None once
+    every video that gets them has them."""
+    if status["ready"] < status["wanted"]:
+        note = f"Video versions: {status['ready']} of {status['wanted']} ready"
+        return f"{note} · the disk limit is reached" if status["limit_reached"] else note
+    if status["limit_reached"]:
+        return "Video versions: the disk limit is reached, so older videos have none"
+    return None
 
 
 def section_tiles(satellite, engine) -> list:
@@ -466,7 +482,7 @@ def album_view(satellite, album_id: str, limit=None, cursor=None) -> dict:
             "physical": "A folder on your phone, kept in step by phone sync.",
             "favorites": "Everything you marked as a favourite.",
         }.get(kind),
-        "items": [{**item(photo, favorites), "removable": custom} for photo in shown],
+        "items": [{**item(photo, favorites, None, photo_library.versions), "removable": custom} for photo in shown],
         "next": following,
         "previous": previous,
     }
@@ -501,7 +517,8 @@ def search_view(satellite, query=None, kind=None, limit=None, cursor=None) -> di
     summary = (f"{count} {'result' if count == 1 else 'results'}" if count
                else None if albums else "No photos match your search.")
     physical = _physical_ids(satellite)
-    return {"items": [item(photo, favorites, physical) for photo in shown], "next": following, "previous": previous,
+    versions = library(satellite).versions
+    return {"items": [item(photo, favorites, physical, versions) for photo in shown], "next": following, "previous": previous,
             "albums": albums, "prompt": None, "summary": summary}
 
 
@@ -552,6 +569,7 @@ def map_view(satellite, area=None, overview=False) -> dict:
     """
     favorites = _favorites(satellite)
     physical = _physical_ids(satellite)
+    versions = library(satellite).versions
     located = [(photo, spot) for photo in library(satellite).all() if (spot := _located(photo))]
     count = len(located)
     summary = f"{count} {'item' if count == 1 else 'items'} with a location" if count else None
@@ -563,7 +581,7 @@ def map_view(satellite, area=None, overview=False) -> dict:
             bounds = [min(lats), min(lons), max(lats), max(lons)]
         return {"items": [], "bounds": bounds, "count": count, "summary": summary}
     if area is None:
-        return {"items": [{**item(photo, favorites, physical), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
+        return {"items": [{**item(photo, favorites, physical, versions), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
                           for photo, spot in located], "summary": summary}
 
     south, west, north, east, zoom = area
@@ -574,7 +592,7 @@ def map_view(satellite, area=None, overview=False) -> dict:
         return south <= lat <= north and across
 
     shown = [(photo, spot) for photo, spot in located if inside(spot)]
-    single = lambda photo, spot: {**item(photo, favorites, physical), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
+    single = lambda photo, spot: {**item(photo, favorites, physical, versions), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
     if len(shown) <= VIEWPORT_ITEMS:
         return {"items": [single(photo, spot) for photo, spot in shown], "summary": summary, "visible": len(shown)}
     cell = (360 / 2 ** zoom) * (CLUSTER_PIXELS / 256)
@@ -618,6 +636,7 @@ def map_preview(satellite, query) -> dict:
         raise ViewportError(f"'bbox' is out of range, or 'preview' is not between 1 and {PREVIEW_LIMIT}")
     favorites = _favorites(satellite)
     physical = _physical_ids(satellite)
+    versions = library(satellite).versions
 
     def inside(spot):
         across = west <= spot[1] <= east if west <= east else (spot[1] >= west or spot[1] <= east)
@@ -625,7 +644,7 @@ def map_preview(satellite, query) -> dict:
 
     shown = [(photo, spot) for photo in library(satellite).all() if (spot := _located(photo)) and inside(spot)]
     shown.sort(key=lambda member: _newest_first(member[0]), reverse=True)
-    return {"items": [{**item(photo, favorites, physical), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
+    return {"items": [{**item(photo, favorites, physical, versions), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
                       for photo, spot in shown[:limit]],
             "count": len(shown)}
 

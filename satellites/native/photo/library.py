@@ -130,6 +130,8 @@ class PhotoLibrary:
             "formats": sorted(set(images.EXTENSIONS) | set(videos.EXTENSIONS)),
             "thumbnails": images.thumbnails_available(),
             "video_thumbnails": videos.thumbnails_available(),
+            # the videos' lighter versions: how many of those that get them have them
+            "video_versions": self.versions.status(),
         }
 
     def all(self) -> list:

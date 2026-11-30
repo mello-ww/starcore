@@ -18,6 +18,7 @@
       "blocks": [
         {"type": "text", "style": "caption", "text": "$.summary"},
         {"type": "text", "style": "caption", "text": "$.tools", "visible": "$.tools"},
+        {"type": "text", "style": "caption", "text": "$.versions_note", "visible": "$.versions_note"},
         {"type": "button", "label": "Import from a folder", "style": "secondary", "action": {"navigate": "import"}},
         {"type": "choice", "key": "group", "label": "Group by",
          "options": [{"value": "month", "label": "Month"}, {"value": "camera", "label": "Camera"}, {"value": "all", "label": "All"}]},

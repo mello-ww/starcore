@@ -2,6 +2,7 @@
 fits under the disk limit, how one is encoded, stored, queued, served, and what becomes of it
 when its video is binned, erased or released - see "Video versions" in docs/satellites/photo.md."""
 
+from http.client import HTTPConnection
 from importlib import import_module
 from pathlib import Path
 import hashlib
@@ -719,6 +720,163 @@ class VersionReleaseRouteTest(unittest.TestCase):
         self.assertIsNone(self.library.get(self.photo["id"]))
         root = self.library.root / "versions"
         self.assertEqual([path for path in root.rglob("*") if path.is_file()], [])
+
+
+class VersionRoutesTest(unittest.TestCase):
+    """The versions over HTTP, as both clients ask for them: the route that serves one, each
+    video's list in the gallery, and the note while they are being made."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = start_engine(mission_control=True)
+        if not cls.engine.api.running:
+            stop_engine(cls.engine)
+            raise unittest.SkipTest("Mission Control could not be started")
+        cls.satellite = cls.engine.registry.get("Photo")
+
+    @classmethod
+    def tearDownClass(cls):
+        stop_engine(cls.engine)
+
+    def setUp(self):
+        from tests.test_photo import png
+        from tests.test_photo_video import mp4
+        self.directory = Path(tempfile.mkdtemp(prefix="starcore-photo-versions-api-"))
+        self.addCleanup(shutil.rmtree, self.directory, True)
+        self.satellite.config.data["storage"] = str(self.directory / "library")
+        self.satellite.config.path = self.directory / "config.toml"
+        patcher = mock.patch.object(videos_module(), "thumbnails_available", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.library = import_module("satellites.native.photo.library").library(self.satellite)
+        self.store = self.library.versions
+        self.store._encode = lambda source, destination, *rest: bool(Path(destination).write_bytes(b"0123456789"))
+        clip = self.directory / "clip.mp4"
+        clip.write_bytes(mp4(duration=600 * 60))
+        self.video = self.library.add_file(clip)
+        self.video["size"] = 127_500_000
+        picture = self.directory / "picture.png"
+        picture.write_bytes(png(8, 8))
+        self.image = self.library.add_file(picture)
+
+    def make_all(self):
+        while self.store.run_next():
+            pass
+
+    def get(self, path, headers=None):
+        connection = HTTPConnection("127.0.0.1", self.engine.api.port, timeout=5)
+        try:
+            connection.request("GET", f"/api/satellites/photo/{path}", headers=headers or {})
+            response = connection.getresponse()
+            return response.status, dict(response.headers), response.read()
+        finally:
+            connection.close()
+
+    def gallery(self, path="gallery"):
+        status, _, body = self.get(path)
+        self.assertEqual(status, 200)
+        return json.loads(body)
+
+    def test_a_made_version_is_served_as_mp4_with_ranges(self):
+        self.make_all()
+        status, headers, body = self.get(f"versions/{self.video['id']}/720p")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "video/mp4")
+        self.assertEqual(headers["Accept-Ranges"], "bytes")
+        self.assertEqual(body, b"0123456789")
+        status, headers, body = self.get(f"versions/{self.video['id']}/720p", {"Range": "bytes=0-3"})
+        self.assertEqual(status, 206)
+        self.assertEqual(body, b"0123")
+
+    def test_a_light_version_serves_the_original(self):
+        self.video["size"] = 22_500_000        # 3 Mbit/s: as light as its 720p version would be
+        status, headers, body = self.get(f"versions/{self.video['id']}/720p")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, self.library.original_path(self.video).read_bytes())
+        self.assertEqual(headers["Content-Type"], "video/mp4")
+
+    def test_a_version_not_ready_is_404_and_moves_the_video_to_the_front(self):
+        from tests.test_photo_video import mp4
+        newer = self.directory / "newer.mp4"
+        newer.write_bytes(mp4(duration=600 * 61))
+        other = self.library.add_file(newer)
+        other["size"], other["captured_at"] = 127_500_000, "2030-01-01T00:00:00"
+        self.store.refill()
+        self.assertEqual(self.store._queue[0], other["id"])
+        status, _, _ = self.get(f"versions/{self.video['id']}/720p")
+        self.assertEqual(status, 404)
+        self.assertEqual(self.store._queue[0], self.video["id"])
+
+    def test_an_unknown_name_an_image_and_a_binned_video_are_refused(self):
+        self.make_all()
+        for path in (f"versions/{self.video['id']}/1080p", f"versions/{self.image['id']}/720p",
+                     f"versions/{self.video['id']}", f"versions/{self.video['id']}/720p/more", "versions",
+                     f"versions/{self.video['id']}/..%2F..%2Flibrary.json", "versions/nothing/720p"):
+            status, _, body = self.get(path)
+            self.assertNotEqual(status, 200, path)
+            self.assertNotIn(b"0123456789", body, path)
+        self.library.trash(self.video["id"])
+        status, _, _ = self.get(f"versions/{self.video['id']}/720p")
+        self.assertNotEqual(status, 200)
+
+    def test_only_get_is_answered(self):
+        connection = HTTPConnection("127.0.0.1", self.engine.api.port, timeout=5)
+        try:
+            connection.request("POST", f"/api/satellites/photo/versions/{self.video['id']}/720p", body=b"{}",
+                               headers={"Content-Type": "application/json"})
+            self.assertEqual(connection.getresponse().status, 405)
+        finally:
+            connection.close()
+
+    def test_playing_the_original_moves_the_video_to_the_front(self):
+        from tests.test_photo_video import mp4
+        newer = self.directory / "newer.mp4"
+        newer.write_bytes(mp4(duration=600 * 61))
+        other = self.library.add_file(newer)
+        other["size"], other["captured_at"] = 127_500_000, "2030-01-01T00:00:00"
+        self.store.refill()
+        status, _, _ = self.get(f"originals/{self.video['id']}")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.store._queue[0], self.video["id"])
+        # an image's original, and a thumbnail, ask for nothing
+        self.get(f"originals/{self.image['id']}")
+        self.assertEqual(self.store._queue[0], self.video["id"])
+
+    def test_the_gallery_lists_a_video_s_versions_and_none_for_an_image(self):
+        items = {entry["id"]: entry for entry in self.gallery()["items"]}
+        self.assertEqual(items[self.video["id"]]["versions"], [
+            {"name": "720p", "label": "720p", "short": 720, "ready": False},
+            {"name": "480p", "label": "480p", "short": 480, "ready": False}])
+        self.assertNotIn("versions", items[self.image["id"]])
+        self.make_all()
+        items = {entry["id"]: entry for entry in self.gallery("gallery/search?q=clip")["items"]}
+        self.assertEqual([entry["ready"] for entry in items[self.video["id"]]["versions"]], [True, True])
+
+    def test_a_binned_video_lists_no_versions(self):
+        self.make_all()
+        self.library.trash(self.video["id"])
+        items = {entry["id"]: entry for entry in self.gallery("gallery/trash")["items"]}
+        self.assertEqual(items[self.video["id"]]["versions"], [])
+
+    def test_the_note_counts_and_goes_away_when_all_are_ready(self):
+        self.assertEqual(self.gallery()["versions_note"], "Video versions: 0 of 1 ready")
+        self.make_all()
+        self.assertIsNone(self.gallery()["versions_note"])
+
+    def test_the_note_says_when_the_disk_limit_is_reached(self):
+        # two hours of it: its versions would weigh more than a 1 GB limit
+        self.video["duration"], self.video["size"] = 7200.0, 15_300_000_000
+        self.satellite.config.data["video_versions_limit_gb"] = 1
+        self.addCleanup(self.satellite.config.data.pop, "video_versions_limit_gb", None)
+        self.assertEqual(self.gallery()["versions_note"],
+                         "Video versions: the disk limit is reached, so older videos have none")
+        self.satellite.config.data["video_versions_limit_gb"] = 100
+        self.assertEqual(self.gallery()["versions_note"], "Video versions: 0 of 1 ready")
+
+    def test_the_summary_reports_the_versions(self):
+        status, _, body = self.get("library")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["video_versions"], {"wanted": 1, "ready": 0, "limit_reached": False})
 
 
 if __name__ == "__main__":
