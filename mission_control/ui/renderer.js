@@ -288,6 +288,8 @@ export function mount(context) {
     // as last drawn, where a page that arrives is appended
     const listPaging = createListPaging({ load: (route) => call(`${satelliteBase}/${route}`) });
     let listViews = new WeakMap();
+    // the page last drawn, with its parameters: drawn again, it keeps its scroll position
+    let drawn = null;
     const listObservers = new Set();
 
     // what each history entry of this interface left behind (its data, its lists' pages, its
@@ -2460,6 +2462,11 @@ export function mount(context) {
         const active = document.activeElement;
         const keep = active && root.contains(active) && active.classList.contains("ui-search-input")
             ? { node: active, start: active.selectionStart, end: active.selectionEnd } : null;
+        // the same page drawn again (a refresh, a change of state) keeps its scroll position: the
+        // browser would lose it while the page is rebuilt, as soon as anything measures it
+        const drawing = `${state.page} ${JSON.stringify(state.params)}`;
+        const at = drawing === drawn ? scroller().scrollTop : null;
+        drawn = drawing;
         root.replaceChildren();
 
         const isTopLevel = navigationItems().some((item) => item.page === state.page)
@@ -2529,6 +2536,9 @@ export function mount(context) {
         const body = el("div", `ui-page${state.dataError ? " ui-page-stale" : ""}`);
         renderPageBlocks(page.blocks, scope, body, template);
         host.appendChild(body);
+        if (at !== null) {
+            scroller().scrollTop = at;
+        }
         for (const group of body.querySelectorAll(".ui-segmented[data-slide], .ui-pill-group[data-slide]")) {
             slideSelection(group, group.querySelector(".ui-segment.active, .ui-pill-segment[aria-pressed=\"true\"]"), group.dataset.slide);
         }

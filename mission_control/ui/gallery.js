@@ -164,6 +164,8 @@ export function createGallery(host) {
     // the one viewer a page can have open: {block, key, index, overlay, stageKey}
     let viewer = null;
     let returnFocus = null;
+    // what stops each grid's watch of the scroll (the top item's mark), to stop them all on reset
+    const watchers = new Set();
 
     function gridState(block) {
         let entry = grids.get(block);
@@ -174,6 +176,9 @@ export function createGallery(host) {
                 // the page data the grid last adopted, and its collection (`more`'s route); the
                 // pages themselves are the shared list paging's
                 base: null, collection: null,
+                // with `more.previous` (change 20): the key at the top of the screen, and the
+                // cursor of a jump that failed (its "Try again")
+                mark: null, failedJump: undefined, measure: null,
                 dom: null,
             };
             grids.set(block, entry);
@@ -235,7 +240,9 @@ export function createGallery(host) {
 
     /** A selection keeps what is still there once everything that was loaded is loaded again. */
     function pruneSelection(block, grid) {
-        if (paging.status(block).restoring) {
+        // with a page before (change 20) a jump keeps the selection: what is selected need not be
+        // in the run
+        if (paging.status(block).restoring || (block.more && block.more.previous !== undefined)) {
             return;
         }
         const present = new Set(grid.keys);
@@ -278,9 +285,10 @@ export function createGallery(host) {
         if (added.length && status.restoring) {
             return loadMore(block, grid);  // back to where a refresh found the grid
         }
+        release(grid);
         drawFooter(block, grid);
         if (added.length && viewer && viewer.block === block) {
-            drawViewer();
+            afterRender();  // the viewer finds its item again, wherever it now is
         }
         return added.length > 0;
     }
@@ -328,9 +336,10 @@ export function createGallery(host) {
             dom.footer.appendChild(el("p", "ui-text ui-text-caption", state.error));
             const retry = el("button", "ui-pill", "Try again");
             retry.type = "button";
-            retry.addEventListener("click", () => loadMore(block, grid));
+            retry.addEventListener("click", () => (grid.failedJump !== undefined
+                ? jumpTo(block, grid, grid.failedJump) : loadMore(block, grid)));
             dom.footer.appendChild(retry);
-        } else if (state.loading) {
+        } else if (state.loading || state.jumping) {
             const note = el("p", "ui-text ui-text-caption ui-media-grid-loading", "Loading…");
             note.setAttribute("role", "status");
             dom.footer.appendChild(note);
@@ -343,6 +352,248 @@ export function createGallery(host) {
         } else if (paging.status(block).more && !paging.status(block).error) {
             loadMore(block, grid);
         }
+    }
+
+    /** Above the grid, with `more.previous`: nothing, a quiet "Loading…" while the page before
+     * is on its way, or its error with a way to try again. The tile at the top of the screen
+     * does not move when it appears or goes. */
+    function drawHeader(block, grid) {
+        const dom = grid.dom;
+        if (!dom || !dom.header) {
+            return;
+        }
+        const top = topKey(grid);
+        keepTile(grid, top === null ? [] : [top], () => fillHeader(block, grid, dom));
+    }
+
+    function fillHeader(block, grid, dom) {
+        dom.header.replaceChildren();
+        const state = paging.status(block);
+        dom.header.hidden = !state.loadingPrevious && !state.errorPrevious;
+        if (state.errorPrevious) {
+            dom.header.appendChild(el("p", "ui-text ui-text-caption", state.errorPrevious));
+            const retry = el("button", "ui-pill", "Try again");
+            retry.type = "button";
+            retry.addEventListener("click", () => loadEarlier(block, grid));
+            dom.header.appendChild(retry);
+        } else if (state.loadingPrevious) {
+            const note = el("p", "ui-text ui-text-caption ui-media-grid-loading", "Loading…");
+            note.setAttribute("role", "status");
+            dom.header.appendChild(note);
+        }
+    }
+
+    /** The start of the grid came near: the page before, when there is one. */
+    function earlier(block, grid) {
+        const state = paging.status(block);
+        if (state.previous && !state.loadingPrevious && !state.errorPrevious) {
+            loadEarlier(block, grid);
+        }
+    }
+
+    /** Loads the page before the run and puts its tiles before the others; what is on screen
+     * does not move (the scroller follows the tile at the top, in the same frame). */
+    async function loadEarlier(block, grid) {
+        const state = paging.status(block);
+        if (!state.previous || state.jumping || state.reload !== undefined || !host.load) {
+            return false;
+        }
+        const pending = paging.loadPrevious(block);
+        drawHeader(block, grid);
+        const added = await pending;
+        if (state.loadingPrevious) {
+            return added.length > 0;  // the call that started it does the drawing
+        }
+        if (added.length) {
+            const top = topKey(grid);
+            collect(block, grid);
+            grid.shown += added.length;
+            keepTile(grid, top === null ? [] : [top], () => redraw(block, grid));
+            if (viewer && viewer.block === block) {
+                viewer.index = grid.keys.indexOf(viewer.key);
+                drawViewer();
+            }
+        }
+        drawHeader(block, grid);
+        rearmBefore(block, grid);
+        return added.length > 0;
+    }
+
+    /** As `rearm`, for the start of the grid: still near after a page was put before the run, or
+     * after a jump, the page before follows. */
+    function rearmBefore(block, grid) {
+        const dom = grid.dom;
+        if (dom && dom.observer && dom.before && paging.status(block).previous) {
+            dom.observer.unobserve(dom.before);
+            dom.observer.observe(dom.before);
+        }
+    }
+
+    /** Replaces what the grid holds with the page at `cursor` (null: the page data's own) and
+     * shows it from the top; with `keys`, the first of them still drawn stays where the first
+     * one was instead (a refresh). Resolves with whether it was drawn: not when a later jump
+     * took over, nor when it failed (the footer then says why, with "Try again"). */
+    async function jumpTo(block, grid, cursor, keys = null) {
+        grid.failedJump = undefined;
+        const pending = paging.jump(block, cursor);
+        drawFooter(block, grid);
+        const rows = await pending;
+        const state = paging.status(block);
+        if (state.jumping) {
+            return false;
+        }
+        if (state.error && !rows.length) {
+            grid.failedJump = cursor;
+            drawFooter(block, grid);
+            return false;
+        }
+        collect(block, grid);
+        grid.shown = keys ? grid.items.length : Math.min(GRID_PAGE, grid.items.length);
+        if (keys) {
+            // a refresh: the grid keeps its height until the pages it had are back, so the item
+            // at the top of the screen can stay where it was
+            keepTile(grid, keys, () => redraw(block, grid, true));
+            if (!state.restoring) {
+                release(grid);
+            }
+        } else {
+            redraw(block, grid);
+            const dom = grid.dom;
+            if (dom && dom.body.isConnected) {
+                const scroller = scrollerOf(grid.wrapper);
+                const page = scroller === document.scrollingElement || scroller === document.documentElement;
+                scroller.scrollTop += dom.body.getBoundingClientRect().top - (page ? 0 : scroller.getBoundingClientRect().top);
+            }
+        }
+        if (viewer && viewer.block === block) {
+            afterRender();
+        }
+        if (state.restoring && !state.loading) {
+            loadMore(block, grid);
+        }
+        return true;
+    }
+
+    /** A refresh found the grid away from the page data: the page that held the item at the top
+     * of the screen is loaded again, and that item (or the next one still there) stays put. */
+    function reloadAt(block, grid, cursor) {
+        const at = grid.mark === null ? -1 : grid.keys.indexOf(grid.mark);
+        return jumpTo(block, grid, cursor, at === -1 ? [] : grid.keys.slice(at));
+    }
+
+    /** Draws the grid's tiles again for its run (a page put before it, a jump), moving the
+     * tiles it already has rather than drawing them again. `hold`: the grid keeps at least its
+     * height until `release`. */
+    function redraw(block, grid, hold = false) {
+        const dom = grid.dom;
+        if (!dom) {
+            return;
+        }
+        const old = grid.tiles;
+        grid.tiles = new Map();
+        dom.groups = { label: undefined, cells: null, count: 0 };
+        if (dom.runs) {
+            dom.runs = [];
+        }
+        // the body keeps its height while it is rebuilt, so the scroller keeps its scroll bar and
+        // the rows are laid out at the width they will have
+        dom.body.style.minHeight = `${dom.body.offsetHeight}px`;
+        dom.body.replaceChildren();
+        const end = Math.min(grid.shown, grid.items.length);
+        for (let index = 0; index < end; index += 1) {
+            appendTile(block, grid, index, dom.body, dom.groups, old);
+        }
+        if (dom.runs) {
+            layoutRuns(block, grid, true);
+        }
+        if (!hold) {
+            release(grid);
+        }
+        drawFooter(block, grid);
+        drawHeader(block, grid);
+        rearm(block, grid);
+        rearmBefore(block, grid);
+    }
+
+    /** The grid's height is its tiles' again. */
+    function release(grid) {
+        if (grid.dom) {
+            grid.dom.body.style.minHeight = "";
+        }
+    }
+
+    /** The key of the first tile on the screen: tiles are in the run's order, so a binary search
+     * reads a few of them. */
+    function topKey(grid) {
+        const count = Math.min(grid.shown, grid.keys.length);
+        if (!grid.wrapper || !grid.wrapper.isConnected || !count) {
+            return null;
+        }
+        const scroller = scrollerOf(grid.wrapper);
+        const page = scroller === document.scrollingElement || scroller === document.documentElement;
+        const top = page ? 0 : scroller.getBoundingClientRect().top;
+        let low = 0;
+        let high = count - 1;
+        let found = null;
+        while (low <= high) {
+            const middle = (low + high) >> 1;
+            const tile = grid.tiles.get(grid.keys[middle]);
+            if (tile && tile.getBoundingClientRect().bottom > top) {
+                found = middle;
+                high = middle - 1;
+            } else {
+                low = middle + 1;
+            }
+        }
+        return found === null ? null : grid.keys[found];
+    }
+
+    /** Runs `change`, then scrolls the grid's scroller so the first of `keys` still drawn sits
+     * where the first one was. */
+    function keepTile(grid, keys, change) {
+        const anchor = keys.length ? grid.tiles.get(keys[0]) : null;
+        const before = anchor && anchor.isConnected ? anchor.getBoundingClientRect().top : null;
+        change();
+        if (before === null) {
+            return;
+        }
+        for (const key of keys) {
+            const tile = grid.tiles.get(key);
+            if (tile && tile.isConnected) {
+                const moved = tile.getBoundingClientRect().top - before;
+                if (moved) {
+                    scrollerOf(grid.wrapper).scrollTop += moved;
+                }
+                return;
+            }
+        }
+    }
+
+    /** As the person scrolls, the item at the top of the screen is marked (a few times a
+     * second at most), so a refresh comes back to it. */
+    function watchTop(block, grid) {
+        let waiting = null;
+        const onScroll = () => {
+            if (waiting) {
+                return;
+            }
+            waiting = setTimeout(() => {
+                waiting = null;
+                const key = topKey(grid);
+                if (key !== null) {
+                    grid.mark = key;
+                    paging.mark(block, key);
+                }
+            }, 200);
+        };
+        document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+        const unwatch = () => {
+            clearTimeout(waiting);
+            document.removeEventListener("scroll", onScroll, { capture: true });
+            watchers.delete(unwatch);
+        };
+        watchers.add(unwatch);
+        grid.dom.unwatch = unwatch;
     }
 
     function render(block, scope) {
@@ -387,6 +638,14 @@ export function createGallery(host) {
             wrapper.appendChild(row);
         }
         wrapper.classList.toggle("is-selecting", grid.selecting);
+        // with `more.previous` (change 20) the page before the run arrives as its start comes near
+        const before = block.more && block.more.previous !== undefined ? el("div", "ui-media-grid-more is-before") : null;
+        const header = before ? el("div", "ui-media-grid-footer is-before") : null;
+        if (before) {
+            before.setAttribute("aria-hidden", "true");
+            header.hidden = true;
+            wrapper.append(header, before);
+        }
         const body = el("div", "ui-media-grid-body");
         wrapper.appendChild(body);
         // the next tiles (and the next page) arrive as the end of the grid comes near
@@ -396,14 +655,24 @@ export function createGallery(host) {
         wrapper.append(sentinel, footer);
         grid.dom?.observer?.disconnect();
         grid.dom?.resizer?.disconnect();
+        grid.dom?.unwatch?.();
         const observer = typeof IntersectionObserver === "function"
             ? new IntersectionObserver((entries) => {
-                if (entries.some((entry) => entry.isIntersecting)) {
-                    more(block, grid);
+                for (const entry of entries) {
+                    if (entry.isIntersecting) {
+                        if (entry.target === before) {
+                            earlier(block, grid);
+                        } else {
+                            more(block, grid);
+                        }
+                    }
                 }
             }, { rootMargin: "800px 0px" })
             : null;
-        grid.dom = { body, groups: { label: undefined, cells: null, count: 0 }, footer, observer, sentinel };
+        grid.dom = { body, groups: { label: undefined, cells: null, count: 0 }, footer, observer, sentinel, header, before };
+        if (before) {
+            watchTop(block, grid);
+        }
         if (block.shape === "natural") {
             // justified rows (change 20): laid out again when the grid's width changes, nothing
             // before it has one
@@ -422,13 +691,21 @@ export function createGallery(host) {
         reveal(block, grid, 0, Math.min(grid.shown, items.length));
         if (observer) {
             observer.observe(sentinel);
+            if (before) {
+                observer.observe(before);
+            }
         } else {
             const button = el("button", "sc-button ui-button", "Show more");
             button.type = "button";
             button.addEventListener("click", () => more(block, grid));
             sentinel.appendChild(button);
         }
-        if (paging.status(block).restoring && !paging.status(block).loading) {
+        const state = paging.status(block);
+        if (state.reload !== undefined) {
+            if (!state.jumping) {
+                reloadAt(block, grid, state.reload);  // a refresh: back to the page that held the top item
+            }
+        } else if (state.restoring && !state.loading) {
             loadMore(block, grid);  // a refresh: back to as many pages as were loaded
         }
         return wrapper;
@@ -440,6 +717,7 @@ export function createGallery(host) {
         wrapper.classList.add("ui-media-shelf");
         grid.dom?.observer?.disconnect();
         grid.dom?.resizer?.disconnect();
+        grid.dom?.unwatch?.();
         grid.dom = null;
         const track = el("div", "ui-media-shelf-track");
         // one run of tiles: no groups, no chunks
@@ -472,7 +750,9 @@ export function createGallery(host) {
         return wrapper;
     }
 
-    function appendTile(block, grid, index, body, groups) {
+    /** Puts tile `index` in the grid, under its group: `old`'s tile for that key when it has
+     * one (moved, not drawn again), else a new one. */
+    function appendTile(block, grid, index, body, groups, old = null) {
         const item = grid.items[index];
         const itemScope = { ...grid.scope, data: item };
         const formats = (block.item && block.item.format) || {};
@@ -504,6 +784,25 @@ export function createGallery(host) {
         groups.count += 1;
 
         const key = grid.keys[index];
+        let tile = old ? old.get(key) : undefined;
+        if (tile) {
+            // the same tile, moved (a page put before the run): only its place in the run changed
+            tile.setAttribute("aria-label", tile.getAttribute("aria-label").replace(/\d+$/, String(index + 1)));
+        } else {
+            tile = makeTile(block, grid, index, key, item, itemScope, formats);
+        }
+        grid.tiles.set(key, tile);
+        if (runs) {
+            const run = runs[runs.length - 1];
+            run.tiles.push({ tile, ratio: clampRatio(block.item.ratio !== undefined ? Number(resolve(block.item.ratio, itemScope)) : null) });
+            run.dirty = true;
+        } else {
+            groups.cells.appendChild(tile);
+        }
+    }
+
+    /** A tile: its frame, badge, selection mark, quick action and menu, and what a click does. */
+    function makeTile(block, grid, index, key, item, itemScope, formats) {
         const kind = mediaKind(block.item.kind !== undefined ? resolve(block.item.kind, itemScope) : "image");
         const title = block.item.title !== undefined ? resolve(block.item.title, itemScope) : null;
         const subtitle = block.item.subtitle !== undefined ? resolve(block.item.subtitle, itemScope) : null;
@@ -625,14 +924,7 @@ export function createGallery(host) {
                 }
             });
         }
-        grid.tiles.set(key, tile);
-        if (runs) {
-            const run = runs[runs.length - 1];
-            run.tiles.push({ tile, ratio: clampRatio(block.item.ratio !== undefined ? Number(resolve(block.item.ratio, itemScope)) : null) });
-            run.dirty = true;
-        } else {
-            groups.cells.appendChild(tile);
-        }
+        return tile;
     }
 
     /** Lays a natural grid's groups out in justified rows (change 20): each row's tiles keep
@@ -645,23 +937,31 @@ export function createGallery(host) {
         if (!dom || !dom.runs) {
             return;
         }
+        const size = grid.resizable ? gridSize(block, grid.size) : (block.size || "medium");
+        let measure = null;
         const width = dom.body.clientWidth;
-        if (!(width > 0)) {
+        if (width > 0) {
+            const gap = parseFloat(getComputedStyle(dom.body).rowGap) || 0;
+            const tile = parseFloat(getComputedStyle(grid.wrapper).getPropertyValue("--ui-tile"));
+            // the size's tile width, smaller on a narrow screen; the whole width for `full`
+            const target = size === "full" || !(tile > 0) ? rowTarget(size, width) : tile;
+            measure = { size, width, gap, target };
+            grid.measure = measure;
+        } else if (grid.measure && grid.measure.size === size) {
+            // drawn again off the page (a refresh): laid out as it was last on screen, so the
+            // page has its height when it is put back and the scroll position holds
+            measure = grid.measure;
+        } else {
             return;  // not on screen yet: the ResizeObserver lays it out once it has a width
         }
-        const style = getComputedStyle(dom.body);
-        const gap = parseFloat(style.rowGap) || 0;
-        const size = grid.resizable ? gridSize(block, grid.size) : (block.size || "medium");
-        const tile = parseFloat(getComputedStyle(grid.wrapper).getPropertyValue("--ui-tile"));
-        // the size's tile width, smaller on a narrow screen; the whole width for `full`
-        const target = size === "full" || !(tile > 0) ? rowTarget(size, width) : tile;
-        dom.width = width;
+        const { gap, target } = measure;
+        dom.width = measure.width;
         for (const run of dom.runs) {
             if (!all && !run.dirty) {
                 continue;
             }
             run.dirty = false;
-            const rows = justifyRows(run.tiles.map((entry) => entry.ratio), width, gap, target);
+            const rows = justifyRows(run.tiles.map((entry) => entry.ratio), measure.width, gap, target);
             const chunks = [];
             let chunk = null;
             let at = 0;
@@ -976,9 +1276,15 @@ export function createGallery(host) {
         const tile = gridState(viewer.block).tiles.get(viewer.key);
         viewer = null;
         if (tile && document.contains(tile)) {
-            tile.focus();
+            // the grid moves only when the tile is off screen (the viewer went further)
+            tile.focus({ preventScroll: true });
+            const box = tile.getBoundingClientRect();
+            const view = scrollerOf(tile).getBoundingClientRect();
+            if (box.bottom <= Math.max(view.top, 0) || box.top >= Math.min(view.bottom, window.innerHeight)) {
+                tile.scrollIntoView({ block: "center" });
+            }
         } else if (returnFocus && document.contains(returnFocus)) {
-            returnFocus.focus();
+            returnFocus.focus({ preventScroll: true });
         }
         returnFocus = null;
     }
@@ -988,7 +1294,16 @@ export function createGallery(host) {
             return;
         }
         const grid = gridState(viewer.block);
-        const index = viewer.index + delta;
+        let index = viewer.index + delta;
+        if (index < 0 && paging.status(viewer.block).previous) {
+            // before the first item loaded: the page before first (the viewer stays on its item)
+            const block = viewer.block;
+            await loadEarlier(block, grid);
+            if (!viewer || viewer.block !== block) {
+                return;
+            }
+            index = viewer.index + delta;
+        }
         if (index >= grid.items.length && paging.status(viewer.block).more) {
             // past the last item loaded: the next page first, then on
             const block = viewer.block;
@@ -1121,7 +1436,7 @@ export function createGallery(host) {
         chrome.appendChild(top);
 
         const previous = iconButton("chevron-left", "Previous", "ui-viewer-previous", () => step(-1));
-        previous.disabled = viewer.index === 0;
+        previous.disabled = viewer.index === 0 && !paging.status(viewer.block).previous;
         const next = iconButton("chevron-right", "Next", "ui-viewer-next", () => step(1));
         next.disabled = viewer.index >= grid.items.length - 1 && !paging.status(viewer.block).more;
         chrome.append(previous, next);
@@ -1212,6 +1527,8 @@ export function createGallery(host) {
         const index = grid.keys.indexOf(viewer.key);
         if (index >= 0) {
             viewer.index = index;
+        } else if (viewer.block.more && paging.status(viewer.block).restoring) {
+            return;  // a refresh is loading back the pages it had: the item may be on one of them
         } else if (grid.items.length) {
             viewer.index = Math.min(viewer.index, grid.items.length - 1);
             viewer.key = grid.keys[viewer.index];
@@ -1244,6 +1561,9 @@ export function createGallery(host) {
 
     function reset() {
         closeViewer();
+        for (const unwatch of [...watchers]) {
+            unwatch();
+        }
         grids = new WeakMap();
     }
 
