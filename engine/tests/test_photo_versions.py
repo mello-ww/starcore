@@ -2,7 +2,9 @@
 fits under the disk limit, how one is encoded, stored, queued, served, and what becomes of it
 when its video is binned, erased or released - see "Video versions" in docs/satellites/photo.md."""
 
+from importlib import import_module
 from pathlib import Path
+import hashlib
 import json
 import os
 import shutil
@@ -543,6 +545,180 @@ class VideoVersionsTest(LibraryWithVideos):
         self.store.configure({})
         self.assertEqual(self.store.limit_bytes, 100 * 1024 ** 3)
         self.assertTrue(self.store.enabled)
+
+
+def _digest_of(path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+class VersionLifecycleTest(LibraryWithVideos):
+    """What becomes of a video's versions when its state changes (library.py)."""
+
+    def add_video(self, seconds: int, **options) -> dict:
+        # as the library itself queues it: no refill here
+        refill, self.store.refill = self.store.refill, lambda: None
+        try:
+            return super().add_video(seconds, **options)
+        finally:
+            self.store.refill = refill
+
+    def test_adding_a_video_queues_it_and_adding_an_image_does_not(self):
+        self.add_image()
+        self.assertFalse(self.store.run_next())
+        photo = self.add_video(60)
+        self.assertTrue(self.store.run_next())
+        self.assertEqual(self.encoded, [(photo["id"], "720p")])
+
+    def test_binning_and_restoring_keep_the_versions(self):
+        photo = self.add_video(60)
+        self.run_all()
+        self.library.trash(photo["id"])
+        self.assertEqual(len(self.files()), 2)
+        self.library.restore(photo["id"])
+        self.assertEqual(len(self.files()), 2)
+        self.assertEqual([entry["ready"] for entry in self.store.listing(photo)], [True, True])
+
+    def test_erasing_deletes_the_versions(self):
+        photo = self.add_video(60)
+        self.run_all()
+        self.library.trash(photo["id"])
+        self.library.erase(photo["id"])
+        self.assertEqual(self.files(), [])
+
+    def test_purging_past_the_retention_deletes_the_versions(self):
+        photo = self.add_video(60)
+        self.run_all()
+        self.library.trash(photo["id"])
+        photo["trashed_at"] = "2020-01-01T00:00:00+00:00"
+        self.assertEqual(self.library.trashed(retention_days=30), [])
+        self.assertEqual(self.files(), [])
+
+    def test_a_released_video_leaves_no_version_and_no_part(self):
+        photo = self.add_video(60)
+        other = self.add_video(61)
+        self.run_all()
+        folder = self.store.path(photo["id"], "720p").parent
+        (folder / f".{photo['id']}-720p.abcd1234.part").write_bytes(b"half")
+        self.library.remove_moved(photo["id"])
+        self.assertFalse([name for name in self.files() if photo["id"] in name])
+        self.assertEqual(len([name for name in self.files() if other["id"] in name]), 2)
+        self.assertEqual(self.store.listing(photo), [])
+
+    def test_a_release_during_an_encode_stops_it_and_lands_nothing(self):
+        photo = self.add_video(60)
+        self.hold = threading.Event()
+        worker = threading.Thread(target=self.store.run_next)
+        worker.start()
+        self.assertTrue(self.holding.wait(5))
+        self.library.remove_moved(photo["id"])
+        self.processes[0].kill.assert_called()
+        self.hold.set()        # the stand-in then finishes as if FFmpeg had ended well
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(self.files(), [])
+        self.assertFalse(self.store.run_next())
+
+    def test_a_version_that_cannot_be_deleted_refuses_the_release_and_changes_nothing(self):
+        library_module = import_module("satellites.native.photo.library")
+        photo = self.add_video(60)
+        self.run_all()
+        held = self.store.path(photo["id"], "720p")
+        unlink = Path.unlink
+
+        def refuse(path, *args, **kwargs):
+            if Path(path) == held:
+                raise PermissionError(13, "in use")
+            return unlink(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", refuse):
+            with self.assertRaises(library_module.PhotoBusy):
+                self.library.remove_moved(photo["id"])
+        self.assertIsNotNone(self.library.get(photo["id"]))
+        self.assertTrue(self.library.original_path(photo).is_file())
+        saved = json.loads((self.library.root / "library.json").read_text(encoding="utf-8"))
+        self.assertIn(photo["id"], saved["photos"])
+        self.assertTrue(held.is_file())
+        # once it is let go, the release goes through and nothing of it is left
+        self.library.remove_moved(photo["id"])
+        self.assertEqual(self.files(), [])
+        self.assertIsNone(self.library.get(photo["id"]))
+
+    def test_an_erase_goes_through_even_when_a_version_cannot_be_deleted_yet(self):
+        photo = self.add_video(60)
+        self.run_all()
+        held = self.store.path(photo["id"], "720p")
+        unlink = Path.unlink
+
+        def refuse(path, *args, **kwargs):
+            if Path(path) == held:
+                raise PermissionError(13, "in use")
+            return unlink(path, *args, **kwargs)
+
+        self.library.trash(photo["id"])
+        with mock.patch.object(Path, "unlink", refuse):
+            self.library.erase(photo["id"])
+        self.assertIsNone(self.library.get_any(photo["id"]))
+        self.assertEqual(self.store.sweep(), 1)     # what it left is removed by the next sweep
+        self.assertEqual(self.files(), [])
+
+
+class VersionReleaseRouteTest(unittest.TestCase):
+    """media.gallery's `release`, as a protected store asks it through the Engine."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = start_engine()
+        cls.satellite = cls.engine.registry.get("Photo")
+
+    @classmethod
+    def tearDownClass(cls):
+        stop_engine(cls.engine)
+
+    def setUp(self):
+        from tests.test_photo_video import mp4
+        self.directory = Path(tempfile.mkdtemp(prefix="starcore-photo-release-"))
+        self.addCleanup(shutil.rmtree, self.directory, True)
+        self.satellite.config.data["storage"] = str(self.directory / "library")
+        self.satellite.config.path = self.directory / "config.toml"
+        patcher = mock.patch.object(videos_module(), "thumbnails_available", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.library = import_module("satellites.native.photo.library").library(self.satellite)
+        self.library.versions._encode = lambda source, destination, *rest: bool(Path(destination).write_bytes(b"v"))
+        clip = self.directory / "clip.mp4"
+        clip.write_bytes(mp4(duration=600 * 60))
+        self.photo = self.library.add_file(clip)
+        self.photo["size"] = 127_500_000
+        while self.library.versions.run_next():
+            pass
+
+    def release(self):
+        from starcore import capabilities
+        return capabilities.call(self.engine, "media.gallery", "release", method="POST", caller="Tests",
+                                 body={"id": self.photo["id"], "sha256": _digest_of(self.library.original_path(self.photo))})
+
+    def test_release_answers_409_when_a_version_is_in_use(self):
+        held = self.library.versions.path(self.photo["id"], "720p")
+        self.assertTrue(held.is_file())
+        unlink = Path.unlink
+
+        def refuse(path, *args, **kwargs):
+            if Path(path) == held:
+                raise PermissionError(13, "in use")
+            return unlink(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", refuse):
+            response = self.release()
+        self.assertEqual(response.status, 409)
+        self.assertIn("a lighter version of it is in use", json.dumps(response.payload))
+        self.assertIsNotNone(self.library.get(self.photo["id"]))
+
+    def test_release_lets_the_video_go_with_its_versions(self):
+        response = self.release()
+        self.assertEqual(response.status, 200)
+        self.assertIsNone(self.library.get(self.photo["id"]))
+        root = self.library.root / "versions"
+        self.assertEqual([path for path in root.rglob("*") if path.is_file()], [])
 
 
 if __name__ == "__main__":

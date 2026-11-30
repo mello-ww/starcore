@@ -11,7 +11,7 @@ import threading
 import time
 
 from . import images, videos
-from .versions import VideoVersions
+from .versions import VersionBusy, VideoVersions
 
 SATELLITE_NAME = "Photo"
 INDEX_VERSION = 1
@@ -31,6 +31,11 @@ _writing = threading.Lock()
 
 class PhotoImportError(Exception):
     """Raised when a caller asks for something the library cannot import."""
+
+
+class PhotoBusy(Exception):
+    """Raised when a video can't leave the library yet because a lighter version of it is in
+    use and could not be deleted: it is left exactly as it was."""
 
 
 class PhotoNotFound(Exception):
@@ -329,6 +334,9 @@ class PhotoLibrary:
         self._photos[photo_id] = photo
         if save:
             self._save()
+        if media_type == "video":
+            # its lighter versions are made in the background (versions.py)
+            self.versions.enqueue(photo_id)
 
         return photo
 
@@ -519,6 +527,8 @@ class PhotoLibrary:
     def _delete_stored_files(self, photo: dict) -> None:
         self.original_path(photo).unlink(missing_ok=True)
         self._thumbnail_file(photo).unlink(missing_ok=True)
+        # a version that can't be deleted right now is removed by the store's next sweep
+        self.versions.forget(photo["id"])
 
     def remove_moved(self, photo_id: str) -> None:
         """Takes a photo out of the library for good because a verified copy
@@ -528,11 +538,20 @@ class PhotoLibrary:
         then fails, it is merely an orphan no listing can reach.
 
         Checked again here, under the lock every state change takes: a photo binned, erased or
-        moved since the caller looked is refused (PhotoNotFound), so the caller undoes its copy."""
+        moved since the caller looked is refused (PhotoNotFound), so the caller undoes its copy.
+
+        A video's lighter versions go first, one being made included: they are copies of it
+        anyone with the library could read. If one can't be deleted (PhotoBusy), nothing has
+        changed yet and the caller undoes its copy, exactly as for a photo it no longer finds."""
         with self._changing:
             photo = self._photos.get(photo_id)
             if photo is None or photo.get("trashed_at"):
                 raise PhotoNotFound(f"'{photo_id}' is no longer in the library")
+
+            try:
+                self.versions.forget(photo_id, strict=True)
+            except VersionBusy:
+                raise PhotoBusy(f"a lighter version of '{photo_id}' is in use") from None
 
             del self._photos[photo_id]
             try:

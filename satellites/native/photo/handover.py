@@ -18,7 +18,7 @@ from starcore.capabilities import refuse_clients
 
 from .albums import albums
 from .images import UnsupportedImage
-from .library import ID_LENGTH, PhotoImportError, PhotoNotFound, library
+from .library import ID_LENGTH, PhotoBusy, PhotoImportError, PhotoNotFound, library
 from .private_media import policy
 
 READ_SIZE = 1024 * 1024
@@ -65,7 +65,8 @@ def release(request):
     without going through the recycle bin (which would leave a second, visible copy), and out
     of every album, because a verified copy now lives elsewhere. Checked under the library's
     own lock: an item binned, erased or moved meanwhile, or whose stored original no longer has
-    this digest, is refused (409) and left as it is."""
+    this digest, is refused (409) and left as it is. So is a video with a lighter version that
+    can't be deleted right now: none of its copies may stay behind."""
     refused = refuse_clients(request)
     if refused is not None:
         return refused
@@ -86,6 +87,8 @@ def release(request):
         photo_library.remove_moved(photo_id)
     except PhotoNotFound:
         return error_response("it is no longer in the library", status=409)
+    except PhotoBusy:
+        return error_response("a lighter version of it is in use, so it was left in the library - try again", status=409)
     _forget_in_albums(request.satellite, photo_library)
     return json_response({"released": photo_id})
 
