@@ -1,0 +1,20 @@
+{
+  "_about": "A natural media-grid's rows (change 20): for a width, a gap, a target height and the items' ratios, the rows both clients must give - how many items each holds, its height (to 0.01) and whether it fills the width. A ratio that is absent, not a number or not positive is 1, and every ratio is clamped to media_grid_ratio. A row closes with or without the item that brings it to the target or below, whichever is closer by ratio; the last row, not full, is at the target.",
+  "cases": [
+    {"name": "a phone, landscapes then portraits", "width": 360, "gap": 3, "target": 118,
+     "ratios": [1.33, 1.33, 1.33, 0.75, 0.75, 0.75, 0.75, 1.78, 0.56],
+     "rows": [[2, 134.21, true], [3, 125.09, true], [3, 107.93, true], [1, 118, false]]},
+    {"name": "nothing", "width": 360, "gap": 3, "target": 118, "ratios": [], "rows": []},
+    {"name": "one picture stays at the target", "width": 360, "gap": 3, "target": 118,
+     "ratios": [1.5], "rows": [[1, 118, false]]},
+    {"name": "ratios out of range, missing or wrong", "width": 360, "gap": 3, "target": 118,
+     "ratios": [10, 0.1, null, -1, "x", 1],
+     "rows": [[2, 123.1, true], [3, 118, true], [1, 118, false]]},
+    {"name": "a wide screen", "width": 1200, "gap": 4, "target": 200,
+     "ratios": [1.5, 0.67, 1.78, 1.33, 1, 0.75, 1.5, 1.5, 2.4, 0.5, 1.33, 1.33],
+     "rows": [[5, 188.54, true], [4, 193.17, true], [3, 200, false]]},
+    {"name": "a row that lands on the target closes there", "width": 300, "gap": 0, "target": 100,
+     "ratios": [1, 1, 1, 1.5], "rows": [[3, 100, true], [1, 100, false]]},
+    {"name": "no width yet", "width": 0, "gap": 3, "target": 118, "ratios": [1, 1], "rows": []}
+  ]
+}

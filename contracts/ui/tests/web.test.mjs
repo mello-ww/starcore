@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as contract from "../../../mission_control/ui/contract.js";
+import { clampRatio, justifyRows } from "../../../mission_control/ui/justified.js";
+import * as timeline from "../../../mission_control/ui/timeline.js";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const load = (name) => JSON.parse(readFileSync(here(`../fixtures/${name}`), "utf-8"));
@@ -186,4 +188,45 @@ test("a block's requires (change 14): left out unless this client offers every c
     assert.equal(contract.servesBlock({ type: "card", requires: { client: ["media.audio-theme", "media.audio-density", "media.audio-visualizer"] } }), true);
     assert.equal(contract.servesBlock({ type: "text", requires: { client: ["media.audio", "secure.screen"] } }), false);
     assert.equal(contract.servesBlock({ type: "text", requires: { client: ["device.biometrics"] } }), false);
+});
+
+test("justified rows (change 20): the rows both clients give for a width, a gap, a target and ratios", () => {
+    const { cases } = load("justified.json");
+    for (const { name, width, gap, target, ratios, rows } of cases) {
+        const got = justifyRows(ratios, width, gap, target);
+        assert.equal(got.length, rows.length, name);
+        rows.forEach(([count, height, full], index) => {
+            assert.equal(got[index].count, count, `${name} row ${index}`);
+            assert.ok(Math.abs(got[index].height - height) < 0.01, `${name} row ${index}: ${got[index].height}`);
+            assert.equal(got[index].full, full, `${name} row ${index}`);
+        });
+    }
+    assert.equal(clampRatio(undefined), 1);
+    assert.equal(clampRatio(3), 2.4);
+    assert.equal(clampRatio(0.2), 0.5);
+    assert.equal(clampRatio(1.25), 1.25);
+});
+
+test("timeline (change 20): the bar's stops and arithmetic, as on Android", () => {
+    const fixture = load("timeline.json");
+    const raw = fixture.stops.map(([label, cursor, mark]) => ({ label, cursor, mark }));
+    const stops = timeline.readStops(raw);
+    assert.deepEqual(stops, raw);
+    for (const { name, extra, limit, value, answer } of fixture.readStops) {
+        const input = value === undefined ? [...raw, ...(extra || [])] : value;
+        const read = timeline.readStops(input, limit);
+        assert.equal(read.length, answer, name);
+        assert.deepEqual(read, raw.slice(0, answer), name);
+    }
+    assert.deepEqual(timeline.readStops([{ label: "Cameras" }]), [{ label: "Cameras", cursor: null, mark: null }]);
+    for (const [label, index] of fixture.stopIndex) assert.equal(timeline.stopIndex(stops, label), index, String(label));
+    for (const [count, fraction, index] of fixture.stopAt) assert.equal(timeline.stopAt(count, fraction), index, `${count} ${fraction}`);
+    for (const [count, index, fraction] of fixture.thumbFraction) assert.ok(Math.abs(timeline.thumbFraction(count, index) - fraction) < 1e-9);
+    for (const { height, marks } of fixture.barMarks) {
+        assert.deepEqual(timeline.barMarks(stops, height), marks.map(([mark, offset]) => ({ mark, offset })), String(height));
+    }
+    for (const [from, direction, to] of fixture.markStep) assert.equal(timeline.markStep(stops, from, direction), to, `${from} ${direction}`);
+    for (const { labels, opensAt, answers } of fixture.firstLoaded) {
+        for (const [label, index] of answers) assert.equal(timeline.firstLoaded(labels, label, opensAt), index, `${opensAt} ${label}`);
+    }
 });

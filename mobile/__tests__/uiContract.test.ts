@@ -1,4 +1,6 @@
 import * as contract from '../src/satellites/ui/contract';
+import {clampRatio, justifyRows} from '../src/satellites/ui/justified';
+import * as timeline from '../src/satellites/ui/timeline';
 
 // Node's own modules, through Jest's require (this app's TypeScript setup has no Node types)
 declare const __dirname: string;
@@ -115,5 +117,55 @@ describe('UI contract (shared fixtures)', () => {
       {kind: 'client', name: 'device.biometrics'},
       {kind: 'capability', name: 'media.gallery'},
     ]);
+  });
+});
+
+describe('natural rows and the timeline bar (change 20, shared fixtures)', () => {
+  it('gives the rows the web gives for a width, a gap, a target and ratios', () => {
+    const {cases} = load('justified.json');
+    for (const {name, width, gap, target, ratios, rows} of cases) {
+      const got = justifyRows(ratios, width, gap, target);
+      expect([name, got.length]).toEqual([name, rows.length]);
+      rows.forEach(([count, height, full]: [number, number, boolean], index: number) => {
+        expect([name, index, got[index].count, got[index].full]).toEqual([name, index, count, full]);
+        expect(got[index].height).toBeCloseTo(height, 2);
+      });
+    }
+    expect(clampRatio(undefined)).toBe(1);
+    expect(clampRatio(3)).toBe(2.4);
+    expect(clampRatio(0.2)).toBe(0.5);
+    expect(clampRatio(1.25)).toBe(1.25);
+  });
+
+  it("answers the bar's stops and arithmetic as the web does", () => {
+    const fixture = load('timeline.json');
+    const raw = fixture.stops.map(([label, cursor, mark]: [string, string | null, string]) => ({label, cursor, mark}));
+    const stops = timeline.readStops(raw);
+    expect(stops).toEqual(raw);
+    for (const {name, extra, limit, value, answer} of fixture.readStops) {
+      const input = value === undefined ? [...raw, ...(extra || [])] : value;
+      expect([name, timeline.readStops(input, limit)]).toEqual([name, raw.slice(0, answer)]);
+    }
+    expect(timeline.readStops([{label: 'Cameras'}])).toEqual([{label: 'Cameras', cursor: null, mark: null}]);
+    for (const [label, index] of fixture.stopIndex) {
+      expect(timeline.stopIndex(stops, label)).toBe(index);
+    }
+    for (const [count, fraction, index] of fixture.stopAt) {
+      expect([count, fraction, timeline.stopAt(count, fraction)]).toEqual([count, fraction, index]);
+    }
+    for (const [count, index, fraction] of fixture.thumbFraction) {
+      expect(timeline.thumbFraction(count, index)).toBeCloseTo(fraction, 9);
+    }
+    for (const {height, marks} of fixture.barMarks) {
+      expect(timeline.barMarks(stops, height)).toEqual(marks.map(([mark, offset]: [string, number]) => ({mark, offset})));
+    }
+    for (const [from, direction, to] of fixture.markStep) {
+      expect([from, direction, timeline.markStep(stops, from, direction)]).toEqual([from, direction, to]);
+    }
+    for (const {labels, opensAt, answers} of fixture.firstLoaded) {
+      for (const [label, index] of answers) {
+        expect([opensAt, label, timeline.firstLoaded(labels, label, opensAt)]).toEqual([opensAt, label, index]);
+      }
+    }
   });
 });
