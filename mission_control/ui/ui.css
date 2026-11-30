@@ -2040,6 +2040,27 @@ body.ui-viewer-open {
     background: var(--sc-control-strong);
 }
 
+/* a video's versions (change 21): a pill reading what plays, which opens the choice */
+.ui-viewer-version {
+    flex: none;
+    height: 40px;
+    max-width: 40vw;
+    padding: 0 var(--sc-space-4);
+    overflow: hidden;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(36, 37, 43, 0.85);
+    color: var(--sc-text);
+    font: 600 13px/1 var(--sc-font-sans);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.ui-viewer-version:hover {
+    background: var(--sc-control-strong);
+}
+
 .ui-viewer-button[aria-pressed="true"] {
     background: var(--sc-accent);
     color: var(--sc-on-accent);
@@ -3067,6 +3088,18 @@ button.ui-media-row-open:focus-visible {
 
 .ui-menu-item.is-danger {
     color: var(--sc-danger);
+}
+
+/* a menu of choices: the current one in the accent colour, one that can't be chosen dimmed */
+.ui-menu-item.is-selected,
+.ui-menu-item.is-selected .ui-menu-icon {
+    color: var(--sc-accent);
+}
+
+.ui-menu-item:disabled {
+    background: none;
+    color: var(--sc-text-3);
+    cursor: default;
 }
 
 .ui-menu-icon {

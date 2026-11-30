@@ -9,8 +9,10 @@ import { formatValue, ICONS, isSafeRoute, isVisible, resolve, resolveLink, resol
 import { icon } from "./icons.js";
 import { justifyAround, justifyRows, clampRatio } from "./justified.js";
 import { createListPaging } from "./listpaging.js";
+import { openMenu } from "./menu.js";
 import { slideSelection } from "./motion.js";
 import { createTimelineBar, firstLoaded, readStops, stopIndex } from "./timeline.js";
+import { afterError, isMetered, pickVersion, VERSION_CHOICE_KEY, versionEntries } from "./versions.js";
 
 // tiles revealed at a time: enough for a first screen, little enough to paint at once
 export const GRID_PAGE = 60;
@@ -1544,6 +1546,10 @@ export function createGallery(host) {
     }
 
     function onViewerKey(event) {
+        if (event.target instanceof Element && event.target.closest(".ui-menu")) {
+            // a menu opened from the viewer (a video's versions) has the keys while it is open
+            return;
+        }
         if (event.key === "Escape") {
             event.preventDefault();
             closeViewer();
@@ -1581,6 +1587,87 @@ export function createGallery(host) {
         return button;
     }
 
+    // ---- a video's lighter versions (change 21, versions.js) ----
+
+    /** The versions the viewer offers for this item: its list, or null when it declares none,
+     * the item is no video, or its list is empty (no control then, and the original plays). */
+    function versionsOf(spec, kind, scope) {
+        if (kind !== "video" || !spec.versions || spec.video === undefined) {
+            return null;
+        }
+        const list = resolve(spec.versions.items, scope);
+        return Array.isArray(list) && list.length ? list : null;
+    }
+
+    /** The address of a version (its name), or of the original (null). */
+    function videoSource(spec, scope, name) {
+        return name === null ? source(spec.video, scope) : source(spec.versions.video, { ...scope, value: name });
+    }
+
+    /** Plays another source in the viewer's player, from where the current one was. */
+    function switchVideo(spec, scope, name) {
+        const video = viewer?.overlay.querySelector("video");
+        const address = videoSource(spec, scope, name);
+        if (!video || !address) {
+            return false;
+        }
+        const at = video.currentTime;
+        const playing = !video.paused && !video.ended;
+        viewer.playing = name;
+        video.addEventListener("loadedmetadata", () => {
+            if (at > 0 && Number.isFinite(video.duration) && at < video.duration) {
+                video.currentTime = at;
+            }
+            if (playing) {
+                video.play().catch(() => {});
+            }
+        }, { once: true });
+        // the poster shows again until the new source can play
+        video.src = address;
+        video.load();
+        return true;
+    }
+
+    /** The pill that reads what plays and opens the choice, or null without versions. */
+    function versionControl(spec, scope, versions) {
+        if (!versions) {
+            return null;
+        }
+        const stored = host.preferences ? host.preferences.get(VERSION_CHOICE_KEY) : null;
+        const picked = pickVersion(stored, versions, isMetered());
+        // after a source failed, the pill reads what plays in its place
+        const entry = versions.find((candidate) => candidate && candidate.name === viewer.playing);
+        const label = viewer.playing === picked.play ? picked.label
+            : viewer.playing === null ? "Original" : String((entry && entry.label) || viewer.playing);
+        const button = el("button", "ui-viewer-version", label);
+        button.type = "button";
+        button.setAttribute("aria-haspopup", "menu");
+        button.setAttribute("aria-label", `Quality: ${label}`);
+        button.title = "Video quality";
+        button.addEventListener("click", () => {
+            openMenu(versionEntries(stored, versions).map((choice) => ({
+                label: choice.note ? `${choice.label} · ${choice.note}` : choice.label,
+                glyph: choice.selected ? glyph("check", 16) : null,
+                selected: choice.selected,
+                disabled: choice.disabled,
+                run: () => {
+                    if (!viewer) {
+                        return;
+                    }
+                    host.preferences?.set(VERSION_CHOICE_KEY, choice.value);
+                    viewer.tried = [];
+                    const next = pickVersion(choice.value, versions, isMetered()).play;
+                    if (next !== viewer.playing) {
+                        switchVideo(spec, scope, next);
+                    }
+                    drawViewer();
+                    viewer.overlay.querySelector(".ui-viewer-version")?.focus();
+                },
+            })), button, { back: button, label: "Video quality" });
+        });
+        return button;
+    }
+
     /** (Re)draws the open viewer from its grid's current items: the stage only when the item
      * shown changes, so a refresh never restarts a playing video. */
     function drawViewer() {
@@ -1599,6 +1686,7 @@ export function createGallery(host) {
         const kind = mediaKind(block.item.kind !== undefined ? resolve(block.item.kind, scope) : "image");
         const title = spec.title !== undefined ? resolve(spec.title, scope) : null;
         const subtitle = spec.subtitle !== undefined ? resolve(spec.subtitle, scope) : null;
+        const versions = versionsOf(spec, kind, scope);
         overlay.setAttribute("aria-label", title === null || title === undefined || title === "" ? "Viewer" : String(title));
 
         let stage = overlay.querySelector(".ui-viewer-stage");
@@ -1615,10 +1703,27 @@ export function createGallery(host) {
                 if (poster) {
                     video.poster = poster;
                 }
-                video.src = source(spec.video, scope);
+                // what the person chose on this device, for the connection they are on (change 21)
+                const stored = versions && host.preferences ? host.preferences.get(VERSION_CHOICE_KEY) : null;
+                viewer.playing = versions ? pickVersion(stored, versions, isMetered()).play : null;
+                viewer.tried = [];
+                video.src = videoSource(spec, scope, viewer.playing) || source(spec.video, scope);
+                const shown = viewer.key;
                 video.addEventListener("error", () => {
+                    if (!viewer || viewer.key !== shown) {
+                        return;
+                    }
+                    // a source that fails gives way once to the other kind: a version that is
+                    // gone to the original, an original this browser can't play to a version
+                    const failed = viewer.playing;
+                    const next = afterError(failed, versions || [], viewer.tried);
+                    viewer.tried.push(failed === null ? "original" : failed);
+                    if (next !== null && switchVideo(spec, scope, next === "original" ? null : next)) {
+                        drawViewer();
+                        return;
+                    }
                     stage.replaceChildren(el("p", "ui-viewer-missing", "This video can't be played here."));
-                }, { once: true });
+                });
                 stage.appendChild(video);
             } else {
                 const full = source(spec.image !== undefined ? spec.image : block.item.image, scope);
@@ -1648,6 +1753,10 @@ export function createGallery(host) {
             subtitle !== null && subtitle !== undefined && subtitle !== ""
                 ? `${subtitle} · ${position}` : position));
         top.appendChild(heading);
+        const quality = overlay.querySelector("video") ? versionControl(spec, scope, versions) : null;
+        if (quality) {
+            top.appendChild(quality);
+        }
         if ((spec.fields || []).length) {
             const info = iconButton("info", viewer.info ? "Hide details" : "Show details", "ui-viewer-info-toggle", () => {
                 viewer.info = !viewer.info;

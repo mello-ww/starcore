@@ -1,5 +1,5 @@
 {
-  "_about": "UI contract 1.2, change 21: what a viewer plays for a video with lighter versions. pickVersion(choice, versions, metered) gives {play, label}: `choice` is what the person chose on this device (auto, original, or a version's name; anything else is auto), `versions` the item's list of {name, label, short, ready} in the order offered, `metered` whether the connection is metered (true, false, or null when it can't be told, read as false). `play` is the version's name, or null for the original. afterError(failed, versions, tried) gives what to play when a source fails: `failed` is a version's name or null for the original, `tried` what has already failed in this viewing (names, and \"original\"); the answer is \"original\", a version's name, or null when nothing is left.",
+  "_about": "UI contract 1.2, change 21: what a viewer plays for a video with lighter versions. pickVersion(choice, versions, metered) gives {play, label}: `choice` is what the person chose on this device (auto, original, or a version's name: one the list holds, or digits and p such as 720p, whose short side is then read from the name; anything else is auto), `versions` the item's list of {name, label, short, ready} in the order offered, `metered` whether the connection is metered (true, false, or null when it can't be told, read as false). `play` is the version's name, or null for the original. afterError(failed, versions, tried) gives what to play when a source fails: `failed` is a version's name or null for the original, `tried` what has already failed in this viewing (names, and \"original\"); the answer is \"original\", a version's name, or null when nothing is left.",
   "pick": [
     {"why": "Auto on an unmetered connection plays the original", "choice": "auto", "metered": false,
      "versions": [{"name": "720p", "label": "720p", "short": 720, "ready": true}, {"name": "480p", "label": "480p", "short": 480, "ready": true}],
@@ -19,7 +19,7 @@
     {"why": "Nothing stored is Auto", "choice": null, "metered": true,
      "versions": [{"name": "720p", "label": "720p", "short": 720, "ready": true}],
      "play": "720p", "label": "Auto · 720p"},
-    {"why": "A stored choice that is no version's name is Auto", "choice": "1080p", "metered": true,
+    {"why": "A stored choice that is no version's name is Auto", "choice": "hd", "metered": true,
      "versions": [{"name": "720p", "label": "720p", "short": 720, "ready": true}],
      "play": "720p", "label": "Auto · 720p"},
     {"why": "A chosen version plays whatever the connection", "choice": "720p", "metered": false,
@@ -42,6 +42,9 @@
      "play": null, "label": "Original"},
     {"why": "A video with no versions plays its original", "choice": "480p", "metered": true, "versions": [],
      "play": null, "label": "Original"},
+    {"why": "A chosen version larger than any listed gives way to the nearest lighter one", "choice": "1080p", "metered": false,
+     "versions": [{"name": "720p", "label": "720p", "short": 720, "ready": true}, {"name": "480p", "label": "480p", "short": 480, "ready": true}],
+     "play": "720p", "label": "720p"},
     {"why": "A list that isn't one is no versions", "choice": "auto", "metered": true, "versions": null,
      "play": null, "label": "Auto · Original"},
     {"why": "A version's own label is what is shown", "choice": "auto", "metered": true,

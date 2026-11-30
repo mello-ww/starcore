@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import * as contract from "../../../mission_control/ui/contract.js";
 import { clampRatio, justifyAround, justifyRows } from "../../../mission_control/ui/justified.js";
 import * as timeline from "../../../mission_control/ui/timeline.js";
+import { afterError, pickVersion } from "../../../mission_control/ui/versions.js";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const load = (name) => JSON.parse(readFileSync(here(`../fixtures/${name}`), "utf-8"));
@@ -245,5 +246,15 @@ test("timeline (change 20): the bar's stops and arithmetic, as on Android", () =
     for (const [from, direction, to] of fixture.markStep) assert.equal(timeline.markStep(stops, from, direction), to, `${from} ${direction}`);
     for (const { labels, opensAt, answers } of fixture.firstLoaded) {
         for (const [label, index] of answers) assert.equal(timeline.firstLoaded(labels, label, opensAt), index, `${opensAt} ${label}`);
+    }
+});
+
+test("video versions (change 21): what a viewer plays for a choice, a list and a connection", () => {
+    const { pick, after } = load("versions.json");
+    for (const { why, choice, metered, versions, play, label } of pick) {
+        assert.deepEqual(pickVersion(choice, versions, metered), { play, label }, why);
+    }
+    for (const { why, failed, tried, versions, next } of after) {
+        assert.equal(afterError(failed, versions, tried), next, why);
     }
 });

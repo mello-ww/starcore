@@ -31,6 +31,8 @@ export function closeMenu() {
 /**
  * entries: [{label, glyph (an element or null), danger, run()}]. `at`: the element the menu
  * opens beside, or {x, y} in the viewport. `back`: where focus returns.
+ * A menu of choices gives each entry `selected` (true for the current one, which is then a
+ * checked radio item and takes the focus); `disabled` shows an entry that can't be chosen.
  */
 export function openMenu(entries, at, { back = null, label = "Actions" } = {}) {
     closeMenu();
@@ -41,9 +43,13 @@ export function openMenu(entries, at, { back = null, label = "Actions" } = {}) {
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", label);
     const items = entries.map((entry) => {
-        const item = el("button", `ui-menu-item${entry.danger ? " is-danger" : ""}`);
+        const item = el("button", `ui-menu-item${entry.danger ? " is-danger" : ""}${entry.selected ? " is-selected" : ""}`);
         item.type = "button";
-        item.setAttribute("role", "menuitem");
+        item.setAttribute("role", entry.selected === undefined ? "menuitem" : "menuitemradio");
+        if (entry.selected !== undefined) {
+            item.setAttribute("aria-checked", String(Boolean(entry.selected)));
+        }
+        item.disabled = Boolean(entry.disabled);
         item.tabIndex = -1;
         const holder = el("span", "ui-menu-icon");
         if (entry.glyph) {
@@ -80,10 +86,15 @@ export function openMenu(entries, at, { back = null, label = "Actions" } = {}) {
     menu.style.left = `${Math.round(x)}px`;
     menu.style.top = `${Math.round(y)}px`;
 
+    // the arrows pass over an entry that can't be chosen
+    const enabled = items.filter((item) => !item.disabled);
     const move = (step) => {
-        const index = items.indexOf(document.activeElement);
-        const next = index < 0 ? (step > 0 ? 0 : items.length - 1) : (index + step + items.length) % items.length;
-        items[next].focus();
+        if (!enabled.length) {
+            return;
+        }
+        const index = enabled.indexOf(document.activeElement);
+        const next = index < 0 ? (step > 0 ? 0 : enabled.length - 1) : (index + step + enabled.length) % enabled.length;
+        enabled[next].focus();
     };
     const onKey = (event) => {
         if (event.key === "ArrowDown") {
@@ -94,10 +105,10 @@ export function openMenu(entries, at, { back = null, label = "Actions" } = {}) {
             move(-1);
         } else if (event.key === "Home") {
             event.preventDefault();
-            items[0].focus();
+            enabled[0]?.focus();
         } else if (event.key === "End") {
             event.preventDefault();
-            items[items.length - 1].focus();
+            enabled[enabled.length - 1]?.focus();
         } else if (event.key === "Escape" || event.key === "Tab") {
             event.preventDefault();
             closeMenu();
@@ -124,5 +135,6 @@ export function openMenu(entries, at, { back = null, label = "Actions" } = {}) {
             document.removeEventListener("scroll", onAway, { capture: true });
         },
     };
-    items[0].focus({ preventScroll: true });
+    (items.find((item) => item.classList.contains("is-selected") && !item.disabled) || enabled[0] || menu)
+        .focus?.({ preventScroll: true });
 }

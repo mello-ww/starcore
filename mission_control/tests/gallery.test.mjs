@@ -5,6 +5,7 @@ import test from "node:test";
 
 import { clock, GRID_PAGE, GRID_SIZES, GRID_TARGETS, gridSize, gridSizeKey, itemKey, keptRows, mediaKind, quickAction, rowTarget, runAnchor, swipeStep, tileAction, tileIcon } from "../ui/gallery.js";
 import { justifyAround, justifyRows } from "../ui/justified.js";
+import { isMetered, VERSION_CHOICE_KEY, versionEntries } from "../ui/versions.js";
 
 test("a tile is a video only when its kind says so", () => {
     assert.equal(mediaKind("video"), "video");
@@ -121,4 +122,29 @@ test("tiles added after a group's rows change only its short last row, so the ot
             assert.deepEqual(rows.slice(0, keep).concat(justifyRows(ratios.slice(at), 360, 3, 118)), whole, `${anchor} ${length}`);
         }
     }
+});
+
+test("a metered connection is cellular or one asking to save data", () => {
+    assert.equal(isMetered({ type: "cellular" }), true);
+    assert.equal(isMetered({ type: "wifi", saveData: true }), true);
+    assert.equal(isMetered({ type: "wifi", saveData: false }), false);
+    assert.equal(isMetered({}), false);
+    assert.equal(isMetered(undefined), null);
+    assert.equal(isMetered(null), null);
+});
+
+test("the versions menu offers Auto, Original and each version, a version being prepared disabled", () => {
+    const versions = [{ name: "720p", label: "720p", short: 720, ready: false }, { name: "480p", label: "480p", short: 480, ready: true }];
+    const entries = versionEntries("480p", versions);
+    assert.deepEqual(entries.map((entry) => entry.value), ["auto", "original", "720p", "480p"]);
+    assert.deepEqual(entries[0], { value: "auto", label: "Auto", note: null, disabled: false, selected: false });
+    assert.deepEqual(entries[1], { value: "original", label: "Original", note: null, disabled: false, selected: false });
+    assert.deepEqual(entries[2], { value: "720p", label: "720p", note: "preparing", disabled: true, selected: false });
+    assert.deepEqual(entries[3], { value: "480p", label: "480p", note: null, disabled: false, selected: true });
+    // nothing stored, or a choice that is no entry: Auto is the one selected
+    assert.equal(versionEntries(null, versions)[0].selected, true);
+    assert.equal(versionEntries("1080p", versions)[0].selected, true);
+    assert.equal(versionEntries("original", versions)[1].selected, true);
+    assert.deepEqual(versionEntries("auto", null).map((entry) => entry.value), ["auto", "original"]);
+    assert.equal(VERSION_CHOICE_KEY, "video-version");
 });
