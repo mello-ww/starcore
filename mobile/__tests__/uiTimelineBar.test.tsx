@@ -103,6 +103,16 @@ describe('the timeline bar', () => {
     }
   });
 
+  it("draws the marks and the bubble in a wide layer beside the bar, so a label is never squeezed into the bar's width", async () => {
+    const {tree, bar} = await mount(0);
+    act(() => bar().props.onResponderGrant(touch(55)));
+    const layer = tree.root.find((node: any) => node.props.testID === 'timeline-labels');
+    const style = Object.assign({}, ...[layer.props.style].flat());
+    expect(style.width).toBeGreaterThanOrEqual(160);
+    expect(layer.findAll((node: any) => node.type === 'Text' || node.type === (require('react-native') as any).Text).length).toBeGreaterThan(0);
+    act(() => bar().props.onResponderRelease(touch(55)));
+  });
+
   it('fewer than two stops draw nothing', async () => {
     const {tree} = await mount(0, stops.slice(0, 1));
     expect(tree.toJSON()).toBeNull();

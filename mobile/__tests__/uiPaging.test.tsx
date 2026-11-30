@@ -283,6 +283,93 @@ describe('a media-grid with a page before', () => {
     expect(grid.model().anchor?.key).toBe('m2');
   });
 
+  it('after a refresh on the first page, the grid comes back to the item at the top, not to the very top', async () => {
+    const server = byCursor({b: [run(['b1', 'b2'], null, 'a2'), run(['b1', 'b2'], null, 'a2')]});
+    const grid = probe(run(['a1', 'a2', 'a3'], 'b', null), context(server.load));
+    await act(async () => grid.model().loadMore());
+    act(() => grid.model().mark('a3'));
+    grid.refresh(run(['a1', 'a3'], 'b', null));
+    await tick();
+    await tick();
+    expect(tiles(grid.tree)).toEqual(['a1', 'a3', 'b1', 'b2']);
+    expect(grid.model().anchor?.key).toBe('a3');
+  });
+
+  it('after a refresh on a page put above a jump, the grid comes back to the item at the top', async () => {
+    const server = byCursor({
+      m: [run(['m1', 'm2'], null, '<m1'), run(['m1', 'm2'], null, '<m1')],
+      '<m1': [run(['a1', 'a2', 'a3'], 'm', null), run(['a1', 'a3'], 'm', null)],
+    });
+    const grid = probe(run(['a1'], 'a1', null), context(server.load));
+    await act(async () => grid.model().jumpTo('m'));
+    await act(async () => grid.model().loadPrevious());
+    expect(tiles(grid.tree)).toEqual(['a1', 'a2', 'a3', 'm1', 'm2']);
+    act(() => grid.model().mark('a3'));
+    grid.refresh(run(['a1', 'a3'], 'm', null));
+    await tick();
+    await tick();
+    expect(tiles(grid.tree)).toEqual(['a1', 'a3', 'm1', 'm2']);
+    expect(grid.model().anchor?.key).toBe('a3');
+  });
+
+  it('a scroll event from before a page was put above does not load another page before', async () => {
+    const above = Array.from({length: 12}, (_, at) => `a${at + 1}`);
+    const server = byCursor({b: run(above, 'c', 'a'), a: run(['z'], 'a1', null)});
+    const data = run(['c', 'd'], null, 'b');
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(<VirtualMediaGrid block={photos} scope={{data, page: data, params: {}}} context={context(server.load)} />);
+    });
+    const list = () => tree.root.find((node: any) => node.props.testID === 'media-grid-list' && node.props.getItemLayout);
+    const end = () => {
+      const rows = list().props.data;
+      const last = list().props.getItemLayout(null, rows.length - 1);
+      return last.offset + last.length;
+    };
+    const scroll = (height: number) =>
+      list().props.onScroll({nativeEvent: {contentOffset: {y: 0}, layoutMeasurement: {height: 100}, contentSize: {height}}});
+    const before = end();
+    await act(async () => scroll(before));
+    await tick();
+    expect(server.load.mock.calls.map(call => call[0])).toEqual(['items?cursor=b']);
+    expect(end()).toBeGreaterThan(before);
+    // the list still reports the content it had before the page was put above
+    await act(async () => scroll(before));
+    await tick();
+    expect(server.load.mock.calls.map(call => call[0])).toEqual(['items?cursor=b']);
+    await act(async () => scroll(end()));
+    await tick();
+    expect(server.load.mock.calls.map(call => call[0])).toEqual(['items?cursor=b', 'items?cursor=a']);
+    act(() => tree.unmount());
+  });
+
+  it("keeps the rows on screen in place as a page is put above, by the first of them and not by the header, which does not move", async () => {
+    const above = Array.from({length: 12}, (_, at) => `a${at + 1}`);
+    const server = byCursor({b: run(above, 'c', null)});
+    server.hold('b');
+    const data = run(['c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'], null, 'b');
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(<VirtualMediaGrid block={photos} scope={{data, page: data, params: {}}} context={context(server.load)} />);
+    });
+    const list = () => tree.root.find((node: any) => node.props.testID === 'media-grid-list' && node.props.getItemLayout);
+    // the list's first child is its header
+    expect(list().props.maintainVisibleContentPosition).toEqual({minIndexForVisible: 1});
+    // Android drops a scroll that comes within the throttle of the one before (not delays it): the
+    // list's own shift as rows are put above would go unheard, and the list, waiting for it, would
+    // not draw the rows at the next scroll (a jump's)
+    expect(list().props.scrollEventThrottle).toBeLessThanOrEqual(16);
+    act(() => list().props.onScroll({nativeEvent: {contentOffset: {y: 30}, layoutMeasurement: {height: 100}, contentSize: {height: 2000}}}));
+    await tick();
+    expect(server.load).toHaveBeenCalledWith('items?cursor=b');
+    // on its way, its spinner floats over the list: nothing above the rows grows
+    expect(React.Children.toArray(list().props.ListHeaderComponent.props.children).map((child: any) => child.props?.testID)).not.toContain('media-grid-loading-before');
+    expect(tree.root.findAll((node: any) => node.props.testID === 'media-grid-loading-before').length).toBeGreaterThan(0);
+    await act(async () => server.release('b'));
+    await tick();
+    act(() => tree.unmount());
+  });
+
   it('the viewer, on the first item, moves into the page before', async () => {
     const server = byCursor({b: run(['a', 'b'], 'c', null)});
     const grid = probe(run(['c', 'd'], null, 'b'), context(server.load));
@@ -332,6 +419,49 @@ describe('a media-grid with a timeline', () => {
     const b = rows.findIndex((row: any) => row.kind === 'tiles' && row.entries[0].key === 'b1');
     const y = list().props.getItemLayout(null, b).offset;
     act(() => list().props.onScroll({nativeEvent: {contentOffset: {y}, layoutMeasurement: {height: 100}, contentSize: {height: 10000}}}));
+    expect(bar().props.accessibilityValue.text).toBe('B');
+    act(() => tree.unmount());
+  });
+
+  it('a jump scrolls to its item once the list reports the size of the rows it now holds, not a size from before', async () => {
+    const server = byCursor({cc: datedPage([['c1', 'C'], ['c2', 'C']], '<c')});
+    const {tree, list, bar} = await mountDated(context(server.load));
+    const spy = jest.spyOn(FlatList.prototype, 'scrollToOffset');
+    try {
+      act(() => bar().props.onLayout({nativeEvent: {layout: {x: 0, y: 0, width: 32, height: 90}}}));
+      act(() => bar().props.onResponderGrant({nativeEvent: {locationY: 85}}));
+      await act(async () => bar().props.onResponderRelease({nativeEvent: {locationY: 85}}));
+      await tick();
+      const rows = list().props.data;
+      const last = list().props.getItemLayout(null, rows.length - 1);
+      act(() => list().props.onContentSizeChange(400, 10000));
+      expect(spy).not.toHaveBeenCalled();
+      act(() => list().props.onContentSizeChange(400, last.offset + last.length + 60));
+      expect(spy).toHaveBeenCalledWith({offset: 0, animated: false});
+    } finally {
+      spy.mockRestore();
+      act(() => tree.unmount());
+    }
+  });
+
+  it("reads the rows below the list's top padding and the space under its header", async () => {
+    const data = datedPage([['a1', 'A'], ['a2', 'A'], ['b1', 'B']], null);
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(
+        <VirtualMediaGrid block={dated} scope={{data, page: data, params: {}}} context={context(jest.fn())} contentContainerStyle={{padding: 16}} />,
+      );
+    });
+    const list = () => tree.root.find((node: any) => node.props.testID === 'media-grid-list' && node.props.getItemLayout);
+    const bar = () => tree.root.find((node: any) => node.props.accessibilityRole === 'adjustable' && node.props.onLayout);
+    act(() => list().props.ListHeaderComponent.props.onLayout({nativeEvent: {layout: {x: 0, y: 0, width: 300, height: 100}}}));
+    const rows = list().props.data;
+    const b = list().props.getItemLayout(null, rows.findIndex((row: any) => row.kind === 'tiles' && row.entries[0].key === 'b1')).offset;
+    const scroll = (y: number) =>
+      act(() => list().props.onScroll({nativeEvent: {contentOffset: {y}, layoutMeasurement: {height: 100}, contentSize: {height: 10000}}}));
+    scroll(16 + 100 + b - 40 - 4); // the last row of A, above the heading of B
+    expect(bar().props.accessibilityValue.text).toBe('A');
+    scroll(16 + 100 + b);
     expect(bar().props.accessibilityValue.text).toBe('B');
     act(() => tree.unmount());
   });

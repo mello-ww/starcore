@@ -1125,7 +1125,15 @@ export function VirtualMediaGrid({
   // a new size (a pinch) keeps the item at the top of the screen where it was
   const list = useRef<FlatList<Row>>(null);
   const scrolled = useRef(0);
+  // the list sends no scroll for a scroll of ours until it has drawn it: it is where we put it
+  const scrollTo = (offset: number) => {
+    list.current?.scrollToOffset({offset, animated: false});
+    scrolled.current = offset;
+  };
+  // where the rows begin: below the content's top padding and the header, with its space under it
   const headHeight = useRef(0);
+  const flat = StyleSheet.flatten(contentContainerStyle) ?? {};
+  const topPadding = Number(flat.paddingTop ?? flat.paddingVertical ?? flat.padding ?? 0) || 0;
   const before = useRef({columns: model.columns, rows: model.rows, layout});
   // where to scroll once the list has its new height: scrolling before that would be cut short
   // at the old, shorter content (fewer columns make the list taller)
@@ -1135,8 +1143,16 @@ export function VirtualMediaGrid({
   latest.current = model;
   const settle = useCallback((_width?: number, height?: number) => {
     if (pending.current !== null) {
+      // a size from before the rows the list now holds (a jump replaced them): the scroll would be
+      // undone as they are laid out, so it waits for theirs (the timer's call has no size)
+      const rows = latest.current.layout;
+      const last = rows[rows.length - 1];
+      const end = headHeight.current + (last ? last[0] + last[1] : 0);
+      if (height !== undefined && (height < end - 1 || height > end + Math.max(viewport.current, 400))) {
+        return;
+      }
       const offset = pending.current;
-      list.current?.scrollToOffset({offset, animated: false});
+      scrollTo(offset);
       pending.current = null;
       // a jump lands at the top of its run: the page before is due before any scroll
       if (latest.current.hasPrevious && viewport.current && offset - headHeight.current < viewport.current * 1.5) {
@@ -1255,7 +1271,7 @@ export function VirtualMediaGrid({
       const row = rowOfEntry(current.rows, target);
       if (row >= 0 && current.layout[row]) {
         const top = row > 0 && current.rows[row - 1]?.kind === 'group' ? row - 1 : row;
-        list.current?.scrollToOffset({offset: current.layout[top][0] + headHeight.current, animated: false});
+        scrollTo(current.layout[top][0] + headHeight.current);
         hold.current = {index, key: current.entries[target].key};
       }
       return;
@@ -1281,10 +1297,13 @@ export function VirtualMediaGrid({
       onEndReachedThreshold={1.5}
       onEndReached={() => model.loadMore()}
       // FlatList reports its end once per content length: after new page data of the same
-      // length (a reload), the scroll position itself says when the next page is due
-      scrollEventThrottle={100}
-      // with pages before (change 20): what is put above keeps the rows on screen in place
-      maintainVisibleContentPosition={model.backward ? {minIndexForVisible: 0} : undefined}
+      // length (a reload), the scroll position itself says when the next page is due. Every
+      // scroll: Android drops one that comes within the throttle of the one before, the last of a
+      // fling or the list's own shift as rows are put above, which the list waits for to draw
+      scrollEventThrottle={16}
+      // with pages before (change 20): what is put above keeps the rows on screen in place, held by
+      // the first of them on screen; the header (the list's first child) never moves
+      maintainVisibleContentPosition={model.backward ? {minIndexForVisible: 1} : undefined}
       onScroll={event => {
         const {layoutMeasurement, contentOffset, contentSize} = event.nativeEvent;
         scrolled.current = contentOffset.y;
@@ -1297,7 +1316,11 @@ export function VirtualMediaGrid({
           follow(contentOffset.y, contentSize.height - (contentOffset.y + layoutMeasurement.height) < 2);
           bar.current?.reveal();
         }
-        if (model.hasPrevious && contentOffset.y - headHeight.current < layoutMeasurement.height * 1.5) {
+        // an event sent before the rows put above were laid out describes the shorter content of
+        // before, its offset not yet moved down with them: it must not load yet another page
+        const last = layout[layout.length - 1];
+        const current = contentSize.height >= headHeight.current + (last ? last[0] + last[1] : 0) - 1;
+        if (current && model.hasPrevious && contentOffset.y - headHeight.current < layoutMeasurement.height * 1.5) {
           model.loadPrevious();
         }
       }}
@@ -1308,10 +1331,9 @@ export function VirtualMediaGrid({
       // the timeline bar takes the scroll indicator's place
       showsVerticalScrollIndicator={!hasBar}
       ListHeaderComponent={
-        <View style={styles.virtualHead} onLayout={event => (headHeight.current = event.nativeEvent.layout.height)}>
+        <View style={styles.virtualHead} onLayout={event => (headHeight.current = topPadding + event.nativeEvent.layout.height)}>
           {header}
           {model.empty !== null ? <Text style={type.caption}>{model.empty}</Text> : model.head}
-          {model.lead}
         </View>
       }
       ListFooterComponent={
@@ -1325,10 +1347,17 @@ export function VirtualMediaGrid({
   const grid = model.pinch ? <GestureDetector gesture={model.pinch}>{content}</GestureDetector> : content;
   return (
     <>
-      {hasBar ? (
+      {hasBar || model.backward ? (
         <View style={styles.timelined}>
           {grid}
-          <TimelineBar stops={stops} index={thumb} onSeek={seekStop} bottomInset={inset} ref={bar} />
+          {model.lead ? (
+            // the page before, on its way or failed, floats over the list's top: above the rows, it
+            // would move them as it comes and goes
+            <View pointerEvents="box-none" style={styles.leadOver}>
+              <View style={styles.leadPill}>{model.lead}</View>
+            </View>
+          ) : null}
+          {hasBar ? <TimelineBar stops={stops} index={thumb} onSeek={seekStop} bottomInset={inset} ref={bar} /> : null}
         </View>
       ) : (
         grid
@@ -1746,11 +1775,14 @@ function ViewerButton({icon, label, onPress, active}: {icon: string; label: stri
 
 const styles = StyleSheet.create({
   timelined: {flex: 1},
+  leadOver: {position: 'absolute', top: space.sm, left: 0, right: 0, alignItems: 'center'},
+  leadPill: {borderRadius: 999, paddingHorizontal: space.lg, backgroundColor: palette.card},
   grid: {},
   // a shelf runs to the screen's edges, its first tile in line with the page
   shelf: {marginHorizontal: -space.lg, paddingHorizontal: space.lg},
   shelfGap: {width: GAP},
-  virtualHead: {gap: space.md, marginBottom: space.md},
+  // its space under it is padding, counted in the height the list's rows begin below
+  virtualHead: {gap: space.md, paddingBottom: space.md},
   virtualFoot: {gap: space.md, marginTop: space.md},
   foot: {alignItems: 'center', gap: space.sm, paddingVertical: space.md},
   // rows are spaced by their own padding, so a virtualized list knows each row's height

@@ -14,9 +14,20 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   against a shared fixture. Photos' Library, Search and albums use it; Photos sends each item's
   `ratio`, turned for an EXIF orientation. The rows follow the thumbnail size on the web and the
   columns pinched to on Android (needs a new APK).
+- **A date bar on Photos' Library.** A media-grid may take `timeline` and `more.previous`
+  (UI contract 1.2, change 20): a bar on the grid's right edge, where every month takes the same
+  share, names the month on screen; dragging or pressing it shows the month and the years, and
+  scrolls there, or jumps to that month's page on release and pages both ways from it. It is a
+  slider on the web (arrows by month, Page Up and Page Down by year) and an adjustable element
+  on Android, where it ends above the floating player. Grouped by camera, it lists the cameras.
+  Photos' Library answers its stops and each page's page before (needs a new APK).
 
 ### Fixed
 
+- **On Android, a large photo grid lost the item at the top on a pinch.** The page put a space
+  between the grid's rows that its row layout did not count, so the further down the list, the
+  further off every position computed from it; a pinch, a refresh or a jump now keep the item
+  they meant at the top (needs a new APK).
 - **The update reminder pointed at the previous release's APK right after an update.** The
   Engine's check is cached for a day, so an Engine updated to a release published since still
   reported the older one as the latest, with that release's APK link. An Engine whose version

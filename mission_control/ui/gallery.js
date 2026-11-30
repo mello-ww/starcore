@@ -684,8 +684,9 @@ export function createGallery(host) {
         });
     }
 
-    /** The bar's height follows the scroller's; its thumb, the stop of the item at the top. */
-    function updateBar(block, grid) {
+    /** The bar's height follows the scroller's; its thumb, the stop of the item at the top. It
+     * comes into view unless `quiet`. */
+    function updateBar(block, grid, quiet = false) {
         const timeline = grid.dom && grid.dom.timeline;
         if (!timeline || !grid.wrapper || !grid.wrapper.isConnected) {
             return;
@@ -699,14 +700,14 @@ export function createGallery(host) {
         }
         const key = topKey(grid);
         if (timeline.hold && timeline.hold.key === key) {
-            timeline.bar.show(timeline.hold.index);
+            timeline.bar.show(timeline.hold.index, { quiet });
             return;
         }
         timeline.hold = null;
         const atEnd = !paging.status(block).more && grid.shown >= grid.items.length
             && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
         const at = thumbItem(key === null ? -1 : grid.keys.indexOf(key), grid.items.length, atEnd);
-        timeline.bar.show(at < 0 ? -1 : stopIndex(timeline.stops, labelsOf(block, grid)[at]));
+        timeline.bar.show(at < 0 ? -1 : stopIndex(timeline.stops, labelsOf(block, grid)[at]), { quiet });
     }
 
     /** As the person scrolls, the item at the top of the screen is marked (a few times a
@@ -841,6 +842,10 @@ export function createGallery(host) {
         if (before) {
             grid.dom.timeline = timelineOf(block, grid, scope, wrapper);
             watchTop(block, grid);
+            // drawn again (a refresh) where it was: the thumb goes back to the item at the top
+            if (grid.dom.timeline && typeof requestAnimationFrame === "function") {
+                requestAnimationFrame(() => updateBar(block, grid, true));
+            }
         }
         if (block.shape === "natural") {
             // justified rows (change 20): laid out again when the grid's width changes, nothing
@@ -852,6 +857,9 @@ export function createGallery(host) {
                     const width = body.clientWidth;
                     if (width > 0 && width !== grid.dom?.width) {
                         keepTopTile(wrapper, () => layoutRuns(block, grid, true));
+                        if (grid.dom?.timeline) {
+                            updateBar(block, grid, true);
+                        }
                     }
                 })
                 : null;

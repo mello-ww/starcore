@@ -1,6 +1,6 @@
 import React from 'react';
 import renderer, {act} from 'react-test-renderer';
-import {FlatList, Pressable, RefreshControl, Text} from 'react-native';
+import {FlatList, Pressable, RefreshControl, StyleSheet, Text} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {SatelliteUiScreen} from '../src/screens/SatelliteUiScreen';
 import {ApiError} from '../src/api/types';
@@ -199,5 +199,26 @@ describe('an offline page', () => {
     await settle();
     expect(tiles(other)).toBe(0);
     useAuth.mockReturnValue({client: {}, state: {status: 'signed-in', session: {token: 'session-one'}}});
+  });
+});
+
+describe("a page's media-grid", () => {
+  beforeEach(() => {
+    Object.values(__mocks).forEach(mock => mock.mockReset());
+    __mocks.document.mockResolvedValue({document: DOCUMENT, revision: 'r', offline: false});
+    __mocks.providers.mockResolvedValue({});
+    __mocks.read.mockResolvedValue(FIRST);
+  });
+  afterEach(() => {
+    act(() => mounted.splice(0).forEach(tree => tree.unmount()));
+  });
+
+  it('puts no space between its rows that its row layout does not count', async () => {
+    const tree = await mount();
+    await settle();
+    const list = tree.root.findAllByType(FlatList).find((node: any) => node.props.testID === 'media-grid-list')!;
+    const style = StyleSheet.flatten(list.props.contentContainerStyle) ?? {};
+    expect(style.gap ?? 0).toBe(0);
+    expect(style.rowGap ?? 0).toBe(0);
   });
 });

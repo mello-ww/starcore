@@ -1412,7 +1412,7 @@ export function SatelliteUiScreen({route, navigation}: Props) {
           scope={scope}
           context={context}
           refreshControl={refreshControl}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={styles.listContent}
           header={
             <View style={[styles.virtualTop, stale && styles.stalePage]}>
               {top}
@@ -1537,7 +1537,8 @@ const styles = StyleSheet.create({
   offlineTitle: {color: palette.warn},
   page: {gap: space.md},
   virtualTop: {gap: space.md},
-  // a list page spaces its own lines (VirtualListPage), so its content has no gap
+  // a list page and a virtualized grid space their own lines and rows, so their content has no
+  // gap: a gap between a virtualized list's cells is a height its row layout does not count
   listContent: {padding: space.lg, paddingBottom: space.xxl * 2},
   listTop: {gap: space.md, marginBottom: space.md},
   stalePage: {opacity: 0.6},

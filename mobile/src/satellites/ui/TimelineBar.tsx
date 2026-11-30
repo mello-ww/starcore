@@ -167,20 +167,19 @@ export const TimelineBar = forwardRef<TimelineBarHandle, {
         onResponderRelease={release}
         onResponderTerminate={release}
         style={styles.track}>
-        {marks.length ? (
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        {dragged !== null ? (
+          // a layer to the bar's left, wide enough that a label is never squeezed into the bar's width
+          <View testID="timeline-labels" pointerEvents="none" style={styles.labels}>
             {marks.map(mark => (
               <Text key={mark.mark} style={[styles.mark, {top: mark.offset}]}>
                 {mark.mark}
               </Text>
             ))}
-          </View>
-        ) : null}
-        {dragged !== null ? (
-          <View pointerEvents="none" style={[styles.bubble, {top: thumbTop - 16}]}>
-            <Text style={styles.bubbleText} numberOfLines={1}>
-              {stops[current]?.label}
-            </Text>
+            <View style={[styles.bubble, {top: thumbTop - 16}]}>
+              <Text style={styles.bubbleText} numberOfLines={1}>
+                {stops[current]?.label}
+              </Text>
+            </View>
           </View>
         ) : null}
         <View
@@ -195,10 +194,11 @@ export const TimelineBar = forwardRef<TimelineBarHandle, {
 const styles = StyleSheet.create({
   holder: {position: 'absolute', top: space.sm, right: 0, width: 32},
   track: {flex: 1},
+  labels: {position: 'absolute', top: 0, bottom: 0, right: 28, width: 200},
   thumb: {position: 'absolute', right: 6, width: 8, height: THUMB, borderRadius: 999},
   bubble: {
     position: 'absolute',
-    right: 28,
+    right: 0,
     height: 32,
     justifyContent: 'center',
     paddingHorizontal: space.md,
@@ -208,7 +208,7 @@ const styles = StyleSheet.create({
   bubbleText: {...type.caption, fontWeight: '600', color: palette.text},
   mark: {
     position: 'absolute',
-    right: 28,
+    right: 0,
     paddingHorizontal: space.sm,
     borderRadius: 999,
     overflow: 'hidden',

@@ -254,10 +254,11 @@ export function createTimelineBar({ stops, onSeek, reducedMotion = false, docume
     place(0);
     return {
         element,
-        /** The stop at the top of the screen (-1: none known), and the bar comes into view. */
-        show(index) {
+        /** The stop at the top of the screen (-1: none known), and the bar comes into view -
+         * unless `quiet` (the grid was drawn again, nothing scrolled). */
+        show(index, { quiet = false } = {}) {
             if (!dragging && index >= 0 && index < count) place(index);
-            reveal();
+            if (!quiet) reveal();
         },
         setHeight(px) {
             height = Math.max(0, px);

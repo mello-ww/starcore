@@ -116,6 +116,16 @@ test("the bar is a slider over the stops, its value text the label shown", () =>
     assert.equal(slider.getAttribute("aria-valuetext"), "C", "-1 leaves the thumb where it is");
 });
 
+test("a quiet show places the thumb without bringing the bar into view", () => {
+    // after a refresh the grid puts the thumb back on the item at the top, with no scroll
+    const { made, slider } = bar();
+    made.show(3, { quiet: true });
+    assert.equal(slider.getAttribute("aria-valuetext"), "D");
+    assert.equal(made.element.classList.contains("is-shown"), false);
+    made.show(2);
+    assert.equal(made.element.classList.contains("is-shown"), true);
+});
+
 test("keys move a stop, a mark, or to either end, each as a final seek", () => {
     const { made, seeks, slider } = bar();
     made.show(1);

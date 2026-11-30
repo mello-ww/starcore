@@ -1,7 +1,8 @@
 # Design: natural-shape media grid and its timeline bar
 
-Status: **approved** by the owner (2026-11-30). Not implemented yet; the plan is
-`docs/project/media-grid-timeline-plan.md`.
+Status: **implemented** (2026-11-30), on both clients, after the owner's approval the same day;
+the plan was `docs/project/media-grid-timeline-plan.md`. What is left is in
+`docs/project/remaining-work.md` ("Justified rows and the date bar").
 Contract change 20 of UI contract 1.2 (`docs/reference/ui-contract.md`).
 
 ## Intent

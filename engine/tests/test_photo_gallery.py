@@ -93,6 +93,23 @@ class PhotoUiDocumentTest(unittest.TestCase):
         grid = next(block for block in self.document["pages"]["album"]["blocks"] if block["type"] == "media-grid")
         self.assertNotIn("group", grid["item"])
 
+    def test_the_library_grid_declares_its_rows_and_its_timeline(self):
+        # change 20: justified rows everywhere photos are listed; the library alone pages back and
+        # draws the date bar (an album and search results have no month stops)
+        pages = self.document["pages"]
+        grid = lambda page, id: next(b for b in every_block(pages[page]["blocks"]) if b.get("id") == id)
+        library = grid("library", "library")
+        self.assertEqual(library["shape"], "natural")
+        self.assertEqual(library["item"]["ratio"], "$.ratio")
+        self.assertEqual(library["more"]["previous"], "$.previous")
+        self.assertEqual(library["timeline"], {"stops": "$.timeline", "at": "$.stop"})
+        for page, id in (("album", "album"), ("search", "search-results")):
+            other = grid(page, id)
+            self.assertEqual(other["shape"], "natural", id)
+            self.assertNotIn("previous", other["more"], id)
+            self.assertNotIn("timeline", other, id)
+        self.assertEqual(pages["library"]["offline"], {"omit": ["location", "lat", "lon", "folder"]})
+
     def test_the_recycle_bin_shows_the_days_each_item_has_left(self):
         grid = next(block for block in self.document["pages"]["trash"]["blocks"] if block["type"] == "media-grid")
         self.assertEqual(grid["item"]["subtitle"], "$.left")

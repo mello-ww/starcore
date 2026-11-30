@@ -438,6 +438,26 @@ Retry; on Android a notification shows the running one. Contract change 19 ("Tra
       files module's progress events and Cancel, the notification and its dataSync service.
 - [ ] On the owner's phone: a long download and a batch of uploads, the app in the background.
 
+## 10. Justified rows and the date bar (asked on 2026-11-29)
+
+Photos reads like the photo apps people know: rows of pictures at their own proportions, and a
+bar on the Library's right edge that names the month on screen and takes the person to another
+month or year at once. Contract change 20 (`shape: "natural"`, `more.previous`, `timeline`); the
+design and the plan: [`media-grid-timeline-design.md`](media-grid-timeline-design.md),
+[`media-grid-timeline-plan.md`](media-grid-timeline-plan.md).
+
+- [x] The contract: the Engine's checks, the vocabulary, the fixtures (`natural-rows.json`,
+      `timeline.json`), the pure functions on both clients.
+- [x] Photo: each item's `ratio`, the page before (`previous`), the Library's stops and each
+      item's `stop`.
+- [x] Both clients: justified rows, the page before, a jump to a cursor, the date bar (a slider
+      on the web, an adjustable element on Android); Photos turns them on (a new APK).
+- [ ] On the owner's phone: the bar over a real library, rotation, the floating player.
+- [ ] A photo imported before its EXIF orientation was read has no orientation in its record:
+      an upright one keeps a landscape `ratio` and is cropped in its tile (never distorted)
+      until its metadata is read again. Reading it again for the photos that lack it, once, as
+      the videos were measured again, would put them right.
+
 ## Outside this migration
 
 Tracked in [`roadmap.md`](roadmap.md), not here: what has not been verified (the Python tests
