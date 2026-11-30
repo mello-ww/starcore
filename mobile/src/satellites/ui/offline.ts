@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type {Run} from './gridRun';
 
 /**
  * What a shared interface keeps to show while StarCore can't be reached: the data of a page its
@@ -33,10 +34,17 @@ export const MAX_BYTES = 512 * 1024;
 export const MAX_GRID_PAGES = 4;
 
 export interface GridPages {
-  /** the items of each page loaded after the page data, in order */
+  /** the items of each kept page of the grid's run, in order; the page data's own page is
+   * empty (its items are the page data) */
   pages: any[][];
+  /** the cursor that loaded each page, null for the page data's own */
+  cursors: (string | null)[];
   /** the cursor after the last kept page, or null at the end */
   cursor: string | null;
+  /** the cursor before the first kept page (change 20), or null at the start */
+  previous: string | null;
+  /** the cursor the run began at (gridRun's origin) */
+  origin?: string | null;
 }
 
 export interface OfflineEntry {
@@ -187,10 +195,14 @@ export function keptEntry(entry: OfflineEntry, plan: OfflinePlan): OfflineEntry 
   const grids: Record<string, GridPages> = {};
   for (const [id, pages] of Object.entries(entry.grids)) {
     const items = plan.grids[id];
-    if (items && Array.isArray(pages?.pages)) {
+    const cursors = Array.isArray(pages?.cursors) ? pages.cursors : null;
+    if (items && Array.isArray(pages?.pages) && cursors && cursors.length === pages.pages.length) {
       grids[id] = {
         pages: pages.pages.map(page => (Array.isArray(page) ? page.map(item => project(item, items, plan.omit)) : [])),
+        cursors: cursors.map(cursor => (typeof cursor === 'string' ? cursor : null)),
         cursor: typeof pages.cursor === 'string' ? pages.cursor : null,
+        previous: typeof pages.previous === 'string' ? pages.previous : null,
+        origin: typeof pages.origin === 'string' ? pages.origin : pages.origin === null ? null : undefined,
       };
     }
   }
@@ -454,8 +466,21 @@ export async function forgetOfflineSatellite(serverId: string, satellite: string
   }
 }
 
-/** The grid pages to keep: the first MAX_GRID_PAGES, and the cursor after the last of them. */
-export function keptPages(pages: any[][], cursors: (string | null)[]): GridPages {
-  const count = Math.min(pages.length, MAX_GRID_PAGES);
-  return {pages: pages.slice(0, count), cursor: count ? cursors[count - 1] ?? null : null};
+/** The grid pages to keep: the run's first MAX_GRID_PAGES besides the page data's own (kept
+ * empty, its items are the page data), and the cursors after and before them. */
+export function keptPages(run: Run): GridPages {
+  const kept: GridPages = {pages: [], cursors: [], cursor: run.next, previous: run.previous, origin: run.origin};
+  let count = 0;
+  for (const page of run.pages) {
+    if (page.cursor !== null) {
+      if (count === MAX_GRID_PAGES) {
+        kept.cursor = page.cursor; // the page after the last kept one
+        break;
+      }
+      count += 1;
+    }
+    kept.pages.push(page.cursor === null ? [] : page.items);
+    kept.cursors.push(page.cursor);
+  }
+  return kept;
 }

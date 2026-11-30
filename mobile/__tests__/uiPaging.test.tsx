@@ -1,8 +1,8 @@
 import React from 'react';
-import {Pressable, Text} from 'react-native';
+import {FlatList, Pressable, Text} from 'react-native';
 import renderer, {act} from 'react-test-renderer';
 import {UiBlocks, type BlockContext} from '../src/satellites/ui/UiBlocks';
-import {VirtualMediaGrid} from '../src/satellites/ui/MediaGrid';
+import {VirtualMediaGrid, useMediaGrid, type MediaGridModel} from '../src/satellites/ui/MediaGrid';
 import {boundsOf, viewportValue} from '../src/satellites/ui/MapBlock';
 import type {UiBlock} from '../src/satellites/ui/contract';
 
@@ -137,6 +137,162 @@ describe('a paged media-grid', () => {
     await act(async () => list.props.onEndReached());
     expect(tiles(tree)).toEqual(['a', 'b', 'c']);
     expect(tree.root.findAllByType(Text).map((node: any) => node.props.children)).toContain('Above');
+  });
+});
+
+// ---------- the page before, and a jump (change 20) ----------
+
+const photos: UiBlock = {
+  type: 'media-grid', items: '$.items', item: {image: 'thumbs/{$.id}', key: '$.id'},
+  more: {route: 'items?cursor={$value}', cursor: '$.next', previous: '$.previous'},
+  viewer: {image: 'full/{$.id}'},
+  selection: {actions: [{label: 'Delete', action: {route: 'delete/{$.id}', then: 'refresh'}}]},
+};
+const run = (ids: string[], next: string | null, previous: string | null) => ({items: ids.map(id => ({id})), next, previous});
+const tick = () => act(async () => new Promise<void>(resolve => setTimeout(resolve, 0)));
+
+/** A provider answering by cursor; `hold(cursor)` keeps that cursor's answer until `release`. */
+function byCursor(answers: Record<string, any>) {
+  const held = new Map<string, () => void>();
+  const waiting = new Set<string>();
+  const load = jest.fn((route: string) => {
+    const cursor = decodeURIComponent(route.split('cursor=')[1]);
+    const entry = answers[cursor];
+    const answer = Array.isArray(entry) ? entry.shift() : entry;
+    const settle = () => (answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer));
+    if (waiting.has(cursor)) {
+      waiting.delete(cursor);
+      return new Promise(resolve => held.set(cursor, () => resolve(settle())));
+    }
+    return settle();
+  });
+  return {load, hold: (cursor: string) => waiting.add(cursor), release: (cursor: string) => held.get(cursor)!()};
+}
+
+/** The grid's model, drawn as its rows and viewer, for the tests to drive. */
+function probe(data: any, ctx: BlockContext, block = photos) {
+  const latest: {model: MediaGridModel | null} = {model: null};
+  function Probe({scope}: {scope: any}) {
+    const model = useMediaGrid(block, scope, ctx);
+    latest.model = model;
+    return (
+      <>
+        {model.rows.map(model.renderRow)}
+        {model.foot}
+        {model.viewer}
+      </>
+    );
+  }
+  let tree!: ReturnType<typeof renderer.create>;
+  act(() => {
+    tree = renderer.create(<Probe scope={{data, page: data, params: {}}} />);
+  });
+  return {
+    tree,
+    model: () => latest.model!,
+    refresh: (fresh: any) => act(() => tree.update(<Probe scope={{data: fresh, page: fresh, params: {}}} />)),
+  };
+}
+
+describe('a media-grid with a page before', () => {
+  it('loads the page before its first item, and puts it before', async () => {
+    const server = byCursor({b: run(['a', 'b'], 'c', null)});
+    const grid = probe(run(['c', 'd'], null, 'b'), context(server.load));
+    expect(grid.model().hasPrevious).toBe(true);
+    expect(grid.model().origin).toBeNull();
+    await act(async () => grid.model().loadPrevious());
+    expect(server.load).toHaveBeenCalledWith('items?cursor=b');
+    expect(tiles(grid.tree)).toEqual(['a', 'b', 'c', 'd']);
+    expect(grid.model().hasPrevious).toBe(false);
+    expect(grid.model().loadingPrevious).toBe(false);
+    expect(grid.model().origin).toBeNull();
+  });
+
+  it('a page before that brings nothing new ends the loading before', async () => {
+    const server = byCursor({x: run(['c'], 'c', 'x')});
+    const grid = probe(run(['c', 'd'], null, 'x'), context(server.load));
+    await act(async () => grid.model().loadPrevious());
+    expect(grid.model().hasPrevious).toBe(false);
+    await act(async () => grid.model().loadPrevious());
+    expect(server.load).toHaveBeenCalledTimes(1);
+    expect(tiles(grid.tree)).toEqual(['c', 'd']);
+  });
+
+  it('a jump replaces what the grid holds with the page at a cursor', async () => {
+    const server = byCursor({m: run(['m1', 'm2'], 'm2', '<m'), m2: run(['n1'], null, '<n1')});
+    const grid = probe(run(['a', 'b'], 'b', null), context(server.load));
+    await act(async () => grid.model().jumpTo('m'));
+    expect(tiles(grid.tree)).toEqual(['m1', 'm2']);
+    expect(grid.model().hasPrevious).toBe(true);
+    expect(grid.model().origin).toBe('m');
+    await act(async () => grid.model().loadMore());
+    expect(server.load).toHaveBeenLastCalledWith('items?cursor=m2');
+    expect(tiles(grid.tree)).toEqual(['m1', 'm2', 'n1']);
+    await act(async () => grid.model().jumpTo(null));
+    expect(tiles(grid.tree)).toEqual(['a', 'b']);
+    expect(grid.model().origin).toBeNull();
+  });
+
+  it('of two jumps, only the last one’s page is shown', async () => {
+    const server = byCursor({m: run(['m1'], null, '<m'), n: run(['n1'], null, '<n')});
+    server.hold('m');
+    const grid = probe(run(['a'], 'a', null), context(server.load));
+    act(() => grid.model().jumpTo('m'));
+    await act(async () => grid.model().jumpTo('n'));
+    await act(async () => server.release('m'));
+    expect(tiles(grid.tree)).toEqual(['n1']);
+    expect(grid.model().origin).toBe('n');
+  });
+
+  it('a selection made before a jump still runs on its items', async () => {
+    const server = byCursor({m: run(['m1'], null, '<m')});
+    const ctx = context(server.load);
+    const grid = probe(run(['a', 'b'], 'b', null), ctx);
+    const press = (key: string) =>
+      grid.tree.root.find((node: any) => node.type === Pressable && node.props.testID === `media-tile-${key}`);
+    act(() => press('a').props.onLongPress());
+    act(() => press('b').props.onPress());
+    await act(async () => grid.model().jumpTo('m'));
+    expect(tiles(grid.tree)).toEqual(['m1']);
+    const bar = (ctx.setOverlay as jest.Mock).mock.calls.filter(call => call[0]).pop()[0];
+    let overlay!: ReturnType<typeof renderer.create>;
+    act(() => {
+      overlay = renderer.create(bar);
+    });
+    expect(overlay.root.findAllByType(Text).map((node: any) => node.props.children)).toContain('2 selected');
+    const remove = overlay.root.find((node: any) => node.props.accessibilityLabel === 'Delete' && node.props.onPress);
+    await act(async () => remove.props.onPress());
+    expect((ctx.runAction as jest.Mock).mock.calls.map(call => call[1].data.id)).toEqual(['a', 'b']);
+  });
+
+  it('after a refresh the grid reloads the page of the item at the top and the pages after it, and shows the next item when it is gone', async () => {
+    const server = byCursor({
+      m: [run(['m1', 'm2'], 'm2', '<m'), run(['m2'], 'm2', '<m')],
+      m2: [run(['n1', 'n2'], null, '<n1'), run(['n1', 'n2'], null, '<n1')],
+    });
+    const grid = probe(run(['a'], 'a', null), context(server.load));
+    await act(async () => grid.model().jumpTo('m'));
+    await act(async () => grid.model().loadMore());
+    act(() => grid.model().mark('m1'));
+    grid.refresh(run(['a'], 'a', null));
+    expect(tiles(grid.tree)).toEqual(['m1', 'm2', 'n1', 'n2']); // nothing moves while it loads
+    await tick();
+    await tick();
+    expect(server.load.mock.calls.map(call => call[0])).toEqual(['items?cursor=m', 'items?cursor=m2', 'items?cursor=m', 'items?cursor=m2']);
+    expect(tiles(grid.tree)).toEqual(['m2', 'n1', 'n2']);
+    expect(grid.model().anchor?.key).toBe('m2');
+  });
+
+  it('the viewer, on the first item, moves into the page before', async () => {
+    const server = byCursor({b: run(['a', 'b'], 'c', null)});
+    const grid = probe(run(['c', 'd'], null, 'b'), context(server.load));
+    const tile = grid.tree.root.find((node: any) => node.type === Pressable && node.props.testID === 'media-tile-c');
+    await act(async () => tile.props.onPress());
+    await tick();
+    expect(server.load).toHaveBeenCalledWith('items?cursor=b');
+    const pages = grid.tree.root.findAll((node: any) => node.type === FlatList && node.props.horizontal)[0];
+    expect(pages.props.data.map((entry: any) => entry.key)).toEqual(['a', 'b', 'c', 'd']);
+    expect(grid.tree.root.findAllByType(Text).map((node: any) => [node.props.children].flat().join(''))).toContain('3 of 4');
   });
 });
 

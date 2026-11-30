@@ -54,6 +54,10 @@ const texts = (tree: ReturnType<typeof renderer.create>) =>
   tree.root.findAllByType(Text).map((node: any) => [node.props.children].flat().join(''));
 const tiles = (tree: ReturnType<typeof renderer.create>) =>
   tree.root.findAll((node: any) => node.type === Pressable && String(node.props.testID ?? '').startsWith('media-tile-')).length;
+const order = (tree: ReturnType<typeof renderer.create>) =>
+  tree.root
+    .findAll((node: any) => node.type === Pressable && String(node.props.testID ?? '').startsWith('media-tile-'))
+    .map((node: any) => node.props.testID.replace('media-tile-', ''));
 const kept = async () => (await AsyncStorage.getAllKeys()).filter(key => key.startsWith(OFFLINE_PREFIX) && !key.includes(':index:'));
 
 async function loadNextPage(tree: ReturnType<typeof renderer.create>) {
@@ -103,6 +107,29 @@ describe('an offline page', () => {
     await settle();
     expect(texts(away)).not.toContain('Offline');
     expect(tiles(away)).toBe(2);
+  });
+
+  it('a kept grid comes back with its page before', async () => {
+    const before = {...DOCUMENT, pages: {...DOCUMENT.pages, library: {...DOCUMENT.pages.library,
+      blocks: [{...grid('library'), more: {...grid('library').more, previous: '$.previous'}}]}}};
+    __mocks.document.mockResolvedValue({document: before, revision: 'r', offline: false});
+    __mocks.read.mockImplementation(async (_s: string, route: string) =>
+      route === 'items?limit=2' ? {...FIRST, next: null, previous: 'c0'}
+        : route.startsWith('items?limit=2&cursor=c0') ? {items: [{id: 'p0', name: 'Zero'}], next: 'c1', previous: null} : {note: 'hi'});
+    const live = await mount();
+    await settle();
+    const list = live.root.findAllByType(FlatList).find((node: any) => node.props.testID === 'media-grid-list')!;
+    await act(async () => {
+      list.props.onScroll({nativeEvent: {contentOffset: {y: 0}, layoutMeasurement: {height: 800}, contentSize: {height: 5000}}});
+    });
+    await settle();
+    expect(order(live)).toEqual(['p0', 'p1', 'p2']);
+
+    act(() => mounted.splice(0).forEach(tree => tree.unmount()));
+    __mocks.read.mockImplementation(offline);
+    const away = await mount();
+    await settle();
+    expect(order(away)).toEqual(['p0', 'p1', 'p2']); // the page before, then the page data
   });
 
   it('is never shown for a session the server refused - everything kept for the server goes', async () => {

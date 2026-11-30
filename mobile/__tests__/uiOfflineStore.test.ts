@@ -122,12 +122,18 @@ describe('the offline store', () => {
     expect(await new OfflineStore('srv-2', 'cccc', 'Photo', clock).read('library')).not.toBeNull();
   });
 
-  it('keeps a grid’s first pages with the cursor after them', () => {
-    const pages = Array.from({length: MAX_GRID_PAGES + 2}, (_, at) => [{id: at}]);
-    const cursors = pages.map((_, at) => `c${at}`);
-    expect(keptPages(pages, cursors)).toEqual({pages: pages.slice(0, MAX_GRID_PAGES), cursor: `c${MAX_GRID_PAGES - 1}`});
-    expect(keptPages([[{id: 1}]], [null])).toEqual({pages: [[{id: 1}]], cursor: null});
-    expect(keptPages([], [])).toEqual({pages: [], cursor: null});
+  it('keeps a grid’s first pages with the cursors that loaded them, and those after and before them', () => {
+    const after = Array.from({length: MAX_GRID_PAGES + 2}, (_, at) => ({cursor: `c${at}`, items: [{id: at}]}));
+    const run = {pages: [{cursor: null, items: [{id: 'data'}]}, ...after], next: 'end', previous: null, origin: null};
+    expect(keptPages(run)).toEqual({
+      pages: [[], ...after.slice(0, MAX_GRID_PAGES).map(page => page.items)], // the page data's own is the page data
+      cursors: [null, ...after.slice(0, MAX_GRID_PAGES).map(page => page.cursor)],
+      cursor: `c${MAX_GRID_PAGES}`,
+      previous: null,
+      origin: null,
+    });
+    const jumped = {pages: [{cursor: 'm', items: [{id: 1}]}], next: null, previous: '<m', origin: 'm'};
+    expect(keptPages(jumped)).toEqual({pages: [[{id: 1}]], cursors: ['m'], cursor: null, previous: '<m', origin: 'm'});
   });
 
   it('keeps only the fields a page binds, following nested objects and arrays', () => {
@@ -144,9 +150,10 @@ describe('the offline store', () => {
       summary: '3 photos', secret: 'x', album: {name: 'Trip', owner: 'someone'}, place: {city: 'Metz', street: 'rue'},
       items: [{id: 'p1', title: 'One', camera: 'X100', extra: 'no', nested: {deep: 1}}],
     };
-    const kept = keptEntry({savedAt: 5, data, grids: {g: {pages: [[{id: 'p2', title: 'Two', extra: 'no'}]], cursor: 'c'}, other: {pages: [[{id: 'z'}]], cursor: null}}}, plan);
+    const kept = keptEntry({savedAt: 5, data, grids: {g: {pages: [[{id: 'p2', title: 'Two', extra: 'no'}]], cursors: ['b'], cursor: 'c', previous: null}, other: {pages: [[{id: 'z'}]], cursors: ['z'], cursor: null, previous: null}}}, plan);
     expect(kept.data).toEqual({summary: '3 photos', album: {name: 'Trip'}, place: {city: 'Metz'}, items: [{id: 'p1', title: 'One', camera: 'X100'}]});
-    expect(kept.grids).toEqual({g: {pages: [[{id: 'p2', title: 'Two'}]], cursor: 'c'}}); // a grid the page doesn't have keeps nothing
+    // a grid the page doesn't have keeps nothing
+    expect(kept.grids).toEqual({g: {pages: [[{id: 'p2', title: 'Two'}]], cursors: ['b'], cursor: 'c', previous: null, origin: undefined}});
   });
 
   it('leaves out an omitted name at every depth, even where the page binds it', () => {
@@ -156,7 +163,7 @@ describe('the offline store', () => {
         viewer: {fields: [{label: 'Place', value: '$.location'}, {label: 'Folder', value: '$.folder'}, {label: 'Meta', value: '$.meta'}]}}],
     });
     const item = {id: 'p1', location: '49.1, 6.2', folder: '/srv/photos/2026', meta: {a: {location: 'deep', keep: 1}, folder: ['x']}};
-    const kept = keptEntry({savedAt: 1, data: {items: [item]}, grids: {g: {pages: [[item]], cursor: null}}}, plan);
+    const kept = keptEntry({savedAt: 1, data: {items: [item]}, grids: {g: {pages: [[item]], cursors: ['c'], cursor: null, previous: null}}}, plan);
     const text = JSON.stringify(kept);
     expect(text).not.toContain('49.1');
     expect(text).not.toContain('/srv/photos');

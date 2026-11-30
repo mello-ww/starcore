@@ -12,7 +12,8 @@ import {SecureWindow} from '../../components/SecureWindow';
 import {ZoomableImage} from '../../components/ZoomableImage';
 import {useReducedMotion} from '../../components/motion';
 import {MemoryImages, useImageSource} from './memoryImages';
-import {keptPages} from './offline';
+import {keptPages, type GridPages} from './offline';
+import {pageHolding, runItems, startRun, withPageAfter, withPageBefore, type KeyOf, type Run} from './gridRun';
 import {clampRatio, justifyRows} from './justified';
 import {tokens, useAccent} from '../../theme';
 import {formatValue, isIconName, isSafeRoute, isVisible, resolve, resolveLink, resolveTemplate, type Scope, type OwnIcons, type UiAction, type UiBlock} from './contract';
@@ -146,7 +147,6 @@ export function gridColumns(width: number, size: string): number {
   return Math.max(2, Math.floor((width + GAP) / (target + GAP)));
 }
 
-const present = (value: unknown) => value !== null && value !== undefined && value !== '';
 const asText = (value: unknown) => (present(value) ? String(value) : '');
 
 interface Entry {
@@ -165,20 +165,68 @@ export type Row =
   | {kind: 'group'; label: string; id: string}
   | {kind: 'tiles'; entries: Entry[]; id: string; height?: number; widths?: number[]};
 
-/** What a grid holds: its page data's items, the pages loaded after them through `more`, and
- * the provider's cursor for the next. Kept in a ref so a page arriving late can be dropped. */
+/** What a grid holds: its run (gridRun, change 20) - the page data's items and the pages loaded
+ * after it through `more`, or, with `more.previous`, the pages before it and a jump's run - with
+ * what is on its way. Kept in a ref so a page arriving late can be dropped. */
 interface Paging {
   base: any[] | null;
   collection: string | null;
-  extra: any[];
-  /** the pages behind `extra`, one by one, and the cursor after each - what an offline page keeps */
-  pages: any[][];
-  cursors: (string | null)[];
-  cursor: string | null;
+  run: Run;
   loading: boolean;
   error: string | null;
+  loadingPrevious: boolean;
+  errorPrevious: string | null;
+  jumping: boolean;
+  /** the cursor of a jump that failed, for "Try again" */
+  failed: string | undefined;
+  /** stale-page token: every load and every jump checks it */
   token: number;
+  /** pages put after the run since it began; a refresh loads `depth` of them again */
+  after: number;
   depth: number;
+  /** a refresh's page to load again first (the one that held the top item), until it is back */
+  reload: string | undefined;
+  /** the key of the item at the top of the screen */
+  top: string | null;
+  /** after a refresh: the keys from the top item on; the first still there is the anchor */
+  follow: string[] | null;
+  /** where the list puts its top after a jump or a refresh (null: the very top) */
+  anchor: {key: string | null; serial: number} | null;
+}
+
+const present = (value: unknown) => value !== null && value !== undefined && value !== '';
+
+/** A provider's cursor, from a page's scope. */
+function cursorOf(template: unknown, scope: Scope): string | null {
+  const value = template !== undefined ? resolve(template, scope) : null;
+  return present(value) ? String(value) : null;
+}
+
+/** Nothing on its way still counts. */
+function drop(state: Paging) {
+  state.token += 1;
+  state.loading = false;
+  state.error = null;
+  state.loadingPrevious = false;
+  state.errorPrevious = null;
+  state.jumping = false;
+  state.failed = undefined;
+}
+
+/** The keys of the run from the item with `key` on (at most 200). */
+function keysFrom(run: Run, key: string, keyOf: KeyOf): string[] {
+  const keys = runItems(run).map((value, index) => keyOf(value, index));
+  const at = keys.indexOf(key);
+  return at === -1 ? [] : keys.slice(at, at + 200);
+}
+
+/** A kept grid's run again; the page data's own page is the page data. */
+function keptRun(kept: GridPages, base: any[]): Run | null {
+  if (!kept.pages.length) {
+    return null;
+  }
+  const pages = kept.pages.map((items, at) => ({cursor: kept.cursors[at], items: kept.cursors[at] === null ? base : items}));
+  return {pages, next: kept.cursor, previous: kept.previous, origin: kept.origin};
 }
 
 /** The heights a virtualized grid lays its rows out with. */
@@ -198,6 +246,23 @@ export interface MediaGridModel {
   loading: boolean;
   error: string | null;
   loadMore: () => void;
+  /** The grid can load pages before its run (`more.previous`, change 20). */
+  backward: boolean;
+  /** There is a page before the run, and whether it is on its way. */
+  hasPrevious: boolean;
+  loadingPrevious: boolean;
+  loadPrevious: () => void;
+  /** A new run at a cursor (null: the page data's own). */
+  jumpTo: (cursor: string | null) => void;
+  /** The cursor the run began at: null at the collection's start, undefined once a page was put
+   * before it that did not reach the start. */
+  origin: string | null | undefined;
+  /** The item at the top of the screen, so a refresh comes back to its page. */
+  mark: (key: string | null) => void;
+  /** Where the list puts its top after a jump or a refresh: the row of `key` (null: the top). */
+  anchor: {key: string | null; serial: number} | null;
+  /** The page before, on its way or failed, drawn above the rows. */
+  lead: React.ReactElement | null;
   renderRow: (row: Row) => React.ReactElement;
   /** One tile at `size` wide (a shelf's, 1.2 `layout: "row"`). */
   renderTile: (entry: Entry, size: number) => React.ReactElement;
@@ -243,43 +308,20 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
   const imagesOf = useMemo(() => imageUrls(block, source), [block, source]);
 
   // ---------- paging ----------
-  const more = block.more as {route?: string; cursor?: string} | undefined;
+  const more = block.more as {route?: string; cursor?: string; previous?: string} | undefined;
+  // pages before the run (change 20): a grid whose provider names the page before its first
+  const backward = Boolean(more?.route) && more?.previous !== undefined;
   const resolved = Array.isArray(block.items) ? block.items : resolve(block.items, scope);
   const base: any[] = Array.isArray(resolved) ? resolved : EMPTY;
   const paging = useRef<Paging>({
-    base: null, collection: null, extra: [], pages: [], cursors: [], cursor: null, loading: false, error: null, token: 0, depth: 0,
+    base: null, collection: null, run: startRun(EMPTY, null, null, null), loading: false, error: null,
+    loadingPrevious: false, errorPrevious: null, jumping: false, failed: undefined, token: 0, after: 0, depth: 0,
+    reload: undefined, top: null, follow: null, anchor: null,
   });
   // an offline page (UI contract 1.2): the screen keeps this grid's loaded pages, and gives them
   // back when the page data itself came from what it kept
   const {offlineGrids} = context;
   const gridId = typeof block.id === 'string' && block.id ? block.id : 'grid';
-  const pg = paging.current;
-  let changedCollection = false;
-  if (pg.base !== base) {
-    // new page data (first load, a refresh, another filter): what the grid holds starts again
-    const collection = more?.route ? resolveTemplate(more.route, {...scope, value: ''}) : null;
-    const same = pg.base !== null && collection === pg.collection;
-    changedCollection = !same;
-    pg.depth = same ? pg.extra.length : 0;
-    pg.base = base;
-    pg.collection = collection;
-    pg.extra = [];
-    pg.pages = [];
-    pg.cursors = [];
-    pg.token += 1;
-    pg.loading = false;
-    pg.error = null;
-    const first = more?.cursor !== undefined ? resolve(more.cursor, scope) : null;
-    pg.cursor = present(first) ? String(first) : null;
-    const kept = more?.route ? offlineGrids?.restore(gridId) : null;
-    if (kept) {
-      pg.pages = kept.pages;
-      pg.cursors = kept.pages.map((_, at) => (at === kept.pages.length - 1 ? kept.cursor : null));
-      pg.extra = kept.pages.flat();
-      pg.cursor = kept.cursor;
-      pg.depth = 0;
-    }
-  }
 
   const keyOf = useCallback(
     (value: any, index: number) => {
@@ -288,10 +330,49 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
     },
     [item.key, scope.page, scope.state],
   );
+  // the page data's own run: its items, and the provider's cursors after and before them
+  const dataRun = useCallback(
+    (items: any[]) => startRun(items, cursorOf(more?.cursor, scope), backward ? cursorOf(more?.previous, scope) : null, null),
+    [more?.cursor, more?.previous, backward, scope.page, scope.state],
+  );
+
+  const pg = paging.current;
+  let changedCollection = false;
+  if (pg.base !== base) {
+    // new page data (first load, a refresh, another filter): what the grid holds starts again
+    const collection = more?.route ? resolveTemplate(more.route, {...scope, value: ''}) : null;
+    const same = pg.base !== null && collection === pg.collection;
+    changedCollection = !same;
+    // with pages before, a refresh comes back to the page that held the item at the top
+    const holding = same && backward && pg.top !== null ? pageHolding(pg.run, pg.top, keyOf) : null;
+    const from = holding ? pg.run.pages.indexOf(holding) : 0;
+    const depth = same ? Math.max(0, pg.run.pages.length - 1 - from) : 0;
+    pg.follow = holding ? keysFrom(pg.run, pg.top!, keyOf) : null;
+    pg.base = base;
+    pg.collection = collection;
+    drop(pg); // any page still on its way belongs to the old data
+    pg.depth = depth;
+    const kept = more?.route ? offlineGrids?.restore(gridId) : null;
+    const restored = kept ? keptRun(kept, base) : null;
+    if (restored) {
+      pg.run = restored;
+      pg.reload = undefined;
+      pg.after = 0;
+      pg.depth = 0;
+      pg.follow = null;
+    } else if (holding && holding.cursor !== null) {
+      // the run stays on screen until the page that held the top item is loaded again
+      pg.reload = holding.cursor;
+    } else {
+      pg.reload = undefined;
+      pg.run = dataRun(base);
+      pg.after = 0;
+    }
+  }
 
   const entries: Entry[] = useMemo(
     () =>
-      pg.base!.concat(pg.extra).map((value, index) => {
+      runItems(pg.run).map((value, index) => {
         const itemScope = {...scope, data: value};
         return {
           item: value,
@@ -303,42 +384,60 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
           ratio: clampRatio(item.ratio !== undefined ? resolve(item.ratio, itemScope) : null),
         };
       }),
-    [base, version, scope.page, scope.state, source, keyOf],
+    [pg.run, version, scope.page, scope.state, source, keyOf],
   );
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
 
+  const restoring = pg.reload !== undefined || (pg.depth > pg.after && Boolean(pg.run.next));
+  if (pg.follow && !restoring && !pg.jumping) {
+    // a refresh is back where it was: the item that was at the top, or the next one still there
+    const known = new Set(entries.map(entry => entry.key));
+    const key = pg.follow.find(candidate => known.has(candidate));
+    pg.follow = null;
+    if (key !== undefined) {
+      pg.anchor = {key, serial: (pg.anchor?.serial ?? 0) + 1};
+    }
+  }
+
+  const fetchPage = useCallback(
+    (cursor: string) => {
+      const route = more?.route ? resolveTemplate(more.route, {...scope, value: cursor}) : '';
+      return route && isSafeRoute(route) && load ? load(route) : Promise.reject(new Error('That page points outside its Satellite.'));
+    },
+    [more?.route, load, scope.page, scope.state],
+  );
+  const itemsOf = useCallback(
+    (data: any) => {
+      const pageScope = {...scope, data: data ?? {}, page: data ?? {}};
+      const listed = resolve(block.items, pageScope);
+      return {pageScope, listed: Array.isArray(listed) ? listed : []};
+    },
+    [block.items, scope.page, scope.state],
+  );
+
   const loadMore = useCallback(() => {
     const state = paging.current;
-    if (!more?.route || !state.cursor || state.loading || !load) {
+    const cursor = state.run.next;
+    if (!more?.route || !cursor || state.loading || state.jumping || state.reload !== undefined || !load) {
       return;
     }
     const token = state.token;
-    const route = resolveTemplate(more.route, {...scope, value: state.cursor});
     state.loading = true;
     state.error = null;
+    state.failed = undefined;
     bump();
-    (isSafeRoute(route) ? load(route) : Promise.reject(new Error('That page points outside its Satellite.')))
+    fetchPage(cursor)
       .then(data => {
         if (token !== paging.current.token) {
           return; // the data changed while this page was on its way
         }
-        const pageScope = {...scope, data: data ?? {}, page: data ?? {}};
-        const listed = resolve(block.items, pageScope);
-        const known = new Set(entriesRef.current.map(entry => entry.key));
-        const offset = entriesRef.current.length;
-        // a provider's cursor never repeats an item; this keeps a broken one from doing so
-        const fresh = (Array.isArray(listed) ? listed : []).filter((value, index) => {
-          const key = keyOf(value, offset + index);
-          return key.startsWith('#') || !known.has(key);
-        });
-        const next = more.cursor !== undefined ? resolve(more.cursor, pageScope) : null;
-        state.extra = state.extra.concat(fresh);
-        state.cursor = present(next) && String(next) !== state.cursor ? String(next) : null;
-        state.pages = state.pages.concat([fresh]);
-        state.cursors = state.cursors.concat([state.cursor]);
+        const {pageScope, listed} = itemsOf(data);
+        // a provider's cursor never repeats an item; the run keeps a broken one from doing so
+        state.run = withPageAfter(state.run, cursor, listed, cursorOf(more.cursor, pageScope), keyOf);
+        state.after += 1;
         state.loading = false;
-        offlineGrids?.save(gridId, keptPages(state.pages, state.cursors));
+        offlineGrids?.save(gridId, keptPages(state.run));
         bump();
       })
       .catch((err: any) => {
@@ -348,14 +447,119 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
           bump();
         }
       });
-  }, [more?.route, more?.cursor, load, block.items, keyOf, scope.page, scope.state, offlineGrids, gridId]);
+  }, [more?.route, more?.cursor, load, fetchPage, itemsOf, keyOf, offlineGrids, gridId]);
 
-  // a refresh: back to as many pages as were loaded, so the grid stays where it was
+  // the page before the run (change 20), one at a time, put before it
+  const loadPrevious = useCallback(() => {
+    const state = paging.current;
+    const cursor = state.run.previous;
+    if (!backward || !cursor || state.loadingPrevious || state.jumping || state.reload !== undefined || !load) {
+      return;
+    }
+    const token = state.token;
+    state.loadingPrevious = true;
+    state.errorPrevious = null;
+    bump();
+    fetchPage(cursor)
+      .then(data => {
+        if (token !== paging.current.token) {
+          return;
+        }
+        const {pageScope, listed} = itemsOf(data);
+        state.run = withPageBefore(state.run, cursor, listed, cursorOf(more?.previous, pageScope), keyOf);
+        state.loadingPrevious = false;
+        offlineGrids?.save(gridId, keptPages(state.run));
+        bump();
+      })
+      .catch((err: any) => {
+        if (token === paging.current.token) {
+          state.loadingPrevious = false;
+          state.errorPrevious = err?.message || 'The items before could not be loaded.';
+          bump();
+        }
+      });
+  }, [backward, more?.previous, load, fetchPage, itemsOf, keyOf, offlineGrids, gridId]);
+
+  // a new run at a cursor (null: the page data's own); of two jumps only the last one counts
+  const jumpTo = useCallback(
+    (cursor: string | null) => {
+      const state = paging.current;
+      if (!more?.route || state.base === null) {
+        return;
+      }
+      const depth = state.reload !== undefined && cursor === state.reload ? state.depth : 0;
+      drop(state);
+      state.depth = depth;
+      if (cursor === null) {
+        state.reload = undefined;
+        state.run = dataRun(state.base);
+        state.after = 0;
+        state.anchor = {key: null, serial: (state.anchor?.serial ?? 0) + 1};
+        offlineGrids?.save(gridId, keptPages(state.run));
+        bump();
+        return;
+      }
+      if (!load) {
+        return;
+      }
+      const token = state.token;
+      state.jumping = true;
+      bump();
+      fetchPage(cursor)
+        .then(data => {
+          if (token !== paging.current.token) {
+            return;
+          }
+          const {pageScope, listed} = itemsOf(data);
+          state.run = startRun(listed, cursorOf(more.cursor, pageScope), cursorOf(more.previous, pageScope), cursor);
+          state.after = 0;
+          state.jumping = false;
+          if (state.reload === undefined) {
+            const first = state.run.pages[0].items[0];
+            state.anchor = {key: first === undefined ? null : keyOf(first, 0), serial: (state.anchor?.serial ?? 0) + 1};
+          }
+          state.reload = undefined;
+          offlineGrids?.save(gridId, keptPages(state.run));
+          bump();
+        })
+        .catch((err: any) => {
+          if (token === paging.current.token) {
+            state.jumping = false;
+            state.failed = cursor;
+            state.error = err?.message || 'Those items could not be loaded.';
+            bump();
+          }
+        });
+    },
+    [more?.route, more?.cursor, more?.previous, load, fetchPage, itemsOf, keyOf, dataRun, offlineGrids, gridId],
+  );
+
+  // the item at the top of the screen, so a refresh comes back to its page
+  const mark = useCallback((key: string | null) => {
+    paging.current.top = key;
+  }, []);
+
+  // a refresh: back to the page that held the top item, then as many pages as were loaded
+  // after it, so the grid stays where it was
   useEffect(() => {
-    if (pg.depth > pg.extra.length && pg.cursor && !pg.loading && !pg.error) {
+    if (pg.error || pg.jumping || pg.loading) {
+      return;
+    }
+    if (pg.reload !== undefined) {
+      jumpTo(pg.reload);
+    } else if (pg.depth > pg.after && pg.run.next) {
       loadMore();
     }
   });
+
+  const retry = useCallback(() => {
+    const state = paging.current;
+    if (state.failed !== undefined) {
+      jumpTo(state.failed);
+    } else {
+      loadMore();
+    }
+  }, [jumpTo, loadMore]);
 
   // ---------- selection ----------
   const picking = context.picking;
@@ -376,9 +580,10 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
       }
     }
   });
-  // a selection keeps fresh data for what is still there, once everything loaded is loaded again
+  // a selection keeps fresh data for what is still there, once everything loaded is loaded again;
+  // with pages before (change 20) what is selected need not be on the run: it stays selected
   useEffect(() => {
-    if (pg.depth > pg.extra.length && pg.cursor) {
+    if (restoring) {
       return;
     }
     setSelected(current => {
@@ -386,10 +591,12 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
         return current;
       }
       const byKey = new Map(entries.map(entry => [entry.key, entry.item]));
-      const kept = new Map([...current.keys()].filter(key => byKey.has(key)).map(key => [key, byKey.get(key)]));
+      const kept = backward
+        ? new Map([...current].map(([key, value]) => [key, byKey.has(key) ? byKey.get(key) : value]))
+        : new Map([...current.keys()].filter(key => byKey.has(key)).map(key => [key, byKey.get(key)]));
       return kept.size === current.size && [...kept].every(([key, value]) => current.get(key) === value) ? current : kept;
     });
-  }, [entries, pg]);
+  }, [entries, restoring, backward]);
 
   const toggle = useCallback(
     (key: string) => {
@@ -721,10 +928,22 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
   const foot = pg.error ? (
     <View style={styles.foot} testID="media-grid-error">
       <Text style={type.caption}>{pg.error}</Text>
-      <ActionPill entry={{label: 'Try again'}} scope={scope} onPress={loadMore} />
+      <ActionPill entry={{label: 'Try again'}} scope={scope} onPress={retry} />
     </View>
-  ) : pg.loading ? (
+  ) : pg.loading || pg.jumping ? (
     <View style={styles.foot} testID="media-grid-loading">
+      <ActivityIndicator color={accent} />
+    </View>
+  ) : null;
+
+  // the page before, on its way or failed, above the rows
+  const lead = pg.errorPrevious ? (
+    <View style={styles.foot} testID="media-grid-error-before">
+      <Text style={type.caption}>{pg.errorPrevious}</Text>
+      <ActionPill entry={{label: 'Try again'}} scope={scope} onPress={loadPrevious} />
+    </View>
+  ) : pg.loadingPrevious ? (
+    <View style={styles.foot} testID="media-grid-loading-before">
       <ActivityIndicator color={accent} />
     </View>
   ) : null;
@@ -738,8 +957,10 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
         context={context}
         source={source}
         reduced={reduced}
-        more={Boolean(pg.cursor)}
+        more={Boolean(pg.run.next)}
         onEnd={loadMore}
+        previous={Boolean(pg.run.previous)}
+        onStart={loadPrevious}
         onClose={() => setViewerKey(null)}
       />
     ) : null;
@@ -752,10 +973,19 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
     layout,
     columns,
     pinch: preferenceKey ? pinchGesture : null,
-    cursor: pg.cursor,
+    cursor: pg.run.next,
     loading: pg.loading,
     error: pg.error,
     loadMore,
+    backward,
+    hasPrevious: Boolean(pg.run.previous),
+    loadingPrevious: pg.loadingPrevious,
+    loadPrevious,
+    jumpTo,
+    origin: pg.run.origin,
+    mark,
+    anchor: pg.anchor,
+    lead,
     renderRow,
     renderTile,
     shelfSize,
@@ -806,6 +1036,7 @@ export function MediaGridBlock({block, scope, context}: {block: UiBlock; scope: 
   const grid = (
     <View style={styles.grid} testID="media-grid" collapsable={false}>
       {model.head}
+      {model.lead}
       {model.rows.map(model.renderRow)}
       {model.foot}
       {model.viewer}
@@ -883,8 +1114,13 @@ export function VirtualMediaGrid({
   latest.current = model;
   const settle = useCallback((_width?: number, height?: number) => {
     if (pending.current !== null) {
-      list.current?.scrollToOffset({offset: pending.current, animated: false});
+      const offset = pending.current;
+      list.current?.scrollToOffset({offset, animated: false});
       pending.current = null;
+      // a jump lands at the top of its run: the page before is due before any scroll
+      if (latest.current.hasPrevious && viewport.current && offset - headHeight.current < viewport.current * 1.5) {
+        latest.current.loadPrevious();
+      }
       return;
     }
     // a page that arrived while the list was already at its end: the next is due now, not
@@ -909,6 +1145,38 @@ export function VirtualMediaGrid({
       return () => clearTimeout(timer);
     }
   }, [model.columns, model.rows, layout, settle]);
+  // after a jump or a refresh (change 20): the anchor's row at the top, or the very top
+  const anchorSerial = model.anchor?.serial;
+  useLayoutEffect(() => {
+    const anchor = latest.current.anchor;
+    if (!anchor) {
+      return;
+    }
+    let offset = 0;
+    if (anchor.key !== null) {
+      const at = latest.current.entries.findIndex(entry => entry.key === anchor.key);
+      const row = at >= 0 ? rowOfEntry(latest.current.rows, at) : -1;
+      if (row < 0 || !layout[row]) {
+        return;
+      }
+      // a month's heading just above the row comes with it
+      const top = row > 0 && latest.current.rows[row - 1]?.kind === 'group' ? row - 1 : row;
+      offset = layout[top][0] + headHeight.current;
+    }
+    pending.current = offset;
+    const timer = setTimeout(() => settle(), 150);
+    return () => clearTimeout(timer);
+    // only a new anchor moves the list
+  }, [anchorSerial]);
+  // the item at the top of the screen, so a refresh comes back to it
+  const markTop = (y: number) => {
+    const current = latest.current;
+    if (!current.backward || !current.layout.length) {
+      return;
+    }
+    const at = firstEntryFrom(current.rows, rowAt(current.layout, Math.max(0, y - headHeight.current)));
+    current.mark(at >= 0 ? current.entries[at]?.key ?? null : null);
+  };
   const content = (
     <FlatList
       ref={list}
@@ -927,12 +1195,18 @@ export function VirtualMediaGrid({
       // FlatList reports its end once per content length: after new page data of the same
       // length (a reload), the scroll position itself says when the next page is due
       scrollEventThrottle={100}
+      // with pages before (change 20): what is put above keeps the rows on screen in place
+      maintainVisibleContentPosition={model.backward ? {minIndexForVisible: 0} : undefined}
       onScroll={event => {
         const {layoutMeasurement, contentOffset, contentSize} = event.nativeEvent;
         scrolled.current = contentOffset.y;
         viewport.current = layoutMeasurement.height;
         if (contentSize.height - (contentOffset.y + layoutMeasurement.height) < layoutMeasurement.height * 1.5) {
           model.loadMore();
+        }
+        markTop(contentOffset.y);
+        if (model.hasPrevious && contentOffset.y - headHeight.current < layoutMeasurement.height * 1.5) {
+          model.loadPrevious();
         }
       }}
       keyboardShouldPersistTaps="handled"
@@ -943,6 +1217,7 @@ export function VirtualMediaGrid({
         <View style={styles.virtualHead} onLayout={event => (headHeight.current = event.nativeEvent.layout.height)}>
           {header}
           {model.empty !== null ? <Text style={type.caption}>{model.empty}</Text> : model.head}
+          {model.lead}
         </View>
       }
       ListFooterComponent={
@@ -1125,13 +1400,16 @@ function imageUrls(block: UiBlock, source: (template: unknown, scope: Scope) => 
 }
 
 export function MediaViewer({
-  block, entries, startKey, context, source, reduced, onClose, more = false, onEnd,
+  block, entries, startKey, context, source, reduced, onClose, more = false, onEnd, previous = false, onStart,
 }: {
   block: UiBlock; entries: Entry[]; startKey: string; context: BlockContext;
   source: (template: unknown, scope: Scope) => Source | null; reduced: boolean; onClose: () => void;
   /** More items come after these (the grid's next page): swiping near the end loads them. */
   more?: boolean;
   onEnd?: () => void;
+  /** Items come before these (the grid's page before, change 20): nearing the first loads them. */
+  previous?: boolean;
+  onStart?: () => void;
 }) {
   const {width, height} = useWindowDimensions();
   const spec = (block.viewer ?? {}) as Record<string, any>;
@@ -1159,6 +1437,12 @@ export function MediaViewer({
       setKey(current.key);
     }
   }, [entries.length, found, current, onClose]);
+
+  useEffect(() => {
+    if (previous && index <= 1) {
+      onStart?.();
+    }
+  }, [previous, index, onStart]);
 
   useEffect(() => {
     if (index >= 0 && entries.length) {
