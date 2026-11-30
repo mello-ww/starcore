@@ -87,7 +87,9 @@ Importing a directory:
 5. records it in the index, with the folder it came from (`origin`)
 
 The folder a photo came from is what the viewer's Folder shows, and opens in the browsing
-Satellite, when the photo has no physical album. A file taken in from its own page ("Add to
+Satellite. A photo backed up from a phone has none: its physical album's path is inside the
+library (the file itself is stored under `photos/`), so its viewer offers **Show in album**
+instead, which opens that album in Photo. A file taken in from its own page ("Add to
 library") keeps its folder too. Importing a folder again fills that in for photos an earlier
 import took from there before it was recorded, and copies nothing.
 
@@ -584,4 +586,4 @@ back from the recycle bin if it was there) and **Show in folder**. A file of a p
 is shown while the session has the area open, but never added: the page says "In a protected
 area" and `file/add` answers 403, since a copy in the library would be outside it. The library's viewers carry
 **Show in folder** too (`locate`, on the item's source folder, shown only for an item that has
-one).
+one), and **Show in album** for an item in a physical album (but in that album's own viewer).

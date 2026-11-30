@@ -31,6 +31,7 @@ import binascii
 import json
 import math
 from datetime import datetime, timezone
+from pathlib import Path
 
 from starcore import sections
 from starcore.ui_contract import format_value
@@ -100,8 +101,34 @@ def _exposure(metadata: dict):
     return " · ".join(part for part in parts if part) or None
 
 
-def item(photo: dict, favorites: set) -> dict:
-    """One photo or video as the gallery shows it."""
+def _server_folder(photo: dict):
+    """The folder on the server a photo was taken from (`origin`), what Folder and Show in folder
+    lead to; None when there is none. A physical album's path (`physical_path`) is not one: it
+    names the album inside the library (configuration.py's source_paths), and the file itself is
+    stored under photos/<xx>/<id>, so no folder on the server holds the album."""
+    origin = photo.get("origin")
+    return origin if isinstance(origin, str) and origin and Path(origin).is_absolute() else None
+
+
+def _physical_ids(satellite) -> dict:
+    """Each configured physical album's path inside the library -> its album id, for the
+    viewer's Show in album; a path no mapping names any more is in Unsorted (albums.py)."""
+    mappings = satellite.config.get("source_paths", configuration.DEFAULTS["source_paths"])
+    return {entry["server_path"]: f"{albums_module.PHYSICAL_ID_PREFIX}{entry['id']}" for entry in mappings}
+
+
+def _physical_album(photo: dict, physical) -> str:
+    """The physical album a photo is in (its id), or None: no physical_path, or no `physical`
+    table given."""
+    path = photo.get("physical_path")
+    if path is None or physical is None:
+        return None
+    return physical.get(path, albums_module.UNSORTED_PHYSICAL_ID)
+
+
+def item(photo: dict, favorites: set, physical: dict = None) -> dict:
+    """One photo or video as the gallery shows it. `physical` (_physical_ids) adds the physical
+    album the photo is in, as `album`."""
     metadata = photo.get("metadata") or {}
     taken = _moment(photo.get("captured_at") or photo.get("imported_at"))
     video = photo.get("media_type") == "video"
@@ -132,8 +159,10 @@ def item(photo: dict, favorites: set) -> dict:
         # the location's own coordinates, for the viewer's link to a map
         "lat": spot[0] if spot else None,
         "lon": spot[1] if spot else None,
-        # its physical album, or else the folder on the server it was imported from
-        "folder": photo.get("physical_path") or photo.get("origin"),
+        # the folder on the server it was imported from, an absolute path the files.browse
+        # provider can show (locate); its physical album is `album`, opened in Photo itself
+        "folder": _server_folder(photo),
+        "album": _physical_album(photo, physical),
         "favorite": favorite,
         "can_favorite": not favorite,
     }
@@ -252,7 +281,8 @@ def library_view(satellite, limit=None, cursor=None, group="month") -> dict:
         shown, following = page_in_order(ordered, limit, cursor)
     else:
         shown, following = page(photos, limit, cursor)
-    items = [item(photo, favorites) for photo in shown]
+    physical = _physical_ids(satellite)
+    items = [item(photo, favorites, physical) for photo in shown]
     for entry in items:
         entry["group"] = entry["month"] if group == "month" else (entry["camera"] or UNKNOWN_CAMERA) if group == "camera" else None
     return {
@@ -385,7 +415,8 @@ def search_view(satellite, query=None, kind=None, limit=None, cursor=None) -> di
     shown, following = page(photos, limit, cursor)
     summary = (f"{count} {'result' if count == 1 else 'results'}" if count
                else None if albums else "No photos match your search.")
-    return {"items": [item(photo, favorites) for photo in shown], "next": following, "albums": albums,
+    physical = _physical_ids(satellite)
+    return {"items": [item(photo, favorites, physical) for photo in shown], "next": following, "albums": albums,
             "prompt": None, "summary": summary}
 
 
@@ -435,6 +466,7 @@ def map_view(satellite, area=None, overview=False) -> dict:
       of any library stays a bounded answer and nothing on screen is left out.
     """
     favorites = _favorites(satellite)
+    physical = _physical_ids(satellite)
     located = [(photo, spot) for photo in library(satellite).all() if (spot := _located(photo))]
     count = len(located)
     summary = f"{count} {'item' if count == 1 else 'items'} with a location" if count else None
@@ -446,7 +478,7 @@ def map_view(satellite, area=None, overview=False) -> dict:
             bounds = [min(lats), min(lons), max(lats), max(lons)]
         return {"items": [], "bounds": bounds, "count": count, "summary": summary}
     if area is None:
-        return {"items": [{**item(photo, favorites), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
+        return {"items": [{**item(photo, favorites, physical), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
                           for photo, spot in located], "summary": summary}
 
     south, west, north, east, zoom = area
@@ -457,7 +489,7 @@ def map_view(satellite, area=None, overview=False) -> dict:
         return south <= lat <= north and across
 
     shown = [(photo, spot) for photo, spot in located if inside(spot)]
-    single = lambda photo, spot: {**item(photo, favorites), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
+    single = lambda photo, spot: {**item(photo, favorites, physical), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
     if len(shown) <= VIEWPORT_ITEMS:
         return {"items": [single(photo, spot) for photo, spot in shown], "summary": summary, "visible": len(shown)}
     cell = (360 / 2 ** zoom) * (CLUSTER_PIXELS / 256)
@@ -500,6 +532,7 @@ def map_preview(satellite, query) -> dict:
     if not (-90 <= south <= north <= 90 and -180 <= west <= 180 and -180 <= east <= 180 and 1 <= limit <= PREVIEW_LIMIT):
         raise ViewportError(f"'bbox' is out of range, or 'preview' is not between 1 and {PREVIEW_LIMIT}")
     favorites = _favorites(satellite)
+    physical = _physical_ids(satellite)
 
     def inside(spot):
         across = west <= spot[1] <= east if west <= east else (spot[1] >= west or spot[1] <= east)
@@ -507,7 +540,7 @@ def map_preview(satellite, query) -> dict:
 
     shown = [(photo, spot) for photo in library(satellite).all() if (spot := _located(photo)) and inside(spot)]
     shown.sort(key=lambda member: _newest_first(member[0]), reverse=True)
-    return {"items": [{**item(photo, favorites), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
+    return {"items": [{**item(photo, favorites, physical), "lat": spot[0], "lon": spot[1], "count": 1, "cover": photo["id"]}
                       for photo, spot in shown[:limit]],
             "count": len(shown)}
 

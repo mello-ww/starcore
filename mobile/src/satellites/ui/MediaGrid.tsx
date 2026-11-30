@@ -1140,13 +1140,14 @@ export function MediaViewer({
   const actions: any[] = (Array.isArray(spec.actions) ? spec.actions : []).filter(
     (entry: any) => canRun(context, entry?.action) && (entry.visible === undefined || isVisible(resolve(entry.visible, scope))),
   );
-  // the viewer is a window of its own over the screen: a locate that opened the folder's page
-  // closes it, so that page is what shows
+  // the viewer is a window of its own over the screen: a locate that opened the folder's page,
+  // or a navigate that opened another page, closes it, so that page is what shows (on the web,
+  // a new page closes the viewer by itself)
   const runViewerAction = async (action: any) => {
     setBusy(true);
     const ran = await context.runAction(action, scope);
     setBusy(false);
-    if (ran && action?.locate !== undefined) {
+    if (ran && (action?.locate !== undefined || action?.navigate !== undefined)) {
       onClose();
     }
   };

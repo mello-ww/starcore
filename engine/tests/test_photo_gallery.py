@@ -109,15 +109,46 @@ class PhotoUiDocumentTest(unittest.TestCase):
             omit = self.document["pages"][name]["offline"]["omit"]
             self.assertTrue({"location", "folder"} <= set(omit), name)
         from satellites.native.photo import gallery
-        item = gallery.item({"id": "p1", "metadata": {"gps_coordinates": "49.1, 6.2"}, "physical_path": "/srv/p"}, set())
+        item = gallery.item({"id": "p1", "metadata": {"gps_coordinates": "49.1, 6.2"}, "origin": str(Path.cwd())}, set())
         self.assertTrue({"location", "folder"} <= set(item))  # the fields the omissions name
 
-    def test_the_folder_is_the_physical_album_or_else_where_it_was_imported_from(self):
+    def test_the_folder_is_only_where_it_was_imported_from_on_the_server(self):
+        # Folder and Show in folder hand it to the files.browse provider's locate, which takes an
+        # absolute path only: a physical album's path is inside the library, never a folder
         from satellites.native.photo import gallery
-        self.assertEqual(gallery.item({"id": "p1", "metadata": {}, "origin": "/srv/in"}, set())["folder"], "/srv/in")
-        self.assertEqual(gallery.item({"id": "p1", "metadata": {}, "physical_path": "/srv/p", "origin": "/srv/in"},
-                                      set())["folder"], "/srv/p")
+        imported = str(Path(tempfile.gettempdir()) / "in")
+        self.assertEqual(gallery.item({"id": "p1", "metadata": {}, "origin": imported}, set())["folder"], imported)
+        self.assertEqual(gallery.item({"id": "p1", "metadata": {}, "physical_path": "Camera", "origin": imported},
+                                      set())["folder"], imported)
+        self.assertIsNone(gallery.item({"id": "p1", "metadata": {}, "physical_path": "Camera"}, set())["folder"])
+        self.assertIsNone(gallery.item({"id": "p1", "metadata": {}, "origin": "in"}, set())["folder"])
         self.assertIsNone(gallery.item({"id": "p1", "metadata": {}}, set())["folder"])
+
+    def test_a_phone_backed_up_photo_shows_its_physical_album_instead(self):
+        from satellites.native.photo import gallery
+        physical = {"Camera": "physical:cam"}
+        self.assertEqual(gallery.item({"id": "p1", "metadata": {}, "physical_path": "Camera"}, set(), physical)["album"],
+                         "physical:cam")
+        # a path no mapping names any more is in Unsorted
+        self.assertEqual(gallery.item({"id": "p1", "metadata": {}, "physical_path": "Old"}, set(), physical)["album"],
+                         "physical:unsorted")
+        self.assertIsNone(gallery.item({"id": "p1", "metadata": {}}, set(), physical)["album"])
+        # the table comes from the configured mappings, with the ids the Albums page opens
+        configured = type("Satellite", (), {"config": {"source_paths": [
+            {"id": "cam", "name": "Camera", "phone_path": "DCIM/Camera", "server_path": "Camera"}]}})()
+        self.assertEqual(gallery._physical_ids(configured), physical)
+
+    def test_show_in_album_opens_the_album_page_from_every_viewer_but_the_album_s_own(self):
+        found = {}
+        for name, page in self.document["pages"].items():
+            for block in every_block(page.get("blocks", [])):
+                for entry in (block.get("viewer") or {}).get("actions", []):
+                    if entry["label"] in ("Show in folder", "Show in album"):
+                        found.setdefault(name, []).append((entry["label"], entry["visible"], entry["action"]))
+        folder = ("Show in folder", "$.folder", {"locate": "$.folder"})
+        album = ("Show in album", "$.album", {"navigate": "album", "params": {"id": "$.album"}})
+        self.assertEqual(found, {"library": [folder, album], "search": [folder, album], "map": [folder, album],
+                                 "album": [folder]})
 
     def test_it_never_reaches_the_locked_folder_itself(self):
         # no route or media of the document goes near it: it only opens Photo's own screens,

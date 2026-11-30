@@ -98,6 +98,32 @@ describe('the media-grid block', () => {
       expect.objectContaining({route: 'fav'}), expect.objectContaining({data: expect.objectContaining({id: 'p0'})}));
   });
 
+  it('closes the viewer when an action opened another page, and only then', async () => {
+    const block: UiBlock = {
+      ...grid,
+      viewer: {
+        ...grid.viewer,
+        actions: [
+          {label: 'Delete', action: {route: 'items/{$.id}/delete', then: 'refresh'}},
+          {label: 'Show in album', action: {navigate: 'album', params: {id: '$.id'}}},
+        ],
+      },
+    };
+    const ctx = context();
+    const tree = render([block], {items: items(3)}, ctx);
+    act(() => tiles(tree)[0].props.onPress());
+    const press = async (label: string) => {
+      const button = tree.root.findByType(Modal).find((node: any) => node.props.accessibilityLabel === label && node.props.onPress);
+      await act(async () => button.props.onPress());
+    };
+    await press('Delete');
+    expect(tree.root.findAllByType(Modal)).toHaveLength(1);
+    await press('Show in album');
+    expect(ctx.runAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({navigate: 'album'}), expect.objectContaining({data: expect.objectContaining({id: 'p0'})}));
+    expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+  });
+
   it('runs a selection action on each selected item, asking once', async () => {
     const ctx = context();
     const tree = render([grid], {items: items(3)}, ctx);

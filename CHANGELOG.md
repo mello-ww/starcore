@@ -11,6 +11,11 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   Engine's check is cached for a day, so an Engine updated to a release published since still
   reported the older one as the latest, with that release's APK link. An Engine whose version
   differs from the one that made the cached check now asks GitHub again at once.
+- **Show in folder failed on a photo backed up from a phone** ("the path must be absolute").
+  Its Folder was its physical album's path inside the library, which is no folder on the
+  server. Folder and Show in folder now appear only for a photo imported from a server folder;
+  a photo in a physical album offers **Show in album**, which opens that album in Photos (on
+  Android, the viewer closes as the album opens: needs a new APK).
 
 ## 0.1.1 - 2026-11-29
 
