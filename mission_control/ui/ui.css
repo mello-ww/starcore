@@ -1944,6 +1944,9 @@ body.ui-viewer-open {
 .ui-viewer-stage {
     grid-area: 1 / 1;
     display: grid;
+    /* one cell of the stage's own size: a video's height is then the cell's, not its own
+       (a portrait video kept its natural height and ran off the screen) */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     min-height: 0;
     padding: 72px 72px 88px;
