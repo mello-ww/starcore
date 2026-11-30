@@ -56,6 +56,11 @@ export function offersTransfers(document: {transfers?: unknown; protected?: unkn
     && CLIENT_CAPABILITIES.has('device.transfers'));
 }
 
+/** Change 20: a natural media-grid clamps each item's ratio (width / height) to this range, and a
+ * timeline holds at most this many stops (the shared vocabulary's media_grid_ratio and limit). */
+export const RATIO_RANGE: [number, number] = [0.5, 2.4];
+export const TIMELINE_STOPS = 600;
+
 /** Whether this app offers every client capability a block's requires names (1.2, change 14): a
  * block it can't serve, such as a player preference its audio host doesn't apply, is left out,
  * as Developer Mode leaves out a developer block. */

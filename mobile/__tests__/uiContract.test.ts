@@ -30,6 +30,9 @@ describe('UI contract (shared fixtures)', () => {
     }
     const kinds = Object.fromEntries(Object.entries(vocabulary.file_kinds).filter(([kind]) => !kind.startsWith('_')));
     expect(contract.FILE_KINDS).toEqual(kinds);
+    // change 20: a natural grid's ratio range, and a timeline's stops
+    expect(contract.TIMELINE_STOPS).toBe(vocabulary.limits.timeline_stops);
+    expect(contract.RATIO_RANGE).toEqual(vocabulary.media_grid_ratio);
   });
 
   it('every shared icon is a glyph this app can draw', () => {

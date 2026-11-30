@@ -87,6 +87,8 @@ IMAGE_FITS = set(VOCABULARY["image_fits"])
 MEDIA_KINDS = set(VOCABULARY["media_kinds"])
 MEDIA_GRID_ITEM_KEYS = set(VOCABULARY["media_grid_item_keys"])
 MEDIA_GRID_LAYOUTS = set(VOCABULARY["media_grid_layouts"])
+# change 20: a media-grid may also draw justified rows from each item's ratio
+MEDIA_GRID_SHAPES = set(VOCABULARY["media_grid_shapes"])
 MEDIA_LIST_ITEM_KEYS = set(VOCABULARY["media_list_item_keys"])
 MEDIA_VIEWER_KEYS = set(VOCABULARY["media_viewer_keys"])
 MAP_ITEM_KEYS = set(VOCABULARY["map_item_keys"])
@@ -1159,6 +1161,8 @@ class _Validator:
             for key in ("more", "selection"):
                 if key in block:
                     self.error(f"{where}.{key}", "a shelf (layout row) has no paging or selection")
+            if block.get("shape") == "natural":
+                self.error(f"{where}.shape", "a shelf (layout row) has no natural shape")
         item = block.get("item")
         if not isinstance(item, dict):
             self.error(f"{where}.item", "must be an object")
@@ -1175,6 +1179,8 @@ class _Validator:
                 self.check_binding(f"{where}.item.kind", item["kind"], required=True, choices=MEDIA_KINDS)
             if "duration" in item:
                 self.check_number_or_binding(f"{where}.item.duration", item["duration"])
+            if "ratio" in item:
+                self.check_number_or_binding(f"{where}.item.ratio", item["ratio"])
             if "icon" in item and item["icon"] not in self.icons:
                 self.check_binding(f"{where}.item.icon", item["icon"], required=True, choices=self.icons)
             formats = item.get("format", {})
@@ -1197,10 +1203,35 @@ class _Validator:
                                          selection=True)
         if "size" in block and block["size"] not in IMAGE_SIZES:
             self.error(f"{where}.size", f"must be one of {sorted(IMAGE_SIZES)}")
-        if "shape" in block and block["shape"] not in IMAGE_SHAPES:
-            self.error(f"{where}.shape", f"must be one of {sorted(IMAGE_SHAPES)}")
+        if "shape" in block and block["shape"] not in MEDIA_GRID_SHAPES:
+            self.error(f"{where}.shape", f"must be one of {sorted(MEDIA_GRID_SHAPES)}")
         if "more" in block:
-            self.check_more(f"{where}.more", block["more"])
+            self.check_more(f"{where}.more", block["more"], previous=True)
+        if "timeline" in block:
+            self.check_timeline(where, block)
+
+    def check_timeline(self, where: str, block: dict):
+        """{stops, at} (1.2, change 20): a media-grid's bar of stops. `stops` binds a list, in the
+        collection's order, of {label, cursor, mark?} - `cursor` answers, through more.route, the
+        page that starts at the stop - and `at` binds the label of each item's stop. A jump
+        replaces the loaded run with a stop's page, so the grid must load the page before one
+        (more.previous) and know its items across pages (item.key)."""
+        timeline = block["timeline"]
+        if not isinstance(timeline, dict):
+            self.error(f"{where}.timeline", "must be {stops, at}")
+            return
+        self.unknown_keys(f"{where}.timeline", timeline, {"stops", "at"})
+        for key in ("stops", "at"):
+            if key not in timeline:
+                self.error(f"{where}.timeline", "must be {stops, at}")
+            else:
+                self.check_binding(f"{where}.timeline.{key}", timeline[key], required=True)
+        more = block.get("more")
+        if not isinstance(more, dict) or "previous" not in more:
+            self.error(f"{where}.timeline", "a timeline needs more.previous")
+        item = block.get("item")
+        if not isinstance(item, dict) or "key" not in item:
+            self.error(f"{where}.timeline", "a timeline needs item.key")
 
     def check_tile_actions(self, where: str, block: dict):
         """[{action, visible}] (1.2): a tile runs the first entry whose `visible` holds (an entry
@@ -1226,15 +1257,18 @@ class _Validator:
             if "visible" in entry and not isinstance(entry["visible"], bool):
                 self.check_text(f"{at}.visible", entry["visible"])
 
-    def check_more(self, where: str, more):
+    def check_more(self, where: str, more, previous: bool = False):
         """{route, cursor} (1.2): how a media-grid or a list loads its next page. `cursor` binds into the
         page's data - and into each further page's response, which has the same shape - to the
         provider's cursor for what comes next (null at the end); `route` gets it as {$value}.
-        The provider owns the cursor: the client only passes it back."""
+        The provider owns the cursor: the client only passes it back. A media-grid's may also
+        bind `previous` (change 20), the cursor of the page before the loaded run, read the same way."""
         if not isinstance(more, dict):
             self.error(where, "must be {route, cursor}")
             return
-        self.unknown_keys(where, more, {"route", "cursor"})
+        self.unknown_keys(where, more, {"route", "cursor", "previous"} if previous else {"route", "cursor"})
+        if previous and "previous" in more:
+            self.check_binding(f"{where}.previous", more["previous"])
         self.check_route(f"{where}.route", more.get("route"))
         if "cursor" not in more:
             self.error(where, "needs 'cursor'")

@@ -30,6 +30,9 @@ test("the vocabulary is the shared one", () => {
     }
     const kinds = Object.fromEntries(Object.entries(vocabulary.file_kinds).filter(([name]) => !name.startsWith("_")));
     assert.deepEqual(contract.FILE_KINDS, kinds);
+    // change 20: a natural grid's ratio range, and a timeline's stops
+    assert.equal(contract.TIMELINE_STOPS, vocabulary.limits.timeline_stops);
+    assert.deepEqual(contract.RATIO_RANGE, vocabulary.media_grid_ratio);
 });
 
 test("openers (change 16): the enabled files.open providers whose extensions hold the file's", () => {

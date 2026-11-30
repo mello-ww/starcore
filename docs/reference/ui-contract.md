@@ -273,7 +273,7 @@ Locked Folder). `status` never extends it.
 | `code` (1.1) | `value` | `label`, `copy` | text or JSON, folded under `label`, with a Copy button when `copy` is true |
 | `image` (1.2) | `src` | `alt`, `caption`, `size`, `shape`, `fit` | an image from one of the Satellite's own routes - see [Media](#media-image-and-media-list) |
 | `media-list` (1.2) | `items`, `item` | `empty`, `action`, `size`, `shape`, `more`, `quick`, `menu` | rows with a thumbnail; `item` maps `title`, `subtitle`, `meta`, `image`, `format` (`{subtitle, meta, group}`), `key`, `group` and `audio` - see [Media](#media-image-and-media-list) |
-| `media-grid` (1.2) | `items`, `item` | `empty`, `action`, `open` or `viewer`, `quick`, `menu`, `selection`, `size`, `shape`, `more`, `layout` | a grid of images and videos with the shared viewer and selection, or one row of tiles (a shelf) - see [Media gallery](#media-gallery-media-grid) |
+| `media-grid` (1.2) | `items`, `item` | `empty`, `action`, `open` or `viewer`, `quick`, `menu`, `selection`, `size`, `shape`, `more`, `layout`, `timeline` (change 20) | a grid of images and videos with the shared viewer and selection, or one row of tiles (a shelf) - see [Media gallery](#media-gallery-media-grid) |
 | `search` (1.2) | `key` | `label`, `placeholder` | a search field that sets the page state `key` as the person types - see [Search and map](#search-and-map) |
 | `breadcrumb` (1.2) | `items`, `item` | `action` | the way down to the current place on one scrolling row: `item` maps `title`; every entry but the last runs `action` with itself as the scope, the last is where the person is and is not pressable. A client draws pills (web) or a horizontally scrolling row of pills (Android), kept scrolled to the end |
 | `map` (1.2) | `items`, `item` | `empty`, `action` or `viewer` | located items on an interactive map, in clusters, opening the shared viewer - see [Search and map](#search-and-map) |
@@ -525,8 +525,21 @@ collection: the document says where each picture comes from and what can be done
   Previous and Next buttons. A shelf's tiles take `quick` and `menu` as a grid's.
 - **`size`**: `small`, `medium` (the default), `large`, or `full` (one per row): the width
   a tile aims for. Each client fits as many columns as that width allows (3 on a typical phone
-  at `medium`), so the grid follows the screen. **`shape`**: `square` (default), `wide` (16:9)
-  or `round`.
+  at `medium`), so the grid follows the screen. **`shape`**: `square` (default), `wide` (16:9),
+  `round`, or `natural` (change 20, below).
+- **Natural rows** (change 20): with `"shape": "natural"` (a media-grid's only, not with
+  `layout: row`) the grid draws justified rows. `item.ratio` binds each picture's width
+  divided by its height, as displayed; absent, not a number or not positive is 1, and the client
+  clamps it to 0.5 - 2.4 (`media_grid_ratio`), drawing the picture with cover, so nothing is
+  ever distorted. The width a tile aims for (`size`, or the person's own size) becomes the
+  height `H` a row aims for (on Android, the tile width the chosen column count gives). Within a
+  group, with `W` the width and `g` the gap, a row of ratios `r1..rn` is
+  `h = (W - g(n - 1)) / (r1 + ... + rn)` tall: items are added while `h > H`, and the item that
+  brings `h` to `H` or below closes the row with it or without it, whichever is closer to `H` by
+  ratio. A group's last row that does not reach the width is drawn at `H`, left-aligned. Tile
+  widths are `h * r`, the last tile of a full row taking the rounding remainder. With
+  `size: full`, every item is its own row. Both clients compute rows with one function, checked
+  against `contracts/ui/fixtures/justified.json`. Everything else of a tile is unchanged.
 - **The person's own size**: `size` is where a grid starts. The person can change it - a pinch
   on Android (two columns up to as many as fit at 48 dp, at most 12), a small, medium and large
   pill beside "Select" on the web - and the client remembers it per server, Satellite and grid
@@ -551,6 +564,37 @@ collection: the document says where each picture comes from and what can be done
   - keeps a selection across pages - an action on the selection runs on every selected item,
     loaded on whichever page - and the viewer moves into the next page past the last item.
   A grid without `more` shows what its page data holds, as before.
+- **The page before** (change 20): a media-grid's `more` may also take `previous`, a binding
+  read like `cursor`, on the page data and on every page answer: the provider's cursor for the
+  page before this one (null at the collection's start). When the first loaded item comes near
+  the top of the screen, the client calls `route` with it and puts the answer before the run;
+  what is on screen does not move. One page at a time in each direction, a page that arrives
+  after the page data changed is dropped, an item is never shown twice (by `item.key`), with
+  "Loading" and "Try again" as for `cursor`; the viewer moves into the page before past the
+  first loaded item. A page before that brings nothing new ends the loading before.
+- **Timeline bar** (change 20): `"timeline": {"stops": "$.timeline", "at": "$.stop"}`, on a grid
+  with `more.previous` and `item.key`. `stops` binds a list, in the collection's order, of at
+  most 600 (`timeline_stops`) `{label, cursor, mark}`: `label` is what the bar names, `cursor`
+  what `route` takes to answer the page that *starts* at the stop (null: the page data starts
+  there), and consecutive stops with the same `mark` (optional text, a year) form one stretch,
+  named once. `at` binds, on each item, the label of its stop. When the grid is the page's main
+  content and has at least two stops, the client draws a bar on its right edge where every stop
+  takes the same share. The thumb sits at the stop of the item at the top of the screen (an item
+  whose `at` names no stop leaves it where it is); the bar appears on scroll (and hover or focus
+  on the web) and leaves about 1.5 s later, without a fade under reduced motion. Dragging it, or
+  pressing it, shows the stop's label and the marks (each at least 28 px below the last). When
+  the stop's first item is known to be loaded - it follows a loaded item of another stop, or
+  opens a run that began at that stop or at the collection's start - the grid scrolls to it,
+  live during a drag; otherwise, on release or after 250 ms without movement, the client
+  replaces the run with the page at the stop's cursor and shows it from the top, then pages
+  both ways from there. A slider for assistive technology: on the web `role="slider"` with
+  the label as its value text, Up and Down one stop, Page Up and Page Down one mark, Home and
+  End; on Android an adjustable element. Android hides the list's own scroll indicator under the
+  bar and ends the bar above the floating player. A selection survives a jump ("Select all" is
+  still every item loaded); after a refresh the grid reloads from the page that held the item at
+  the top of the screen, or the next one when it is gone. Offline, a jump to a page that is not
+  kept fails with the usual error. The stops are checked against
+  `contracts/ui/fixtures/timeline.json` on both clients.
 - **Many items**: on Android a media-grid that is a page's main content becomes the page's
   own virtualized list: only rows near the screen are mounted, so memory stays flat however
   far the person scrolls (blocks above and below it scroll with it). On the web the grid is

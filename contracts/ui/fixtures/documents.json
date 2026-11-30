@@ -106,6 +106,15 @@
       }}
     },
     {
+      "name": "media-grid-natural-timeline",
+      "_why": "1.2, change 20: justified rows from each item's ratio, the page before the loaded run, and a timeline bar of stops that each start a page.",
+      "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "items"}, "blocks": [
+        {"type": "media-grid", "id": "library", "items": "$.items", "size": "medium", "shape": "natural",
+         "item": {"image": "thumbnails/{$.id}", "key": "$.id", "ratio": "$.ratio", "group": "$.group"},
+         "more": {"route": "items?limit=120&cursor={$value}", "cursor": "$.next", "previous": "$.previous"},
+         "timeline": {"stops": "$.timeline", "at": "$.stop"}, "viewer": {}}]}}}
+    },
+    {
       "name": "search-and-map",
       "_why": "1.2: a search field and a filter set page state, which the source route is templated with; results in a media-grid, and located items on a map that opens the shared viewer.",
       "document": {"contract": "starcore.ui/1.2", "entry": "find", "navigation": [{"page": "find", "label": "Search", "icon": "search"}, {"page": "places", "label": "Map", "icon": "map-pin"}],
@@ -482,6 +491,60 @@
       "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"blocks": [
         {"type": "media-list", "items": [], "item": {"title": "$.t"}, "fit": "contain"}]}}},
       "error": "unknown key"
+    },
+    {
+      "name": "natural-shelf",
+      "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "items"}, "blocks": [
+        {"type": "media-grid", "items": "$.items", "layout": "row", "shape": "natural", "item": {"image": "t/{$.id}"}}]}}},
+      "error": "a shelf (layout row) has no natural shape"
+    },
+    {
+      "name": "natural-image",
+      "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "items"}, "blocks": [
+        {"type": "image", "src": "t/1", "shape": "natural"}]}}},
+      "error": "must be one of"
+    },
+    {
+      "name": "natural-media-list",
+      "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "items"}, "blocks": [
+        {"type": "media-list", "items": "$.items", "shape": "natural", "item": {"title": "$.name"}}]}}},
+      "error": "must be one of"
+    },
+    {
+      "name": "list-more-previous",
+      "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "items"}, "blocks": [
+        {"type": "list", "items": "$.items", "item": {"title": "$.name"}, "more": {"route": "items?cursor={$value}", "cursor": "$.next", "previous": "$.previous"}}]}}},
+      "error": "previous"
+    },
+    {
+      "name": "timeline-not-an-object",
+      "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "items"}, "blocks": [
+        {"type": "media-grid", "items": "$.items", "item": {"image": "t/{$.id}", "key": "$.id"}, "more": {"route": "items?cursor={$value}", "cursor": "$.next", "previous": "$.previous"}, "timeline": "$.timeline"}]}}},
+      "error": "must be {stops, at}"
+    },
+    {
+      "name": "timeline-unknown-key",
+      "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "items"}, "blocks": [
+        {"type": "media-grid", "items": "$.items", "item": {"image": "t/{$.id}", "key": "$.id"}, "more": {"route": "items?cursor={$value}", "cursor": "$.next", "previous": "$.previous"}, "timeline": {"stops": "$.timeline", "at": "$.stop", "count": "$.count"}}]}}},
+      "error": "count"
+    },
+    {
+      "name": "timeline-without-previous",
+      "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "items"}, "blocks": [
+        {"type": "media-grid", "items": "$.items", "item": {"image": "t/{$.id}", "key": "$.id"}, "more": {"route": "items?cursor={$value}", "cursor": "$.next"}, "timeline": {"stops": "$.timeline", "at": "$.stop"}}]}}},
+      "error": "a timeline needs more.previous"
+    },
+    {
+      "name": "timeline-without-more",
+      "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "items"}, "blocks": [
+        {"type": "media-grid", "items": "$.items", "item": {"image": "t/{$.id}", "key": "$.id"}, "timeline": {"stops": "$.timeline", "at": "$.stop"}}]}}},
+      "error": "a timeline needs more.previous"
+    },
+    {
+      "name": "timeline-without-key",
+      "document": {"contract": "starcore.ui/1.2", "entry": "home", "pages": {"home": {"source": {"route": "items"}, "blocks": [
+        {"type": "media-grid", "items": "$.items", "item": {"image": "t/{$.id}"}, "more": {"route": "items?cursor={$value}", "cursor": "$.next", "previous": "$.previous"}, "timeline": {"stops": "$.timeline", "at": "$.stop"}}]}}},
+      "error": "a timeline needs item.key"
     },
     {
       "name": "media-grid-in-1.1",

@@ -8,6 +8,11 @@ export const CONTRACT_NAME = "starcore.ui";
 export const MAJOR = 1;
 export const MINOR = 2;
 
+// change 20: a natural media-grid clamps each item's ratio (width / height) to this range, and a
+// timeline holds at most this many stops (the shared vocabulary's media_grid_ratio and limit)
+export const RATIO_RANGE = [0.5, 2.4];
+export const TIMELINE_STOPS = 600;
+
 export const BLOCK_TYPES = new Set([
     "heading", "text", "field", "metric", "card", "list", "button",
     "toggle", "slider", "form", "file-browser",
