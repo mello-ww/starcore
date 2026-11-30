@@ -303,6 +303,9 @@ class LibraryTimelineTest(unittest.TestCase):
         self.records = []
         library = mock.Mock()
         library.all.side_effect = lambda: list(self.records)
+        # the stand-in has no video versions (versions.py)
+        library.versions.listing.return_value = []
+        library.versions.status.return_value = {"wanted": 0, "ready": 0, "limit_reached": False}
         for name, value in (("library", lambda satellite: library), ("_favorites", lambda satellite: set()),
                             ("_physical_ids", lambda satellite: {})):
             patcher = mock.patch.object(gallery, name, value)
