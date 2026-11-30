@@ -15,6 +15,8 @@ recognized by probe() and is rejected the same way an unsupported image is.
 """
 
 from pathlib import Path
+import os
+import re
 import shutil
 import struct
 import subprocess
@@ -152,6 +154,138 @@ def _load_ffmpeg():
         _ffmpeg = shutil.which("ffmpeg") or False
 
     return _ffmpeg or None
+
+
+# ---------- a lighter version ----------
+#
+# One version of a video (versions.py's PROFILES): the picture scaled down to the profile's
+# short side and encoded again under a capped bit rate, the sound taken over as it is.
+
+# what the sound is encoded to, only when an MP4 can't hold the original's as it is
+VERSION_AUDIO_FALLBACK = ["-c:a", "aac", "-b:a", "192k"]
+# x264's quality target by profile: the peak below is what keeps a busy scene within a
+# connection's reach, this is what a quiet one is allowed to save
+_VERSION_QUALITY = {"high": "23", "main": "24"}
+# HDR (PQ or HLG) to SDR, for an FFmpeg built with zimg: without it the picture is converted
+# plainly, and reads flatter than the original
+_TONE_MAP = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
+             "zscale=t=bt709:m=bt709:r=tv")
+_HDR_TRANSFERS = (b"smpte2084", b"arib-std-b67")
+# the sound every browser and phone plays from an MP4: only these are taken over as they are.
+# A recent FFmpeg can also put uncompressed sound in an MP4, which most players then can't read.
+_COPIED_AUDIO = (b"aac", b"mp3")
+_AUDIO_STREAM = re.compile(rb"Stream #\d+:\d+[^\r\n]*?: Audio: (\w+)")
+
+_tone_mapping = {}
+
+
+def version_arguments(ffmpeg: str, source, destination, profile: dict, copy_audio: bool, tone_map: bool = False) -> list:
+    """FFmpeg's arguments for one version: never a shell, only the two paths it is given.
+
+    The scale reads the frame as it is shown (FFmpeg has already applied a rotation tag by
+    then, and writes none), sets its short side to the profile's without ever enlarging it,
+    and keeps both sides even, as 4:2:0 needs."""
+    short = int(profile["short"])
+    scale = (f"scale=w='if(lt(iw,ih),min({short},iw),-2)':h='if(lt(iw,ih),-2,min({short},ih))'"
+             ":flags=bicubic,setsar=1")
+    filters = f"{_TONE_MAP},{scale}" if tone_map else scale
+    peak = int(profile["peak_kbps"])
+    return [
+        ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+        "-protocol_whitelist", "file", "-i", f"file:{source}",
+        # the first picture and the first sound (if any), nothing else of the file
+        "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
+        "-vf", filters,
+        "-c:v", "libx264", "-profile:v", profile["h264"], "-preset", "veryfast",
+        "-crf", _VERSION_QUALITY.get(profile["h264"], "23"),
+        "-maxrate", f"{peak}k", "-bufsize", f"{peak * 2}k", "-pix_fmt", "yuv420p",
+        *(["-c:a", "copy"] if copy_audio else VERSION_AUDIO_FALLBACK),
+        # the index first, so a player starts on the first bytes it gets
+        "-movflags", "+faststart",
+        # forced: the destination is a ".part" staging file, with no extension to infer it from
+        "-f", "mp4", f"file:{destination}",
+    ]
+
+
+def encode_version(source, destination, profile: dict, duration=None, started=None) -> bool:
+    """Writes one version of `source` at `destination`. The sound is copied when it is one an
+    MP4 is played with everywhere (_COPIED_AUDIO), and encoded otherwise, or when FFmpeg
+    refuses the copy. `started` is given each FFmpeg process as it begins, so a caller can stop it.
+
+    False, with nothing left at `destination`, when FFmpeg is missing, fails both times, is
+    stopped, or takes too long."""
+    ffmpeg = _load_ffmpeg()
+    destination = Path(destination)
+    if ffmpeg is None or not Path(source).is_file():
+        return False
+
+    description = _describe(ffmpeg, source)
+    tone_map = any(transfer in description for transfer in _HDR_TRANSFERS) and _can_tone_map(ffmpeg)
+    sound = _AUDIO_STREAM.search(description)
+    detail = ""
+    for copy_audio in ((True, False) if sound is None or sound.group(1) in _COPIED_AUDIO else (False,)):
+        arguments = version_arguments(ffmpeg, source, destination, profile, copy_audio, tone_map)
+        finished, detail = _run_quietly(arguments, _version_timeout(duration), started)
+        if finished and destination.is_file() and destination.stat().st_size > 0:
+            return True
+        destination.unlink(missing_ok=True)
+
+    print(f"[WARNING]: a lighter version of {source} could not be made ({detail[-200:] or 'FFmpeg failed'}).")
+    return False
+
+
+def _version_timeout(duration) -> float:
+    """Generous: the work runs at a lowered priority, possibly from a 4K original."""
+    if isinstance(duration, (int, float)) and duration > 0:
+        return max(900.0, duration * 30)
+    return 3600.0
+
+
+def _run_quietly(arguments: list, timeout: float, started=None) -> tuple:
+    """Runs FFmpeg below the server's own priority. (whether it ended well, its last words)."""
+    options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.PIPE}
+    if os.name == "nt":
+        options["creationflags"] = subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    else:
+        nice = shutil.which("nice")
+        if nice:
+            arguments = [nice, "-n", "10", *arguments]
+    try:
+        process = subprocess.Popen(arguments, **options)
+    except OSError as error:
+        return False, str(error)
+    try:
+        if started is not None:
+            started(process)
+        _, errors = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.communicate()
+        return False, "it took too long"
+    return process.returncode == 0, errors.decode(errors="replace").strip()
+
+
+def _describe(ffmpeg: str, source) -> bytes:
+    """What FFmpeg says of the file's streams (it needs no ffprobe): read for the sound's
+    codec and for an HDR picture. Empty when it can't be asked."""
+    try:
+        answer = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-i", f"file:{source}"],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return b""
+    return answer.stderr
+
+
+def _can_tone_map(ffmpeg: str) -> bool:
+    if ffmpeg not in _tone_mapping:
+        try:
+            answer = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-filters"], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+            names = {line.split()[1] for line in answer.stdout.decode(errors="replace").splitlines() if len(line.split()) > 2}
+        except (OSError, subprocess.TimeoutExpired):
+            names = set()
+        _tone_mapping[ffmpeg] = {"zscale", "tonemap"} <= names
+    return _tone_mapping[ffmpeg]
 
 
 # ---------- ISOBMFF box parsing ----------

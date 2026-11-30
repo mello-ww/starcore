@@ -2,6 +2,13 @@
 fits under the disk limit, how one is encoded, stored, queued, served, and what becomes of it
 when its video is binned, erased or released - see "Video versions" in docs/satellites/photo.md."""
 
+from pathlib import Path
+import json
+import os
+import shutil
+import struct
+import subprocess
+import tempfile
 import unittest
 
 from tests.support import start_engine, stop_engine
@@ -10,6 +17,11 @@ from tests.support import start_engine, stop_engine
 def versions_module():
     from importlib import import_module
     return import_module("satellites.native.photo.versions")
+
+
+def videos_module():
+    from importlib import import_module
+    return import_module("satellites.native.photo.videos")
 
 
 def configuration_module():
@@ -103,6 +115,166 @@ class VersionSettingsTest(EngineLoaded):
             configuration.validate("video_versions_limit_gb", "much")
         with self.assertRaises(configuration.ConfigurationError):
             configuration.validate("video_versions", "perhaps")
+
+
+class VersionArgumentsTest(EngineLoaded):
+    def test_arguments_copy_the_sound_and_cap_the_video(self):
+        args = videos_module().version_arguments("ffmpeg", "in.mp4", "out.part", self.versions.PROFILES["720p"],
+                                                 copy_audio=True)
+        self.assertEqual(args[0], "ffmpeg")
+        self.assertIn("-nostdin", args)
+        self.assertEqual(args[args.index("-protocol_whitelist") + 1], "file")
+        self.assertEqual(args[args.index("-i") + 1], "file:in.mp4")
+        self.assertEqual(args[args.index("-c:v") + 1], "libx264")
+        self.assertEqual(args[args.index("-c:a") + 1], "copy")
+        self.assertEqual(args[args.index("-maxrate") + 1], "3000k")
+        self.assertEqual(args[args.index("-bufsize") + 1], "6000k")
+        self.assertEqual(args[args.index("-profile:v") + 1], "high")
+        self.assertEqual(args[args.index("-pix_fmt") + 1], "yuv420p")
+        self.assertIn("+faststart", args)
+        self.assertEqual(args[args.index("-f") + 1], "mp4")
+        self.assertEqual(args[-1], "file:out.part")
+        self.assertIn("720", args[args.index("-vf") + 1])
+
+    def test_arguments_encode_the_sound_when_asked(self):
+        args = videos_module().version_arguments("ffmpeg", "in.mp4", "out.part", self.versions.PROFILES["480p"],
+                                                 copy_audio=False)
+        self.assertEqual(args[args.index("-c:a") + 1], "aac")
+        self.assertEqual(args[args.index("-b:a") + 1], "192k")
+        self.assertEqual(args[args.index("-maxrate") + 1], "1200k")
+        self.assertEqual(args[args.index("-bufsize") + 1], "2400k")
+        self.assertEqual(args[args.index("-profile:v") + 1], "main")
+
+
+def _top_boxes(path) -> list:
+    """The types of an MP4's top-level boxes, in order."""
+    found = []
+    with open(path, "rb") as file:
+        end = os.path.getsize(path)
+        position = 0
+        while position + 8 <= end:
+            file.seek(position)
+            header = file.read(16)
+            size, box_type = struct.unpack(">I4s", header[:8])
+            if size == 1:
+                size = struct.unpack(">Q", header[8:16])[0]
+            elif size == 0:
+                size = end - position
+            if size < 8:
+                break
+            found.append(box_type.decode("latin1"))
+            position += size
+    return found
+
+
+class RealEncodeTest(EngineLoaded):
+    """The real FFmpeg, when this machine has it (and ffprobe to read what it made): the
+    clips are FFmpeg's own test pattern and tone, three seconds each."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.videos = videos_module()
+        cls.ffmpeg = cls.videos._load_ffmpeg()
+        cls.ffprobe = shutil.which("ffprobe")
+        cls.directory = Path(tempfile.mkdtemp(prefix="starcore-versions-clips-"))
+        if not cls.ffmpeg or not cls.ffprobe:
+            return
+        picture = ["-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30"]
+        tone = ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"]
+        encode = ["-t", "3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+        cls.landscape = cls._make("landscape.mp4", [*picture, *tone, *encode, "-c:a", "aac", "-b:a", "128k"])
+        cls.silent = cls._make("silent.mp4", [*picture, *encode, "-an"])
+        cls.pcm = cls._make("pcm.mov", [*picture, *tone, *encode, "-c:a", "pcm_s16le"])
+        # a landscape frame a phone held upright tags as turned a quarter
+        cls.portrait = cls._make("portrait.mp4", ["-display_rotation", "90", "-i", str(cls.landscape), "-c", "copy"])
+        cls.broken = cls.directory / "broken.mp4"
+        cls.broken.write_bytes(os.urandom(4096))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.directory, ignore_errors=True)
+        super().tearDownClass()
+
+    @classmethod
+    def _make(cls, name: str, arguments: list) -> Path:
+        target = cls.directory / name
+        subprocess.run([cls.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *arguments, str(target)],
+                       check=True, stdin=subprocess.DEVNULL, timeout=120)
+        return target
+
+    def setUp(self):
+        if not self.ffmpeg or not self.ffprobe:
+            self.skipTest("ffmpeg and ffprobe are not installed in this environment")
+        self.target = self.directory / f".{self._testMethodName}.part"
+
+    def tearDown(self):
+        if self.ffmpeg and self.ffprobe:
+            self.target.unlink(missing_ok=True)
+
+    def _streams(self, path) -> dict:
+        answer = subprocess.run([self.ffprobe, "-v", "error", "-show_streams", "-of", "json", str(path)],
+                                capture_output=True, check=True, timeout=60)
+        streams = json.loads(answer.stdout)["streams"]
+        return {stream["codec_type"]: stream for stream in streams}
+
+    def _sound_digest(self, path) -> str:
+        answer = subprocess.run([self.ffmpeg, "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a", "-c", "copy",
+                                 "-f", "md5", "-"], capture_output=True, check=True, timeout=60)
+        return answer.stdout.decode().strip()
+
+    def _encode(self, source, name="720p", **options) -> bool:
+        return self.videos.encode_version(source, self.target, self.versions.PROFILES[name], **options)
+
+    def test_a_landscape_1080p_clip_becomes_720_high_with_its_index_first(self):
+        self.assertTrue(self._encode(self.landscape, duration=3.0))
+        picture = self._streams(self.target)["video"]
+        self.assertEqual((picture["width"], picture["height"]), (1280, 720))
+        self.assertEqual(picture["codec_name"], "h264")
+        self.assertEqual(picture["profile"], "High")
+        self.assertEqual(picture["pix_fmt"], "yuv420p")
+        boxes = _top_boxes(self.target)
+        self.assertLess(boxes.index("moov"), boxes.index("mdat"))
+
+    def test_a_480p_version_is_480_high_in_the_main_profile(self):
+        self.assertTrue(self._encode(self.landscape, name="480p"))
+        picture = self._streams(self.target)["video"]
+        self.assertEqual((picture["width"], picture["height"]), (854, 480))
+        self.assertEqual(picture["profile"], "Main")
+
+    def test_a_portrait_clip_with_a_rotation_tag_becomes_720_wide_and_upright(self):
+        self.assertEqual(self.videos.probe(self.portrait)["width"], 1080)  # the fixture is portrait as shown
+        self.assertTrue(self._encode(self.portrait))
+        picture = self._streams(self.target)["video"]
+        self.assertEqual((picture["width"], picture["height"]), (720, 1280))
+        self.assertNotIn("rotate", picture.get("tags", {}))
+        self.assertFalse([data for data in picture.get("side_data_list", []) if "rotation" in data])
+
+    def test_the_sound_is_the_original_s_own(self):
+        self.assertTrue(self._encode(self.landscape))
+        self.assertEqual(self._sound_digest(self.target), self._sound_digest(self.landscape))
+
+    def test_a_clip_without_sound_gets_a_version_without_sound(self):
+        self.assertTrue(self._encode(self.silent))
+        streams = self._streams(self.target)
+        self.assertIn("video", streams)
+        self.assertNotIn("audio", streams)
+
+    def test_sound_an_mp4_cannot_hold_is_encoded(self):
+        self.assertTrue(self._encode(self.pcm))
+        self.assertEqual(self._streams(self.target)["audio"]["codec_name"], "aac")
+
+    def test_a_file_ffmpeg_cannot_read_gives_false_and_no_file(self):
+        self.assertFalse(self._encode(self.broken))
+        self.assertFalse(self.target.exists())
+
+    def test_a_stopped_encode_gives_false_and_no_file(self):
+        self.assertFalse(self._encode(self.landscape, started=lambda process: process.kill()))
+        self.assertFalse(self.target.exists())
+
+    def test_a_missing_source_gives_false(self):
+        self.assertFalse(self._encode(self.directory / "gone.mp4"))
+        self.assertFalse(self.target.exists())
 
 
 if __name__ == "__main__":
