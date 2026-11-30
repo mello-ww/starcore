@@ -463,6 +463,38 @@ design and the plan: [`media-grid-timeline-design.md`](media-grid-timeline-desig
       until its metadata is read again. Reading it again for the photos that lack it, once, as
       the videos were measured again, would put them right.
 
+## 11. Lighter video versions (asked on 2026-11-29)
+
+A video from a phone is too heavy for a mobile connection: it starts slowly, stalls and uses a
+lot of data. Photos prepares a 720p and a 480p version of each video in advance, and the shared
+viewer offers Auto, Original and each version. Contract change 21 (`viewer.versions`); the
+design and the plan: [`video-versions-design.md`](video-versions-design.md),
+[`video-versions-plan.md`](video-versions-plan.md).
+
+- [x] Photo: the rules, the FFmpeg encode, the store and its worker, the disk limit, the route,
+      each video's list, the note while they are made; a video's versions follow its state.
+- [x] The contract: `viewer.versions`, the Engine's checks, the fixtures (`documents.json`,
+      `versions.json`), the rule of what plays on both clients.
+- [x] Both clients: the pill and its choices, Auto by the connection, the position kept on a
+      switch, the fallbacks when a source fails (a new APK).
+- [ ] A security review of what a release to a protected store leaves behind (the versions, a
+      version being made, the sweep at start), before the production server is updated.
+- [ ] On the owner's phone, on mobile data: that a video starts and plays through on Auto, and
+      what Android calls metered on the owner's own connections (a VPN, a hotspot).
+- [ ] On the production server: the versions of the existing library are made in the
+      background after the update (about 18 hours of video, some 30 GB, roughly a day); watch
+      the first hours for the server's load, and the note on the library page for progress.
+- [ ] The start of an **original** on Wi-Fi: about three videos in ten keep their index at the
+      end of the file, which costs a request before they start. The versions don't have this.
+      Measure on the phone first; then either a larger start buffer, or Auto preferring the
+      720p version for such an original.
+- [ ] The move to the Locked Folder was not run through the interface on the demo (its store
+      has no PIN there): the release was checked on real files, in-process. From Photos'
+      viewer, the button does nothing when the store was never set up; it should say so.
+- [ ] A refused release has already deleted the versions it could; they are made again later.
+- [ ] Adaptive streaming (HLS), where the quality follows the connection during playback, if
+      Auto proves too coarse (the design's approach C).
+
 ## Outside this migration
 
 Tracked in [`roadmap.md`](roadmap.md), not here: what has not been verified (the Python tests

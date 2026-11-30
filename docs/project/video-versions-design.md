@@ -1,6 +1,8 @@
 # Design: lighter versions of Photos' videos, and a quality choice in the player
 
-Status: **approved** by the owner (2026-11-30), not built yet. Contract change 21 of UI contract 1.2
+Status: **implemented** (2026-11-30), on both clients, after the owner's approval the same day;
+the plan was `docs/project/video-versions-plan.md`. What is left is in
+`docs/project/remaining-work.md` ("Lighter video versions"). Contract change 21 of UI contract 1.2
 (`docs/reference/ui-contract.md`).
 
 ## Intent

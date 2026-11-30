@@ -24,8 +24,25 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   on Android, where it ends above the floating player. Grouped by camera, it lists the cameras.
   Photos' Library answers its stops and each page's page before (needs a new APK).
 
+- **Lighter versions of Photos' videos, and a choice of quality in the player.** A phone's
+  video is far heavier than a mobile connection carries, so it started slowly and stalled away
+  from Wi-Fi. Photos now prepares a 720p and a 480p version of each video in the background
+  with FFmpeg (the sound copied unchanged, the picture upright, the index first so it starts at
+  once), the most recent videos first, in a folder of their own under a disk limit. The shared
+  viewer offers them (UI contract 1.2, change 21, `viewer.versions`): a pill reading what
+  plays opens **Auto**, **Original** and each version; the choice is kept on the device. Auto
+  plays the original, or a version on a metered connection (mobile data, a hotspot, a VPN over
+  either on Android; a cellular connection or one asking to save data on the web). A switch
+  keeps the position, and a source that fails gives way to the other kind before any error. A
+  video released to a protected store loses its versions first, and is refused if one can't be
+  deleted. Two new Photo settings: `video_versions` (on) and `video_versions_limit_gb` (100).
+  Without FFmpeg nothing changes. Needs a new APK; the versions of an existing library are
+  made over the hours after the update.
+
 ### Fixed
 
+- **On the web, a portrait video ran off the screen in the viewer.** It kept its natural
+  height instead of the viewer's; it now fits, as a landscape one does.
 - **On Android, a large photo grid lost the item at the top on a pinch.** The page put a space
   between the grid's rows that its row layout did not count, so the further down the list, the
   further off every position computed from it; a pinch, a refresh or a jump now keep the item
