@@ -10,6 +10,7 @@ import { icon } from "./icons.js";
 import { justifyRows, clampRatio } from "./justified.js";
 import { createListPaging } from "./listpaging.js";
 import { slideSelection } from "./motion.js";
+import { createTimelineBar, firstLoaded, readStops, stopIndex } from "./timeline.js";
 
 // tiles revealed at a time: enough for a first screen, little enough to paint at once
 export const GRID_PAGE = 60;
@@ -40,6 +41,34 @@ export function gridSizeKey(block) {
 export function gridSize(block, chosen) {
     return GRID_SIZES.includes(chosen) ? chosen : (block.size || "medium");
 }
+
+/** Where the timeline bar's stop `index` begins in the loaded run (`labels`, each item's stop):
+ * its first item's index when that item is known to be loaded, else -1. `origin` is the cursor
+ * the run began at (null: the page data, which opens at the first stop; undefined: unknown). */
+export function seekTarget(labels, stops, index, origin) {
+    const stop = stops[index];
+    if (!stop) {
+        return -1;
+    }
+    let opensAt = null;
+    if (origin === null) {
+        opensAt = stops.length ? stops[0].label : null;
+    } else if (origin !== undefined) {
+        const opening = stops.find((entry) => entry.cursor === origin);
+        opensAt = opening ? opening.label : null;
+    }
+    return firstLoaded(labels, stop.label, opensAt);
+}
+
+/** The item whose stop the timeline bar's thumb shows: the one at the top of the screen
+ * (`top`, -1 for none), or the run's last of `count` once the scroller is at its end with
+ * nothing after it, as the last stop can be too short to reach the top. */
+export function thumbItem(top, count, atEnd) {
+    return atEnd && count > 0 ? count - 1 : top;
+}
+
+// the timeline bar keeps clear of the selection bar above it and of the scroller's bottom edge
+const BAR_INSET = 80;
 
 /** The element whose scrolling moves `node`: its nearest scrolling ancestor, or the page. */
 function scrollerOf(node) {
@@ -460,9 +489,7 @@ export function createGallery(host) {
             redraw(block, grid);
             const dom = grid.dom;
             if (dom && dom.body.isConnected) {
-                const scroller = scrollerOf(grid.wrapper);
-                const page = scroller === document.scrollingElement || scroller === document.documentElement;
-                scroller.scrollTop += dom.body.getBoundingClientRect().top - (page ? 0 : scroller.getBoundingClientRect().top);
+                scrollToTop(grid, dom.body);
             }
         }
         if (viewer && viewer.block === block) {
@@ -569,11 +596,146 @@ export function createGallery(host) {
         }
     }
 
+    /** Scrolls the grid's scroller so `node` sits at its top. */
+    function scrollToTop(grid, node) {
+        const scroller = scrollerOf(grid.wrapper);
+        const page = scroller === document.scrollingElement || scroller === document.documentElement;
+        scroller.scrollTop += node.getBoundingClientRect().top - (page ? 0 : scroller.getBoundingClientRect().top);
+    }
+
+    // ---------- the timeline bar (change 20) ----------
+
+    /** The bar, for a grid with `timeline`, `more.previous`, `item.key` and at least two stops:
+     * {bar, stops, labels, labelsFor, hold, height}. `hold` keeps the thumb on a stop the person
+     * chose while the item at the top is the one it scrolled to (a row can begin with an item of
+     * the stop before). */
+    function timelineOf(block, grid, scope, wrapper) {
+        if (picking || !block.timeline || !block.item || block.item.key === undefined) {
+            return null;
+        }
+        const stops = readStops(resolve(block.timeline.stops, scope));
+        if (stops.length < 2) {
+            return null;
+        }
+        const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const timeline = { stops, labels: [], labelsFor: null, hold: null, height: 0, bar: null };
+        timeline.bar = createTimelineBar({
+            stops,
+            reducedMotion: reduced,
+            onSeek: (index, final) => seekStop(block, grid, index, final),
+        });
+        wrapper.classList.add("has-timeline");
+        wrapper.insertBefore(timeline.bar.element, wrapper.firstChild);
+        return timeline;
+    }
+
+    /** Each loaded item's stop (`timeline.at`), kept until the run changes. */
+    function labelsOf(block, grid) {
+        const timeline = grid.dom.timeline;
+        if (timeline.labelsFor !== grid.items) {
+            timeline.labels = grid.items.map((item) => {
+                const value = resolve(block.timeline.at, { ...grid.scope, data: item });
+                return typeof value === "string" ? value : null;
+            });
+            timeline.labelsFor = grid.items;
+        }
+        return timeline.labels;
+    }
+
+    /** The heading above `tile` when the tile opens its group, else null. */
+    function headingOf(grid, tile) {
+        let container = tile;
+        while (container.parentElement && container.parentElement !== grid.dom.body) {
+            container = container.parentElement;
+        }
+        const heading = container.previousElementSibling;
+        return container.parentElement === grid.dom.body && container.querySelector(".ui-media-tile") === tile
+            && heading && heading.classList.contains("ui-media-group") ? heading : null;
+    }
+
+    /** The bar asks for a stop: its first item when it is loaded (at once, also during a drag),
+     * else, once the person lets go, the page at the stop's cursor, shown from the top. */
+    function seekStop(block, grid, index, final) {
+        const timeline = grid.dom && grid.dom.timeline;
+        if (!timeline || !grid.wrapper || !grid.wrapper.isConnected) {
+            return;
+        }
+        const target = seekTarget(labelsOf(block, grid), timeline.stops, index, paging.origin(block));
+        if (target >= 0) {
+            if (target >= grid.shown) {
+                reveal(block, grid, grid.shown, target + GRID_PAGE);
+            }
+            const tile = grid.tiles.get(grid.keys[target]);
+            if (tile && tile.isConnected) {
+                scrollToTop(grid, headingOf(grid, tile) || tile);
+                timeline.hold = { index, key: topKey(grid) };
+            }
+            return;
+        }
+        if (!final) {
+            return;
+        }
+        timeline.hold = null;
+        jumpTo(block, grid, timeline.stops[index].cursor).then((drawn) => {
+            if (drawn && grid.dom && grid.dom.timeline === timeline) {
+                timeline.hold = { index, key: topKey(grid) };
+                timeline.bar.show(index);
+            }
+        });
+    }
+
+    /** The bar's height follows the scroller's; its thumb, the stop of the item at the top. */
+    function updateBar(block, grid) {
+        const timeline = grid.dom && grid.dom.timeline;
+        if (!timeline || !grid.wrapper || !grid.wrapper.isConnected) {
+            return;
+        }
+        const scroller = scrollerOf(grid.wrapper);
+        const page = scroller === document.scrollingElement || scroller === document.documentElement;
+        const height = Math.max(0, (page ? window.innerHeight : scroller.clientHeight) - BAR_INSET);
+        if (height !== timeline.height) {
+            timeline.height = height;
+            timeline.bar.setHeight(height);
+        }
+        const key = topKey(grid);
+        if (timeline.hold && timeline.hold.key === key) {
+            timeline.bar.show(timeline.hold.index);
+            return;
+        }
+        timeline.hold = null;
+        const atEnd = !paging.status(block).more && grid.shown >= grid.items.length
+            && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+        const at = thumbItem(key === null ? -1 : grid.keys.indexOf(key), grid.items.length, atEnd);
+        timeline.bar.show(at < 0 ? -1 : stopIndex(timeline.stops, labelsOf(block, grid)[at]));
+    }
+
     /** As the person scrolls, the item at the top of the screen is marked (a few times a
-     * second at most), so a refresh comes back to it. */
+     * second at most), so a refresh comes back to it; the timeline bar follows every frame. */
     function watchTop(block, grid) {
         let waiting = null;
-        const onScroll = () => {
+        let frame = null;
+        const timeline = grid.dom.timeline;
+        const nudge = () => {
+            if (timeline && frame === null) {
+                frame = requestAnimationFrame(() => {
+                    frame = null;
+                    updateBar(block, grid);
+                });
+            }
+        };
+        const onHover = (event) => {
+            if (event.pointerType === "mouse") {
+                nudge();
+            }
+        };
+        if (timeline) {
+            grid.wrapper.addEventListener("pointermove", onHover, { passive: true });
+        }
+        const onScroll = (event) => {
+            const target = event.target;
+            if (target === document || (target && typeof target.contains === "function" && target.contains(grid.wrapper))) {
+                nudge();
+            }
             if (waiting) {
                 return;
             }
@@ -589,6 +751,12 @@ export function createGallery(host) {
         document.addEventListener("scroll", onScroll, { capture: true, passive: true });
         const unwatch = () => {
             clearTimeout(waiting);
+            if (frame !== null) {
+                cancelAnimationFrame(frame);
+            }
+            if (timeline) {
+                timeline.bar.destroy();
+            }
             document.removeEventListener("scroll", onScroll, { capture: true });
             watchers.delete(unwatch);
         };
@@ -671,6 +839,7 @@ export function createGallery(host) {
             : null;
         grid.dom = { body, groups: { label: undefined, cells: null, count: 0 }, footer, observer, sentinel, header, before };
         if (before) {
+            grid.dom.timeline = timelineOf(block, grid, scope, wrapper);
             watchTop(block, grid);
         }
         if (block.shape === "natural") {

@@ -93,3 +93,182 @@ export function firstLoaded(labels, label, opensAt) {
     }
     return -1;
 }
+
+// How long the bar stays after the last scroll, and how long a held drag waits before it goes.
+const HIDE_MS = 1500;
+const STILL_MS = 250;
+
+/**
+ * The bar itself: a slider on the grid's right edge, one equal share per stop. `onSeek(index,
+ * final)` is called with `final: false` while the person drags, and `true` on release, a press, a
+ * key, or after holding still. The grid calls `show(index)` as it scrolls (-1 keeps the thumb
+ * where it is) and `setHeight(px)` with the height the bar may take.
+ * {element, show(index), setHeight(px), destroy()}
+ */
+export function createTimelineBar({ stops, onSeek, reducedMotion = false, document: doc = globalThis.document }) {
+    const make = (tag, className) => {
+        const node = doc.createElement(tag);
+        node.className = className;
+        return node;
+    };
+    const count = stops.length;
+    // a holder of no height that sticks to the top of the scroller, the track hung from it
+    const element = make("div", "ui-timeline");
+    element.classList.toggle("is-reduced", Boolean(reducedMotion));
+    const track = make("div", "ui-timeline-track");
+    track.setAttribute("role", "slider");
+    track.setAttribute("tabindex", "0");
+    track.setAttribute("aria-label", "Timeline");
+    track.setAttribute("aria-orientation", "vertical");
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", String(Math.max(0, count - 1)));
+    const marks = make("div", "ui-timeline-marks");
+    marks.setAttribute("aria-hidden", "true");
+    const thumb = make("div", "ui-timeline-thumb");
+    const bubble = make("div", "ui-timeline-bubble");
+    bubble.setAttribute("aria-hidden", "true");
+    track.append(marks, thumb, bubble);
+    element.appendChild(track);
+
+    let height = 0;
+    let current = 0;
+    let dragging = null;  // {pointer, settled}: the stop a held drag last settled on
+    let hideTimer = null;
+    let stillTimer = null;
+
+    function place(index) {
+        current = index;
+        const label = stops[index] ? stops[index].label : "";
+        track.setAttribute("aria-valuenow", String(index));
+        track.setAttribute("aria-valuetext", label);
+        thumb.style.top = `${thumbFraction(count, index) * height}px`;
+        bubble.style.top = thumb.style.top;
+        bubble.textContent = label;
+    }
+
+    function drawMarks() {
+        marks.replaceChildren(...barMarks(stops, height).map(({ mark, offset }) => {
+            const node = make("span", "ui-timeline-mark");
+            node.textContent = mark;
+            node.style.top = `${offset}px`;
+            return node;
+        }));
+    }
+
+    function reveal() {
+        element.classList.add("is-shown");
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+            if (!dragging && !element.classList.contains("is-focused") && !element.classList.contains("is-hovered")) {
+                element.classList.remove("is-shown");
+            }
+        }, HIDE_MS);
+    }
+
+    function seek(index, final) {
+        place(index);
+        reveal();
+        onSeek(index, final);
+    }
+
+    function stopUnder(event) {
+        const box = track.getBoundingClientRect();
+        return stopAt(count, box.height > 0 ? (event.clientY - box.top) / box.height : 0);
+    }
+
+    function settle() {
+        clearTimeout(stillTimer);
+        if (dragging && dragging.settled !== current) {
+            dragging.settled = current;
+            onSeek(current, true);
+        }
+    }
+
+    function holdStill() {
+        clearTimeout(stillTimer);
+        stillTimer = setTimeout(settle, STILL_MS);
+    }
+
+    track.addEventListener("pointerdown", (event) => {
+        if (event.button !== undefined && event.button !== 0) return;
+        event.preventDefault();
+        dragging = { pointer: event.pointerId, settled: null };
+        try {
+            track.setPointerCapture(event.pointerId);
+        } catch {
+            // a pointer that is no longer down cannot be captured; the drag still follows it
+        }
+        element.classList.add("is-dragging");
+        seek(stopUnder(event), false);
+        holdStill();
+    });
+    track.addEventListener("pointermove", (event) => {
+        if (!dragging || event.pointerId !== dragging.pointer) return;
+        const index = stopUnder(event);
+        if (index !== current) {
+            dragging.settled = null;
+            seek(index, false);
+        }
+        holdStill();
+    });
+    const release = (event) => {
+        if (!dragging || event.pointerId !== dragging.pointer) return;
+        settle();
+        dragging = null;
+        element.classList.remove("is-dragging");
+        reveal();
+    };
+    track.addEventListener("pointerup", release);
+    track.addEventListener("pointercancel", release);
+    track.addEventListener("keydown", (event) => {
+        const last = Math.max(0, count - 1);
+        const next = {
+            ArrowDown: Math.min(last, current + 1),
+            ArrowUp: Math.max(0, current - 1),
+            PageDown: markStep(stops, current, 1),
+            PageUp: markStep(stops, current, -1),
+            Home: 0,
+            End: last,
+        }[event.key];
+        if (next === undefined || !count) return;
+        event.preventDefault();
+        seek(next, true);
+    });
+    track.addEventListener("focus", () => {
+        element.classList.add("is-focused");
+        reveal();
+    });
+    track.addEventListener("blur", () => {
+        element.classList.remove("is-focused");
+        reveal();
+    });
+    track.addEventListener("pointerenter", () => {
+        element.classList.add("is-hovered");
+        reveal();
+    });
+    track.addEventListener("pointerleave", () => {
+        element.classList.remove("is-hovered");
+        reveal();
+    });
+
+    place(0);
+    return {
+        element,
+        /** The stop at the top of the screen (-1: none known), and the bar comes into view. */
+        show(index) {
+            if (!dragging && index >= 0 && index < count) place(index);
+            reveal();
+        },
+        setHeight(px) {
+            height = Math.max(0, px);
+            track.style.height = `${height}px`;
+            place(current);
+            drawMarks();
+        },
+        destroy() {
+            clearTimeout(hideTimer);
+            clearTimeout(stillTimer);
+            element.remove();
+        },
+    };
+}
