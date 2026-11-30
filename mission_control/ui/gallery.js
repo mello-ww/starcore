@@ -7,6 +7,7 @@
 
 import { formatValue, ICONS, isSafeRoute, isVisible, resolve, resolveLink, resolveTemplate } from "./contract.js";
 import { icon } from "./icons.js";
+import { justifyRows, clampRatio } from "./justified.js";
 import { createListPaging } from "./listpaging.js";
 import { slideSelection } from "./motion.js";
 
@@ -16,6 +17,17 @@ export const GRID_PAGE = 60;
 export const CHUNK = 60;
 /** The thumbnail sizes a person can choose between; the document's `size` is the default. */
 export const GRID_SIZES = ["small", "medium", "large"];
+
+/** A natural grid's row height per size (UI contract 1.2, change 20): the tile widths of ui.css's
+ * --ui-tile, which a narrow screen makes smaller. */
+export const GRID_TARGETS = { small: 96, medium: 132, large: 200 };
+// rows per chunk of a natural grid: the browser skips laying out and painting a chunk off screen
+const ROW_CHUNK = 20;
+
+/** The height a natural grid's rows aim for: its size's, the grid's whole width for `full`. */
+export function rowTarget(size, width) {
+    return size === "full" ? width : (GRID_TARGETS[size] || GRID_TARGETS.medium);
+}
 
 /** Where a person's choice of a grid's size is kept (per Satellite, by the renderer; per server
  * by being this server's own Mission Control). */
@@ -38,6 +50,20 @@ function scrollerOf(node) {
         }
     }
     return document.scrollingElement || document.documentElement;
+}
+
+/** Runs `change` and scrolls `wrapper`'s scroller back so the tile that was at the top of the
+ * screen stays where it was. */
+function keepTopTile(wrapper, change) {
+    const anchor = [...wrapper.querySelectorAll(".ui-media-tile")].find((tile) => tile.getBoundingClientRect().bottom > 0);
+    const before = anchor ? anchor.getBoundingClientRect().top : 0;
+    change();
+    if (anchor && anchor.isConnected) {
+        const moved = anchor.getBoundingClientRect().top - before;
+        if (moved) {
+            scrollerOf(wrapper).scrollTop += moved;
+        }
+    }
 }
 
 function el(tag, className, text) {
@@ -269,6 +295,9 @@ export function createGallery(host) {
         for (let index = from; index < end; index += 1) {
             appendTile(block, grid, index, dom.body, dom.groups);
         }
+        if (dom.runs) {
+            layoutRuns(block, grid, false);
+        }
         grid.shown = Math.max(grid.shown, end);
         drawFooter(block, grid);
         rearm(block, grid);
@@ -366,6 +395,7 @@ export function createGallery(host) {
         const footer = el("div", "ui-media-grid-footer");
         wrapper.append(sentinel, footer);
         grid.dom?.observer?.disconnect();
+        grid.dom?.resizer?.disconnect();
         const observer = typeof IntersectionObserver === "function"
             ? new IntersectionObserver((entries) => {
                 if (entries.some((entry) => entry.isIntersecting)) {
@@ -374,6 +404,21 @@ export function createGallery(host) {
             }, { rootMargin: "800px 0px" })
             : null;
         grid.dom = { body, groups: { label: undefined, cells: null, count: 0 }, footer, observer, sentinel };
+        if (block.shape === "natural") {
+            // justified rows (change 20): laid out again when the grid's width changes, nothing
+            // before it has one
+            grid.dom.runs = [];
+            grid.dom.width = 0;
+            grid.dom.resizer = typeof ResizeObserver === "function"
+                ? new ResizeObserver(() => {
+                    const width = body.clientWidth;
+                    if (width > 0 && width !== grid.dom?.width) {
+                        keepTopTile(wrapper, () => layoutRuns(block, grid, true));
+                    }
+                })
+                : null;
+            grid.dom.resizer?.observe(body);
+        }
         reveal(block, grid, 0, Math.min(grid.shown, items.length));
         if (observer) {
             observer.observe(sentinel);
@@ -394,6 +439,7 @@ export function createGallery(host) {
     function shelf(block, grid, wrapper, items) {
         wrapper.classList.add("ui-media-shelf");
         grid.dom?.observer?.disconnect();
+        grid.dom?.resizer?.disconnect();
         grid.dom = null;
         const track = el("div", "ui-media-shelf-track");
         // one run of tiles: no groups, no chunks
@@ -441,7 +487,15 @@ export function createGallery(host) {
                 groups.cells = null;
             }
         }
-        if (!groups.cells || groups.count >= CHUNK) {
+        const runs = grid.dom && grid.dom.runs && body === grid.dom.body ? grid.dom.runs : null;
+        if (runs) {
+            // a natural grid: a group's tiles become rows once they are all in (layoutRuns)
+            if (!groups.cells) {
+                groups.cells = el("div", "ui-media-natural");
+                body.appendChild(groups.cells);
+                runs.push({ node: groups.cells, tiles: [], dirty: true });
+            }
+        } else if (!groups.cells || groups.count >= CHUNK) {
             // tiles go in chunks, which the browser skips while they are off screen
             groups.cells = el("div", "ui-media-cells");
             groups.count = 0;
@@ -572,7 +626,68 @@ export function createGallery(host) {
             });
         }
         grid.tiles.set(key, tile);
-        groups.cells.appendChild(tile);
+        if (runs) {
+            const run = runs[runs.length - 1];
+            run.tiles.push({ tile, ratio: clampRatio(block.item.ratio !== undefined ? Number(resolve(block.item.ratio, itemScope)) : null) });
+            run.dirty = true;
+        } else {
+            groups.cells.appendChild(tile);
+        }
+    }
+
+    /** Lays a natural grid's groups out in justified rows (change 20): each row's tiles keep
+     * their proportions at one height, a full row's last tile takes what is left of the width,
+     * the last row of a group stays at the target height. Rows go in chunks the browser skips
+     * off screen. The tiles are moved, not drawn again. `all`: every group (a new width or size),
+     * else those that took new tiles. */
+    function layoutRuns(block, grid, all) {
+        const dom = grid.dom;
+        if (!dom || !dom.runs) {
+            return;
+        }
+        const width = dom.body.clientWidth;
+        if (!(width > 0)) {
+            return;  // not on screen yet: the ResizeObserver lays it out once it has a width
+        }
+        const style = getComputedStyle(dom.body);
+        const gap = parseFloat(style.rowGap) || 0;
+        const size = grid.resizable ? gridSize(block, grid.size) : (block.size || "medium");
+        const tile = parseFloat(getComputedStyle(grid.wrapper).getPropertyValue("--ui-tile"));
+        // the size's tile width, smaller on a narrow screen; the whole width for `full`
+        const target = size === "full" || !(tile > 0) ? rowTarget(size, width) : tile;
+        dom.width = width;
+        for (const run of dom.runs) {
+            if (!all && !run.dirty) {
+                continue;
+            }
+            run.dirty = false;
+            const rows = justifyRows(run.tiles.map((entry) => entry.ratio), width, gap, target);
+            const chunks = [];
+            let chunk = null;
+            let at = 0;
+            rows.forEach((row, index) => {
+                if (index % ROW_CHUNK === 0) {
+                    chunk = { node: el("div", "ui-media-cells ui-media-lines"), height: 0 };
+                    chunks.push(chunk);
+                }
+                const line = el("div", `ui-media-line${row.full ? " is-full" : ""}`);
+                line.style.setProperty("--ui-row", `${row.height}px`);
+                for (let n = 0; n < row.count; n += 1) {
+                    const entry = run.tiles[at + n];
+                    const last = row.full && n === row.count - 1;
+                    // the last tile of a full row grows into what rounding left
+                    entry.tile.style.width = last ? "" : `${entry.ratio * row.height}px`;
+                    line.appendChild(entry.tile);
+                }
+                at += row.count;
+                chunk.node.appendChild(line);
+                chunk.height += row.height + (chunk.height ? gap : 0);
+            });
+            for (const { node, height } of chunks) {
+                node.style.containIntrinsicSize = `auto ${Math.ceil(height)}px`;
+            }
+            run.node.replaceChildren(...chunks.map((entry) => entry.node));
+        }
     }
 
     // ---------- selection ----------
@@ -650,13 +765,14 @@ export function createGallery(host) {
         if (!wrapper || !GRID_SIZES.includes(size)) {
             return;
         }
-        const anchor = [...wrapper.querySelectorAll(".ui-media-tile")].find((tile) => tile.getBoundingClientRect().bottom > 0);
-        const before = anchor ? anchor.getBoundingClientRect().top : 0;
-        for (const name of [...GRID_SIZES, block.size || "medium"]) {
-            wrapper.classList.remove(`ui-media-grid-${name}`);
-        }
-        wrapper.classList.add(`ui-media-grid-${size}`);
-        grid.size = size;
+        keepTopTile(wrapper, () => {
+            for (const name of [...GRID_SIZES, block.size || "medium"]) {
+                wrapper.classList.remove(`ui-media-grid-${name}`);
+            }
+            wrapper.classList.add(`ui-media-grid-${size}`);
+            grid.size = size;
+            layoutRuns(block, grid, true);  // a natural grid's rows take the new height
+        });
         host.preferences?.set(gridSizeKey(block), size);
         for (const group of wrapper.querySelectorAll(".ui-media-size")) {
             let pressed = null;
@@ -668,12 +784,6 @@ export function createGallery(host) {
             }
             if (group.dataset.slide) {
                 slideSelection(group, pressed, group.dataset.slide);
-            }
-        }
-        if (anchor) {
-            const moved = anchor.getBoundingClientRect().top - before;
-            if (moved) {
-                scrollerOf(wrapper).scrollTop += moved;
             }
         }
     }

@@ -1549,6 +1549,37 @@ div.ui-media-tile {
 }
 
 .ui-media-grid.ui-shape-wide .ui-media-tile-frame { aspect-ratio: 16 / 9; }
+
+/* a natural grid (change 20): justified rows, each tile at its picture's proportions */
+.ui-media-natural {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+}
+
+.ui-media-cells.ui-media-lines {
+    display: flex;
+    flex-direction: column;
+}
+
+.ui-media-line {
+    display: flex;
+    gap: inherit;
+}
+
+.ui-media-line > .ui-media-tile {
+    flex: none;
+    min-width: 0;
+}
+
+.ui-media-line.is-full > .ui-media-tile:last-child {
+    flex: 1 1 0;
+}
+
+.ui-media-line .ui-media-tile-frame {
+    height: var(--ui-row);
+    aspect-ratio: auto;
+}
 .ui-media-grid.ui-shape-round .ui-media-tile-frame { border-radius: 50%; }
 
 .ui-media-tile-frame img {

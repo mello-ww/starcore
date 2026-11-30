@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { clock, GRID_PAGE, GRID_SIZES, gridSize, gridSizeKey, itemKey, mediaKind, quickAction, swipeStep, tileAction, tileIcon } from "../ui/gallery.js";
+import { clock, GRID_PAGE, GRID_SIZES, GRID_TARGETS, gridSize, gridSizeKey, itemKey, mediaKind, quickAction, rowTarget, swipeStep, tileAction, tileIcon } from "../ui/gallery.js";
 
 test("a tile is a video only when its kind says so", () => {
     assert.equal(mediaKind("video"), "video");
@@ -88,4 +88,11 @@ test("a deliberate sideways swipe moves the viewer, as Photo's own page did", ()
     assert.equal(swipeStep(30, 0), 0);      // too short: a tap
     assert.equal(swipeStep(-80, 70), 0);    // too steep: a scroll
     assert.equal(swipeStep(0, 0), 0);
+});
+
+test("a natural grid aims its rows at the height its size gives", () => {
+    assert.deepEqual(GRID_TARGETS, { small: 96, medium: 132, large: 200 });
+    assert.equal(rowTarget("medium", 900), 132);
+    assert.equal(rowTarget("full", 900), 900);
+    assert.equal(rowTarget("huge", 900), 132);
 });
