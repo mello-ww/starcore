@@ -507,6 +507,25 @@ collection: the document says where each picture comes from and what can be done
   zooms in or back out. The swipe between items waits from the moment a second finger touches
   the image (so a sideways pinch is never taken for a swipe) and while it is zoomed, and an item
   is back to its own size when it leaves the screen. Videos keep their player.
+- **Video versions** (change 21): a `viewer` with a `video` may declare
+  `"versions": {"items": "$.versions", "video": "versions/{$.id}/{$value}"}`, lighter copies of
+  that video for a connection the original is too heavy for. `items` is a binding to the shown
+  item's list, in the order offered, of `{name, label, short, ready}`: `name` is what the route
+  takes, `label` what is shown, `short` the picture's short side in pixels, `ready` false while
+  the provider is still preparing it. `video` is the route of the version chosen, whose `name`
+  is `$value`; both keys are required and the viewer's own `video` stays the original. For a
+  video whose list isn't empty, the viewer shows a pill reading the choice ("Auto · 720p",
+  "Original", "480p") that opens **Auto**, **Original** and each version (one being prepared is
+  shown but can't be chosen). The choice is kept on the device, Auto by default. Auto plays the
+  original, or on a metered connection (on Android the network's own flag, so a VPN over
+  mobile data and a hotspot count; on the web a cellular connection or one asking to save
+  data) the first version ready. A chosen version that isn't ready, or that this video lacks,
+  gives way to the nearest lighter one ready, then to the original, never to a heavier one. A
+  switch keeps the position and whether it was playing. A source that fails gives way once to
+  the other kind (a version to the original, the original to a version ready) before "This
+  video can't be played here." The rule is `contracts/ui/fixtures/versions.json`
+  (`pickVersion`, `afterError`), checked on both clients. A viewer without `versions`, and an
+  item with an empty list, show no control.
 - **`quick`**: up to 2 entries shaped like the viewer's actions, each with an `icon`; a tile
   shows the first whose `visible` holds as a small round button in its corner, apart from
   opening the tile. A `primary` one is drawn active (filled, in the accent), so a pair makes a

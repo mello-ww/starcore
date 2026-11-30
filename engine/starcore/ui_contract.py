@@ -1331,6 +1331,25 @@ class _Validator:
         if "bounds" in block:
             self.check_binding(f"{where}.bounds", block["bounds"])
 
+    def check_versions(self, where: str, versions, has_video: bool):
+        """{items, video} (1.2, change 21): lighter versions of the viewer's video. `items` binds
+        the shown item's list of {name, label, short, ready}, in the order offered; `video` is
+        the route of the one chosen, whose name is `$value`. The viewer's own `video` stays the
+        original, which the versions are copies of."""
+        if not isinstance(versions, dict):
+            self.error(where, "must be an object {items, video}")
+            return
+        self.unknown_keys(where, versions, {"items", "video"})
+        if not has_video:
+            self.error(where, "needs the viewer's 'video': the versions are lighter copies of it")
+        if is_binding(versions.get("items")):
+            self.check_binding(f"{where}.items", versions["items"])
+        else:
+            self.error(f"{where}.items", "must be a binding to the item's list of versions")
+        self.check_route(f"{where}.video", versions.get("video"))
+        if isinstance(versions.get("video"), str) and "$value" not in PLACEHOLDER.findall(versions["video"]):
+            self.error(f"{where}.video", "must name the version chosen with {$value}")
+
     def check_viewer(self, where: str, viewer):
         """The shared full-screen viewer of a media-grid: the full image (or the tile's own
         image), a video to play in its place, a title, facts and actions on the item shown."""
@@ -1341,6 +1360,8 @@ class _Validator:
         for key in ("image", "video"):
             if key in viewer:
                 self.check_route(f"{where}.{key}", viewer[key])
+        if "versions" in viewer:
+            self.check_versions(f"{where}.versions", viewer["versions"], "video" in viewer)
         for key in ("title", "subtitle"):
             if key in viewer:
                 self.check_text(f"{where}.{key}", viewer[key])

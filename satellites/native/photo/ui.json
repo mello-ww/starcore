@@ -41,6 +41,7 @@
           "viewer": {
             "image": "originals/{$.id}",
             "video": "originals/{$.id}",
+            "versions": {"items": "$.versions", "video": "versions/{$.id}/{$value}"},
             "title": "$.title",
             "subtitle": "$.date",
             "fields": [
@@ -117,6 +118,7 @@
           "viewer": {
             "image": "originals/{$.id}",
             "video": "originals/{$.id}",
+            "versions": {"items": "$.versions", "video": "versions/{$.id}/{$value}"},
             "title": "$.title",
             "subtitle": "$.date",
             "fields": [
@@ -167,6 +169,7 @@
           "viewer": {
             "image": "originals/{$.id}",
             "video": "originals/{$.id}",
+            "versions": {"items": "$.versions", "video": "versions/{$.id}/{$value}"},
             "title": "$.title",
             "subtitle": "$.date",
             "fields": [
@@ -343,6 +346,7 @@
           "viewer": {
             "image": "originals/{$.id}",
             "video": "originals/{$.id}",
+            "versions": {"items": "$.versions", "video": "versions/{$.id}/{$value}"},
             "title": "$.title",
             "subtitle": "$.date",
             "fields": [

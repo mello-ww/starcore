@@ -79,7 +79,7 @@
     "media.sync": "device.media-sync",
     "audio.library": "media.audio-offline"
   },
-  "media_viewer_keys": ["image", "video", "title", "subtitle", "fields", "actions"],
+  "media_viewer_keys": ["image", "video", "versions", "title", "subtitle", "fields", "actions"],
   "map_item_keys": ["lat", "lon", "key", "image", "title", "kind", "count", "bounds"],
   "column_align": ["start", "end"],
   "page_templates": ["stack", "dashboard"],
