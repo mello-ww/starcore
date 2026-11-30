@@ -1,8 +1,8 @@
 import React from 'react';
-import {FlatList, Pressable, Text} from 'react-native';
+import {Dimensions, FlatList, Pressable, Text} from 'react-native';
 import renderer, {act} from 'react-test-renderer';
 import {UiBlocks, type BlockContext} from '../src/satellites/ui/UiBlocks';
-import {VirtualMediaGrid, useMediaGrid, type MediaGridModel} from '../src/satellites/ui/MediaGrid';
+import {gridColumns, VirtualMediaGrid, useMediaGrid, type MediaGridModel} from '../src/satellites/ui/MediaGrid';
 import {boundsOf, viewportValue} from '../src/satellites/ui/MapBlock';
 import type {UiBlock} from '../src/satellites/ui/contract';
 
@@ -312,6 +312,32 @@ describe('a media-grid with a page before', () => {
     expect(grid.model().anchor?.key).toBe('a3');
   });
 
+  it("a refresh after a jump with no row marked loads the run's first page again, not the collection's start", async () => {
+    const server = byCursor({m: [run(['m1', 'm2'], null, '<m'), run(['m1', 'm2'], null, '<m')]});
+    const grid = probe(run(['a'], 'a', null), context(server.load));
+    act(() => grid.model().mark('a'));
+    await act(async () => grid.model().jumpTo('m'));
+    grid.refresh(run(['a'], 'a', null));
+    expect(tiles(grid.tree)).toEqual(['m1', 'm2']); // nothing moves while it loads
+    await tick();
+    await tick();
+    expect(server.load.mock.calls.map(call => call[0])).toEqual(['items?cursor=m', 'items?cursor=m']);
+    expect(tiles(grid.tree)).toEqual(['m1', 'm2']);
+    expect(grid.model().anchor?.key).toBe('m1');
+  });
+
+  it("a refresh after a jump whose marked row is no longer held loads the run's first page again", async () => {
+    const server = byCursor({m: [run(['m1', 'm2'], null, '<m'), run(['m1', 'm2'], null, '<m')]});
+    const grid = probe(run(['a'], 'a', null), context(server.load));
+    await act(async () => grid.model().jumpTo('m'));
+    act(() => grid.model().mark('gone'));
+    grid.refresh(run(['a'], 'a', null));
+    await tick();
+    await tick();
+    expect(server.load.mock.calls.map(call => call[0])).toEqual(['items?cursor=m', 'items?cursor=m']);
+    expect(tiles(grid.tree)).toEqual(['m1', 'm2']);
+  });
+
   it('a scroll event from before a page was put above does not load another page before', async () => {
     const above = Array.from({length: 12}, (_, at) => `a${at + 1}`);
     const server = byCursor({b: run(above, 'c', 'a'), a: run(['z'], 'a1', null)});
@@ -368,6 +394,57 @@ describe('a media-grid with a page before', () => {
     await act(async () => server.release('b'));
     await tick();
     act(() => tree.unmount());
+  });
+
+  it('keeps the item at the top on a new width with as many columns (a turn with a chosen size)', async () => {
+    const window = Dimensions.get('window');
+    const wider = window.width + 10;
+    // the same columns at both widths: only the tiles' size changes
+    expect(gridColumns(Math.min(wider - 32, 1200), 'medium')).toBe(gridColumns(Math.min(window.width - 32, 1200), 'medium'));
+    const ids = Array.from({length: 60}, (_, at) => `p${at}`);
+    const data = run(ids, null, null);
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(<VirtualMediaGrid block={photos} scope={{data, page: data, params: {}}} context={context(jest.fn())} />);
+    });
+    const list = () => tree.root.find((node: any) => node.props.testID === 'media-grid-list' && node.props.getItemLayout);
+    const rowOf = (key: string) => list().props.data.findIndex((row: any) => row.kind === 'tiles' && row.entries.some((entry: any) => entry.key === key));
+    const top = list().props.data[5].entries[0].key;
+    const y = list().props.getItemLayout(null, 5).offset;
+    act(() => list().props.onScroll({nativeEvent: {contentOffset: {y}, layoutMeasurement: {height: 400}, contentSize: {height: 10000}}}));
+    const spy = jest.spyOn(FlatList.prototype, 'scrollToOffset');
+    try {
+      act(() => Dimensions.set({window: {...window, width: wider}}));
+      const rows = list().props.data;
+      const last = list().props.getItemLayout(null, rows.length - 1);
+      act(() => list().props.onContentSizeChange(wider, last.offset + last.length));
+      const at = list().props.getItemLayout(null, rowOf(top)).offset;
+      expect(at).not.toBe(y);
+      expect(spy).toHaveBeenCalledWith({offset: at, animated: false});
+    } finally {
+      spy.mockRestore();
+      act(() => Dimensions.set({window}));
+      act(() => tree.unmount());
+    }
+  });
+
+  it('a page put above leaves the rows already laid as they were (natural rows)', async () => {
+    const natural: UiBlock = {...photos, shape: 'natural', item: {...(photos as any).item, ratio: '$.r'}};
+    const ratios = [1.33, 0.75, 1.78, 0.56, 1.5, 1, 0.67, 2, 1.33, 0.75, 1.2, 0.8, 1.6, 1.1];
+    const page = (prefix: string, count: number, next: string | null, previous: string | null) => ({
+      items: Array.from({length: count}, (_, at) => ({id: `${prefix}${at}`, r: ratios[(at * 5 + prefix.length) % ratios.length]})),
+      next, previous,
+    });
+    const server = byCursor({b: page('a', 9, 'c', 'z'), z: page('zz', 7, 'b', null)});
+    const grid = probe(page('c', 14, null, 'b'), context(server.load), natural);
+    const laid = () => grid.model().rows.filter(row => row.kind === 'tiles').map(row => [row.entries.map(entry => entry.key).join(' '), row.height, row.widths?.join(' ')]);
+    const before = laid();
+    await act(async () => grid.model().loadPrevious());
+    const once = laid();
+    expect(once.slice(-before.length)).toEqual(before);
+    await act(async () => grid.model().loadPrevious());
+    // more above: only the short row at the top of what was put above may change
+    expect(laid().slice(-(once.length - 1))).toEqual(once.slice(1));
   });
 
   it('the viewer, on the first item, moves into the page before', async () => {

@@ -13,8 +13,8 @@ import {ZoomableImage} from '../../components/ZoomableImage';
 import {useReducedMotion} from '../../components/motion';
 import {MemoryImages, useImageSource} from './memoryImages';
 import {keptPages, type GridPages} from './offline';
-import {pageHolding, runItems, startRun, withPageAfter, withPageBefore, type KeyOf, type Run} from './gridRun';
-import {clampRatio, justifyRows} from './justified';
+import {itemsAbove, pageHolding, runItems, startRun, withPageAfter, withPageBefore, type KeyOf, type Run} from './gridRun';
+import {clampRatio, justifyAround} from './justified';
 import {tokens, useAccent} from '../../theme';
 import {formatValue, isIconName, isSafeRoute, isVisible, resolve, resolveLink, resolveTemplate, type Scope, type OwnIcons, type UiAction, type UiBlock} from './contract';
 import type {BlockContext} from './UiBlocks';
@@ -247,7 +247,8 @@ function keptRun(kept: GridPages, base: any[]): Run | null {
     return null;
   }
   const pages = kept.pages.map((items, at) => ({cursor: kept.cursors[at], items: kept.cursors[at] === null ? base : items}));
-  return {pages, next: kept.cursor, previous: kept.previous, origin: kept.origin};
+  // laid out afresh: no page counts as put above it
+  return {pages, next: kept.cursor, previous: kept.previous, origin: kept.origin, start: 0};
 }
 
 /** The heights a virtualized grid lays its rows out with. */
@@ -261,6 +262,8 @@ export interface MediaGridModel {
   /** [offset, length] of each row, for a FlatList's getItemLayout. */
   layout: Array<[number, number]>;
   columns: number;
+  /** The width its rows are laid out at (a turn of the phone changes it). */
+  width: number;
   /** Pinching the grid changes its columns (null where it can't: the picker, a `full` grid). */
   pinch: GestureType | null;
   cursor: string | null;
@@ -365,10 +368,12 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
     const same = pg.base !== null && collection === pg.collection;
     changedCollection = !same;
     // with pages before, a refresh comes back to the page that held the item at the top
-    const holding = same && backward && pg.top !== null ? pageHolding(pg.run, pg.top, keyOf) : null;
+    // (without a marked item still in the run, the run's first page, as on the web)
+    const marked = same && backward && pg.top !== null ? pageHolding(pg.run, pg.top, keyOf) : null;
+    const holding = marked ?? (same && backward && pg.run.pages[0].cursor !== null ? pg.run.pages[0] : null);
     const from = holding ? pg.run.pages.indexOf(holding) : 0;
     const depth = same ? Math.max(0, pg.run.pages.length - 1 - from) : 0;
-    pg.follow = holding ? keysFrom(pg.run, pg.top!, keyOf) : null;
+    pg.follow = marked ? keysFrom(pg.run, pg.top!, keyOf) : null;
     pg.base = base;
     pg.collection = collection;
     drop(pg); // any page still on its way belongs to the old data
@@ -537,7 +542,11 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
           state.jumping = false;
           if (state.reload === undefined) {
             const first = state.run.pages[0].items[0];
-            state.anchor = {key: first === undefined ? null : keyOf(first, 0), serial: (state.anchor?.serial ?? 0) + 1};
+            const key = first === undefined ? null : keyOf(first, 0);
+            state.anchor = {key, serial: (state.anchor?.serial ?? 0) + 1};
+            // the item at the top until a scroll says otherwise: a scroll to where the list
+            // already was sends no event
+            state.top = key;
           }
           state.reload = undefined;
           offlineGrids?.save(gridId, keptPages(state.run));
@@ -789,10 +798,14 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
     let label: string | undefined;
     let row: Entry[] = [];
     // a natural grid's group: justified rows at a square grid's tile width (change 20), whole
-    // dp, a full row's last tile taking the remainder; nothing before the grid has a width
+    // dp, a full row's last tile taking the remainder; nothing before the grid has a width.
+    // What pages before put above the run is laid from the run's first item upward, so the rows
+    // already on screen stay as they are
+    const above = itemsAbove(pg.run);
     const justify = () => {
       let at = 0;
-      for (const line of justifyRows(row.map(entry => entry.ratio ?? 1), available, GAP, rowTargetFor(available, columns))) {
+      const anchor = row.length ? Math.min(row.length, Math.max(0, above - row[0].index)) : 0;
+      for (const line of justifyAround(row.map(entry => entry.ratio ?? 1), anchor, available, GAP, rowTargetFor(available, columns))) {
         const entries = row.slice(at, at + line.count);
         const widths = entries.map(entry => Math.round((entry.ratio ?? 1) * line.height));
         if (line.full) {
@@ -830,7 +843,7 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
     }
     flush();
     return out;
-  }, [entries, shown, columns, item.group, formats.group, shelf, natural, available]);
+  }, [entries, shown, columns, item.group, formats.group, shelf, natural, available, pg.run]);
 
   const layout = useMemo(() => {
     const tileHeight = Math.round(cell / aspect) + GAP + (hasText ? TEXT_HEIGHT : 0);
@@ -993,6 +1006,7 @@ export function useMediaGrid(block: UiBlock, scope: Scope, context: BlockContext
     rows,
     layout,
     columns,
+    width: available,
     pinch: preferenceKey ? pinchGesture : null,
     cursor: pg.run.next,
     loading: pg.loading,
@@ -1134,7 +1148,7 @@ export function VirtualMediaGrid({
   const headHeight = useRef(0);
   const flat = StyleSheet.flatten(contentContainerStyle) ?? {};
   const topPadding = Number(flat.paddingTop ?? flat.paddingVertical ?? flat.padding ?? 0) || 0;
-  const before = useRef({columns: model.columns, rows: model.rows, layout});
+  const before = useRef({columns: model.columns, width: model.width, rows: model.rows, layout});
   // where to scroll once the list has its new height: scrolling before that would be cut short
   // at the old, shorter content (fewer columns make the list taller)
   const pending = useRef<number | null>(null);
@@ -1168,9 +1182,12 @@ export function VirtualMediaGrid({
   }, []);
   useLayoutEffect(() => {
     const previous = before.current;
-    before.current = {columns: model.columns, rows: model.rows, layout};
+    before.current = {columns: model.columns, width: model.width, rows: model.rows, layout};
     const y = scrolled.current - headHeight.current;
-    if (previous.columns === model.columns || y <= 0 || !previous.layout.length) {
+    // other columns, or the same ones at another width (a turn with a size the person chose):
+    // the item at the top stays at the top
+    const same = previous.columns === model.columns && previous.width === model.width;
+    if (same || y <= 0 || !previous.layout.length) {
       return;
     }
     const anchor = firstEntryFrom(previous.rows, rowAt(previous.layout, y));
@@ -1181,7 +1198,7 @@ export function VirtualMediaGrid({
       const timer = setTimeout(() => settle(), 150);
       return () => clearTimeout(timer);
     }
-  }, [model.columns, model.rows, layout, settle]);
+  }, [model.columns, model.width, model.rows, layout, settle]);
   // after a jump or a refresh (change 20): the anchor's row at the top, or the very top
   const anchorSerial = model.anchor?.serial;
   useLayoutEffect(() => {

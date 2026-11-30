@@ -67,3 +67,18 @@ export function justifyRows(ratios: unknown[], width: number, gap: number, targe
   }
   return rows;
 }
+
+/**
+ * The rows of a group whose items before `anchor` were put above it (pages before the run): the
+ * items from the anchor on as justifyRows gives them alone, those before it from the anchor
+ * upward (justifyRows on them in reverse order, its rows reversed), so their short row is the
+ * first. More items above, or after, never change the rows already laid but the short one.
+ */
+export function justifyAround(ratios: unknown[], anchor: number, width: number, gap: number, target: number): JustifiedRow[] {
+  if (!Array.isArray(ratios)) {
+    return [];
+  }
+  const at = Math.max(0, Math.min(ratios.length, Math.floor(Number(anchor)) || 0));
+  const above = justifyRows(ratios.slice(0, at).reverse(), width, gap, target).reverse();
+  return above.concat(justifyRows(ratios.slice(at), width, gap, target));
+}

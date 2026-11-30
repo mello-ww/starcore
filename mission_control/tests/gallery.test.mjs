@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { clock, GRID_PAGE, GRID_SIZES, GRID_TARGETS, gridSize, gridSizeKey, itemKey, mediaKind, quickAction, rowTarget, swipeStep, tileAction, tileIcon } from "../ui/gallery.js";
+import { clock, GRID_PAGE, GRID_SIZES, GRID_TARGETS, gridSize, gridSizeKey, itemKey, keptRows, mediaKind, quickAction, rowTarget, runAnchor, swipeStep, tileAction, tileIcon } from "../ui/gallery.js";
+import { justifyAround, justifyRows } from "../ui/justified.js";
 
 test("a tile is a video only when its kind says so", () => {
     assert.equal(mediaKind("video"), "video");
@@ -95,4 +96,29 @@ test("a natural grid aims its rows at the height its size gives", () => {
     assert.equal(rowTarget("medium", 900), 132);
     assert.equal(rowTarget("full", 900), 900);
     assert.equal(rowTarget("huge", 900), 132);
+});
+
+test("a group's anchor is where the run began within it: all of a group above it, none of one after", () => {
+    assert.equal(runAnchor(0, 10, 0), 0);  // nothing put above
+    assert.equal(runAnchor(0, 10, 4), 4);  // the run began at the group's fifth tile
+    assert.equal(runAnchor(0, 10, 25), 10);  // the whole group was put above
+    assert.equal(runAnchor(30, 10, 25), 0);  // a group after the run's start
+});
+
+test("tiles added after a group's rows change only its short last row, so the others stay drawn", () => {
+    const ratios = [1.33, 0.75, 1.78, 0.56, 1.5, 1, 0.67, 2, 1.33, 0.75, 1.2, 0.8, 1.6, 1.1, 0.9, 1.4];
+    for (const anchor of [0, 3, 7]) {
+        for (let length = anchor; length < ratios.length; length += 1) {
+            const rows = justifyAround(ratios.slice(0, length), anchor, 360, 3, 118);
+            let back = 0;
+            for (let sum = 0; sum < anchor; back += 1) {
+                sum += rows[back].count;  // the rows laid upward hold the tiles before the anchor
+            }
+            const keep = keptRows(rows, back);
+            const at = rows.slice(0, keep).reduce((sum, row) => sum + row.count, 0);
+            const whole = justifyAround(ratios, anchor, 360, 3, 118);
+            // the rows kept, then the rest laid from where they end, are the whole group's rows
+            assert.deepEqual(rows.slice(0, keep).concat(justifyRows(ratios.slice(at), 360, 3, 118)), whole, `${anchor} ${length}`);
+        }
+    }
 });

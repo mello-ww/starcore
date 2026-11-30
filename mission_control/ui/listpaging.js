@@ -47,7 +47,7 @@ export function createListPaging(host) {
                 data: null, collection: null, run: [], keys: new Set(), cursor: null, before: null,
                 origin: null, scope: null, loading: null, error: null, loadingPrevious: null,
                 errorPrevious: null, jumping: null, token: 0, pages: 0, depth: 0, kept: false,
-                mark: null, reload: undefined,
+                mark: null, reload: undefined, start: 0,
             };
             lists.set(block, list);
         }
@@ -77,6 +77,7 @@ export function createListPaging(host) {
     /** The run starts again from the page data: its rows, its cursors. */
     function startFromData(block, list, scope) {
         list.run = [{ cursor: null, rows: list.data }];
+        list.start = 0;
         list.keys = new Set();
         fresh(block, list, list.data);
         list.run[0].rows = list.data;
@@ -174,9 +175,10 @@ export function createListPaging(host) {
     }
 
     /** {more, loading, error, restoring, previous, loadingPrevious, errorPrevious, jumping,
-     * reload}: whether there is a next page, one is on its way, the last one failed, a refresh
-     * is still loading back the pages it had; the same for the page before; a jump on its way;
-     * and the cursor a refresh waits to be jumped to (undefined when none). */
+     * reload, above}: whether there is a next page, one is on its way, the last one failed, a
+     * refresh is still loading back the pages it had; the same for the page before; a jump on
+     * its way; the cursor a refresh waits to be jumped to (undefined when none); and how many
+     * rows were put above the page the run began at. */
     function status(block) {
         const list = stateOf(block);
         return {
@@ -189,6 +191,7 @@ export function createListPaging(host) {
             errorPrevious: list.errorPrevious,
             jumping: Boolean(list.jumping),
             reload: list.reload,
+            above: list.run.slice(0, list.start).reduce((sum, page) => sum + page.rows.length, 0),
         };
     }
 
@@ -265,6 +268,7 @@ export function createListPaging(host) {
                 const before = added.length ? previousOf(block, scope, cursor) : null;
                 if (added.length) {
                     list.run.unshift({ cursor, rows: added });
+                    list.start += 1;  // the page the run began at is one further down
                 }
                 list.before = before;
                 // the run begins at the collection's start only when the provider says so
@@ -284,8 +288,8 @@ export function createListPaging(host) {
 
     /** Replaces the run with the page at `cursor` (null: the page data's own rows and cursors).
      * Of two jumps only the last one counts, and a page on its way when it starts is dropped.
-     * Resolves with the run's rows (an empty list when it was dropped or failed: the run is
-     * then as it was, with the error). */
+     * Resolves with the run's rows: null when a later jump or new data took over (nothing to
+     * draw), an empty list when it failed (the run is then as it was, with the error). */
     function jump(block, cursor) {
         const list = stateOf(block);
         if (!block.more || list.data === null) {
@@ -306,11 +310,12 @@ export function createListPaging(host) {
         list.jumping = fetchPage(block, list, cursor)
             .then((data) => {
                 if (token !== list.token) {
-                    return [];
+                    return null;
                 }
                 const scope = pageScope(list, data);
                 list.keys = new Set();
                 list.run = [{ cursor, rows: fresh(block, list, itemsOf(block, scope)) }];
+                list.start = 0;
                 list.pages = 0;
                 list.cursor = nextCursor(resolve(block.more.cursor, scope), cursor);
                 list.before = previousOf(block, scope, cursor);
@@ -319,10 +324,11 @@ export function createListPaging(host) {
                 return flat(list.run);
             })
             .catch((error) => {
-                if (token === list.token) {
-                    list.jumping = null;
-                    list.error = (error && error.message) || "Those rows could not be loaded.";
+                if (token !== list.token) {
+                    return null;
                 }
+                list.jumping = null;
+                list.error = (error && error.message) || "Those rows could not be loaded.";
                 return [];
             });
         return list.jumping;

@@ -271,6 +271,25 @@ test("a jump to the start is the page data again", async () => {
     assert.equal(paging.status(photos).more, true);
 });
 
+test("the rows put above the page the run began at are counted, and a jump starts again", async () => {
+    const server = byCursor({
+        m: { items: items("m1", "m2"), next: null, previous: "<m" },
+        "<m": { items: items("k1", "k2", "m1"), next: "m", previous: "<k" },
+        "<k": { items: items("j1"), next: "k", previous: null },
+    });
+    const paging = createListPaging(server);
+    paging.rows(photos, scope({ items: items("a"), next: "a", previous: null }));
+    assert.equal(paging.status(photos).above, 0);
+    await paging.jump(photos, "m");
+    assert.equal(paging.status(photos).above, 0);
+    await paging.loadPrevious(photos);
+    assert.equal(paging.status(photos).above, 2);
+    await paging.loadPrevious(photos);
+    assert.equal(paging.status(photos).above, 3);
+    await paging.jump(photos, null);
+    assert.equal(paging.status(photos).above, 0);
+});
+
 test("of two jumps, only the last one's page is kept", async () => {
     const server = byCursor({ m: { items: items("m1"), next: null, previous: "<m" }, n: { items: items("n1"), next: null, previous: "<n" } });
     server.hold("m");
@@ -281,7 +300,8 @@ test("of two jumps, only the last one's page is kept", async () => {
     assert.equal(paging.status(photos).jumping, true);
     assert.deepEqual(ids(await paging.jump(photos, "n")), ["n1"]);
     server.release("m");
-    assert.deepEqual(await early, []);
+    // the jump a later one took over has nothing to draw: null, not an empty page
+    assert.equal(await early, null);
     assert.deepEqual(ids(paging.rows(photos, first)), ["n1"]);
     assert.equal(paging.origin(photos), "n");
     assert.equal(paging.status(photos).jumping, false);

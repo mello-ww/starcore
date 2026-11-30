@@ -453,6 +453,11 @@ design and the plan: [`media-grid-timeline-design.md`](media-grid-timeline-desig
 - [x] Both clients: justified rows, the page before, a jump to a cursor, the date bar (a slider
       on the web, an adjustable element on Android); Photos turns them on (a new APK).
 - [ ] On the owner's phone: the bar over a real library, rotation, the floating player.
+- [ ] On Android, a refresh (a delete) while the item at the top sits on a page put above a
+      jump sometimes lands at the top of that page instead of at the item (seen 1 run in 3 on
+      the emulator). The grid anchors on the right item; the list's own position keeping, as
+      the page before is put above, scrolls back to an old offset after ours. The person scrolls
+      back down to where they were.
 - [ ] A photo imported before its EXIF orientation was read has no orientation in its record:
       an upright one keeps a landscape `ratio` and is cropped in its tile (never distorted)
       until its metadata is read again. Reading it again for the photos that lack it, once, as

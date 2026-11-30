@@ -1,5 +1,5 @@
 import * as contract from '../src/satellites/ui/contract';
-import {clampRatio, justifyRows} from '../src/satellites/ui/justified';
+import {clampRatio, justifyAround, justifyRows} from '../src/satellites/ui/justified';
 import * as timeline from '../src/satellites/ui/timeline';
 
 // Node's own modules, through Jest's require (this app's TypeScript setup has no Node types)
@@ -135,6 +135,14 @@ describe('natural rows and the timeline bar (change 20, shared fixtures)', () =>
     expect(clampRatio(3)).toBe(2.4);
     expect(clampRatio(0.2)).toBe(0.5);
     expect(clampRatio(1.25)).toBe(1.25);
+  });
+
+  it('gives the rows around an anchor the web gives (a page put above)', () => {
+    const {around} = load('justified.json');
+    for (const {name, width, gap, target, anchor, ratios, rows} of around) {
+      const got = justifyAround(ratios, anchor, width, gap, target);
+      expect([name, got.map(row => [row.count, Math.round(row.height * 100) / 100, row.full])]).toEqual([name, rows]);
+    }
   });
 
   it("answers the bar's stops and arithmetic as the web does", () => {

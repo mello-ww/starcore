@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as contract from "../../../mission_control/ui/contract.js";
-import { clampRatio, justifyRows } from "../../../mission_control/ui/justified.js";
+import { clampRatio, justifyAround, justifyRows } from "../../../mission_control/ui/justified.js";
 import * as timeline from "../../../mission_control/ui/timeline.js";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -205,6 +205,23 @@ test("justified rows (change 20): the rows both clients give for a width, a gap,
     assert.equal(clampRatio(3), 2.4);
     assert.equal(clampRatio(0.2), 0.5);
     assert.equal(clampRatio(1.25), 1.25);
+});
+
+test("justified rows around an anchor (change 20): a page put above never moves the rows already laid", () => {
+    const { around } = load("justified.json");
+    for (const { name, width, gap, target, anchor, ratios, rows } of around) {
+        const got = justifyAround(ratios, anchor, width, gap, target);
+        assert.deepEqual(got.map((row) => [row.count, Math.round(row.height * 100) / 100, row.full]), rows, name);
+    }
+    // more above, or more after: every row already laid stays but the short one at either end
+    const above = [0.75, 1.5, 1.78, 0.67, 1.33];
+    const run = [1.33, 1.33, 1.33, 0.75, 0.75, 0.75, 0.75, 1.78, 0.56];
+    const first = justifyAround(above.concat(run), above.length, 360, 3, 118);
+    const more = [1, 0.75, 2, 1.5, 0.8, 1.2];
+    const second = justifyAround(more.concat(above, run), more.length + above.length, 360, 3, 118);
+    assert.deepEqual(second.slice(-(first.length - 1)), first.slice(1));
+    const after = justifyAround(above.concat(run, more), above.length, 360, 3, 118);
+    assert.deepEqual(after.slice(0, first.length - 1), first.slice(0, -1));
 });
 
 test("timeline (change 20): the bar's stops and arithmetic, as on Android", () => {

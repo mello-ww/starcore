@@ -124,7 +124,7 @@ describe('the offline store', () => {
 
   it('keeps a grid’s first pages with the cursors that loaded them, and those after and before them', () => {
     const after = Array.from({length: MAX_GRID_PAGES + 2}, (_, at) => ({cursor: `c${at}`, items: [{id: at}]}));
-    const run = {pages: [{cursor: null, items: [{id: 'data'}]}, ...after], next: 'end', previous: null, origin: null};
+    const run = {pages: [{cursor: null, items: [{id: 'data'}]}, ...after], next: 'end', previous: null, origin: null, start: 0};
     expect(keptPages(run)).toEqual({
       pages: [[], ...after.slice(0, MAX_GRID_PAGES).map(page => page.items)], // the page data's own is the page data
       cursors: [null, ...after.slice(0, MAX_GRID_PAGES).map(page => page.cursor)],
@@ -132,7 +132,7 @@ describe('the offline store', () => {
       previous: null,
       origin: null,
     });
-    const jumped = {pages: [{cursor: 'm', items: [{id: 1}]}], next: null, previous: '<m', origin: 'm'};
+    const jumped = {pages: [{cursor: 'm', items: [{id: 1}]}], next: null, previous: '<m', origin: 'm', start: 0};
     expect(keptPages(jumped)).toEqual({pages: [[{id: 1}]], cursors: ['m'], cursor: null, previous: '<m', origin: 'm'});
   });
 

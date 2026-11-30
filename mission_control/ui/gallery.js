@@ -7,7 +7,7 @@
 
 import { formatValue, ICONS, isSafeRoute, isVisible, resolve, resolveLink, resolveTemplate } from "./contract.js";
 import { icon } from "./icons.js";
-import { justifyRows, clampRatio } from "./justified.js";
+import { justifyAround, justifyRows, clampRatio } from "./justified.js";
 import { createListPaging } from "./listpaging.js";
 import { slideSelection } from "./motion.js";
 import { createTimelineBar, firstLoaded, readStops, stopIndex } from "./timeline.js";
@@ -24,6 +24,20 @@ export const GRID_SIZES = ["small", "medium", "large"];
 export const GRID_TARGETS = { small: 96, medium: 132, large: 200 };
 // rows per chunk of a natural grid: the browser skips laying out and painting a chunk off screen
 const ROW_CHUNK = 20;
+
+/** Where a group's rows turn from upward to downward (change 20): the number of its tiles
+ * put above the page the run began at. `first`: the group's first tile, `length`: its tiles,
+ * `above`: the tiles put above that page. */
+export function runAnchor(first, length, above) {
+    return Math.min(length, Math.max(0, above - first));
+}
+
+/** The leading rows of a group that tiles added after it leave as they are: all of them but
+ * a short last row laid downward. `back`: the rows laid upward, above the anchor. */
+export function keptRows(rows, back) {
+    const last = rows[rows.length - 1];
+    return rows.length - (rows.length > back && !last.full ? 1 : 0);
+}
 
 /** The height a natural grid's rows aim for: its size's, the grid's whole width for `full`. */
 export function rowTarget(size, width) {
@@ -468,7 +482,8 @@ export function createGallery(host) {
         drawFooter(block, grid);
         const rows = await pending;
         const state = paging.status(block);
-        if (state.jumping) {
+        // a later jump (or new data) took over: it draws, not this one
+        if (rows === null || state.jumping) {
             return false;
         }
         if (state.error && !rows.length) {
@@ -950,7 +965,7 @@ export function createGallery(host) {
             if (!groups.cells) {
                 groups.cells = el("div", "ui-media-natural");
                 body.appendChild(groups.cells);
-                runs.push({ node: groups.cells, tiles: [], dirty: true });
+                runs.push({ node: groups.cells, tiles: [], first: index, dirty: true, laid: null });
             }
         } else if (!groups.cells || groups.count >= CHUNK) {
             // tiles go in chunks, which the browser skips while they are off screen
@@ -1106,9 +1121,11 @@ export function createGallery(host) {
 
     /** Lays a natural grid's groups out in justified rows (change 20): each row's tiles keep
      * their proportions at one height, a full row's last tile takes what is left of the width,
-     * the last row of a group stays at the target height. Rows go in chunks the browser skips
-     * off screen. The tiles are moved, not drawn again. `all`: every group (a new width or size),
-     * else those that took new tiles. */
+     * the last row of a group stays at the target height. The tiles put above the page the run
+     * began at are laid upward from it, so a page put above leaves the rows below as they were.
+     * Rows go in chunks the browser skips off screen. The tiles are moved, not drawn again.
+     * `all`: every group laid afresh (a new width, size or page above), else the groups that
+     * took new tiles, from their short last row on. */
     function layoutRuns(block, grid, all) {
         const dom = grid.dom;
         if (!dom || !dom.runs) {
@@ -1133,16 +1150,37 @@ export function createGallery(host) {
         }
         const { gap, target } = measure;
         dom.width = measure.width;
+        const above = paging.status(block).above || 0;
         for (const run of dom.runs) {
             if (!all && !run.dirty) {
                 continue;
             }
             run.dirty = false;
-            const rows = justifyRows(run.tiles.map((entry) => entry.ratio), measure.width, gap, target);
-            const chunks = [];
+            const ratios = run.tiles.map((entry) => entry.ratio);
+            const anchor = runAnchor(run.first, ratios.length, above);
+            const laid = run.laid;
+            let rows;
+            let from = 0;  // the first chunk drawn again
+            if (!all && laid && laid.width === measure.width && laid.gap === gap && laid.target === target
+                && laid.anchor === anchor) {
+                // tiles added after the group's rows: only its short last row is laid again, with
+                // them, and only the chunks from that row's are drawn again
+                const keep = keptRows(laid.rows, laid.back);
+                const at = laid.rows.slice(0, keep).reduce((sum, row) => sum + row.count, 0);
+                rows = laid.rows.slice(0, keep).concat(justifyRows(ratios.slice(at), measure.width, gap, target));
+                from = Math.floor(keep / ROW_CHUNK);
+            } else {
+                rows = justifyAround(ratios, anchor, measure.width, gap, target);
+            }
+            let back = 0;
+            for (let sum = 0; sum < anchor; back += 1) {
+                sum += rows[back].count;  // the rows laid upward hold the tiles before the anchor
+            }
+            const chunks = laid && from > 0 ? laid.chunks.slice(0, from) : [];
             let chunk = null;
-            let at = 0;
-            rows.forEach((row, index) => {
+            let at = rows.slice(0, from * ROW_CHUNK).reduce((sum, row) => sum + row.count, 0);
+            for (let index = from * ROW_CHUNK; index < rows.length; index += 1) {
+                const row = rows[index];
                 if (index % ROW_CHUNK === 0) {
                     chunk = { node: el("div", "ui-media-cells ui-media-lines"), height: 0 };
                     chunks.push(chunk);
@@ -1159,11 +1197,19 @@ export function createGallery(host) {
                 at += row.count;
                 chunk.node.appendChild(line);
                 chunk.height += row.height + (chunk.height ? gap : 0);
-            });
-            for (const { node, height } of chunks) {
+            }
+            for (const { node, height } of chunks.slice(from)) {
                 node.style.containIntrinsicSize = `auto ${Math.ceil(height)}px`;
             }
-            run.node.replaceChildren(...chunks.map((entry) => entry.node));
+            if (laid && from > 0) {
+                for (const old of laid.chunks.slice(from)) {
+                    old.node.remove();
+                }
+                run.node.append(...chunks.slice(from).map((entry) => entry.node));
+            } else {
+                run.node.replaceChildren(...chunks.map((entry) => entry.node));
+            }
+            run.laid = { rows, back, chunks, anchor, width: measure.width, gap, target };
         }
     }
 

@@ -126,6 +126,16 @@ function groupOf(block, node) {
     return null;
 }
 
+/** What a page draws, for keeping its scroll position when it is drawn again: its name, its
+ * parameters and the route its data comes from. Another collection (a change of state its route
+ * reads) is shown from its start; a refresh, or a change of state the route does not read, keeps
+ * the place. */
+export function drawnPage(name, params, page, pageState) {
+    const route = page && page.source && typeof page.source.route === "string"
+        ? resolveTemplate(page.source.route, { params, state: pageState }) : "";
+    return `${name} ${JSON.stringify(params)} ${route}`;
+}
+
 export function mount(context) {
     loadStylesheet();
     const root = el("div", "ui-root");
@@ -2462,9 +2472,9 @@ export function mount(context) {
         const active = document.activeElement;
         const keep = active && root.contains(active) && active.classList.contains("ui-search-input")
             ? { node: active, start: active.selectionStart, end: active.selectionEnd } : null;
-        // the same page drawn again (a refresh, a change of state) keeps its scroll position: the
+        // the same page drawn again with the same data (a refresh) keeps its scroll position: the
         // browser would lose it while the page is rebuilt, as soon as anything measures it
-        const drawing = `${state.page} ${JSON.stringify(state.params)}`;
+        const drawing = drawnPage(state.page, state.params, page, state.pageState);
         const at = drawing === drawn ? scroller().scrollTop : null;
         drawn = drawing;
         root.replaceChildren();

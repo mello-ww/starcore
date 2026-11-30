@@ -538,8 +538,11 @@ collection: the document says where each picture comes from and what can be done
   brings `h` to `H` or below closes the row with it or without it, whichever is closer to `H` by
   ratio. A group's last row that does not reach the width is drawn at `H`, left-aligned. Tile
   widths are `h * r`, the last tile of a full row taking the rounding remainder. With
-  `size: full`, every item is its own row. Both clients compute rows with one function, checked
-  against `contracts/ui/fixtures/justified.json`. Everything else of a tile is unchanged.
+  `size: full`, every item is its own row. A group's items put above the page a run began at
+  (`more.previous`) are laid upward from that page, the same way on their reversed order, so the
+  short row is at their top and a page put above never moves the rows below it. Both clients
+  compute rows with one function, checked against `contracts/ui/fixtures/justified.json`
+  (`rows` and `around`). Everything else of a tile is unchanged.
 - **The person's own size**: `size` is where a grid starts. The person can change it - a pinch
   on Android (two columns up to as many as fit at 48 dp, at most 12), a small, medium and large
   pill beside "Select" on the web - and the client remembers it per server, Satellite and grid

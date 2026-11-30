@@ -20,13 +20,20 @@ export interface Run {
   /** the cursor the run began at: null at the page data, undefined once a page was put before
    * it that did not reach the collection's start */
   origin: string | null | undefined;
+  /** the page the run began at: pages put before it come first */
+  start: number;
 }
 
 /** An item's key; `#`-keys (an item without one) are never taken for another item. */
 export type KeyOf = (item: any, index: number) => string;
 
 export function startRun(items: any[], next: string | null, previous: string | null, origin: string | null): Run {
-  return {pages: [{cursor: origin, items}], next, previous, origin};
+  return {pages: [{cursor: origin, items}], next, previous, origin, start: 0};
+}
+
+/** How many items were put above the page the run began at (pages before it). */
+export function itemsAbove(run: Run): number {
+  return run.pages.slice(0, run.start).reduce((sum, page) => sum + page.items.length, 0);
 }
 
 export function runItems(run: Run): any[] {
@@ -64,6 +71,7 @@ export function withPageBefore(run: Run, cursor: string, items: any[], previous:
     next: run.next,
     previous: before,
     origin: before === null ? null : undefined,
+    start: run.start + 1,
   };
 }
 

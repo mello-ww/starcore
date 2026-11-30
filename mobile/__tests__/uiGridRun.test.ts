@@ -1,4 +1,4 @@
-import {pageHolding, runItems, startRun, withPageAfter, withPageBefore} from '../src/satellites/ui/gridRun';
+import {itemsAbove, pageHolding, runItems, startRun, withPageAfter, withPageBefore} from '../src/satellites/ui/gridRun';
 
 // what a media-grid holds (change 20): its run of pages, in the collection's order, each with the
 // cursor that loaded it, and the cursors after and before it
@@ -10,11 +10,23 @@ const ids = (list: any[]) => list.map(item => item.id);
 describe('a grid run', () => {
   it('starts from one page, at the page data or at a cursor', () => {
     const data = startRun(items('a', 'b'), 'n1', null, null);
-    expect(data).toEqual({pages: [{cursor: null, items: items('a', 'b')}], next: 'n1', previous: null, origin: null});
+    expect(data).toEqual({pages: [{cursor: null, items: items('a', 'b')}], next: 'n1', previous: null, origin: null, start: 0});
     const jumped = startRun(items('m'), 'n2', 'p2', 'm');
     expect(jumped.pages[0].cursor).toBe('m');
     expect(jumped.origin).toBe('m');
     expect(ids(runItems(jumped))).toEqual(['m']);
+  });
+
+  it('counts the items put above the page it began at, apart from those after it', () => {
+    const start = startRun(items('c', 'd'), 'n', 'p1', 'm');
+    expect(itemsAbove(start)).toBe(0);
+    const one = withPageBefore(start, 'p1', items('a', 'b', 'c'), 'p0', keyOf);
+    expect(itemsAbove(one)).toBe(2);
+    const two = withPageBefore(one, 'p0', items('z'), null, keyOf);
+    expect(itemsAbove(two)).toBe(3);
+    expect(itemsAbove(withPageAfter(two, 'n', items('e'), null, keyOf))).toBe(3);
+    // a page that brings nothing new puts nothing above
+    expect(itemsAbove(withPageBefore(one, 'p0', items('a'), null, keyOf))).toBe(2);
   });
 
   it('puts a page after the run, leaving out what it already holds', () => {

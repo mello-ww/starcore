@@ -16,5 +16,20 @@
     {"name": "a row that lands on the target closes there", "width": 300, "gap": 0, "target": 100,
      "ratios": [1, 1, 1, 1.5], "rows": [[3, 100, true], [1, 100, false]]},
     {"name": "no width yet", "width": 0, "gap": 3, "target": 118, "ratios": [1, 1], "rows": []}
+  ],
+  "_around": "Rows around an anchor (a page put above the run): the items from the anchor on are justified as above, alone; those before it from the anchor upward, as the same function gives for them in reverse order, so their short row is the first. Putting more items above, or after, never changes the rows already laid but the short one.",
+  "around": [
+    {"name": "the anchor at the start: the rows as justified alone", "width": 360, "gap": 3, "target": 118, "anchor": 0,
+     "ratios": [1.33, 1.33, 1.33, 0.75, 0.75, 0.75, 0.75, 1.78, 0.56],
+     "rows": [[2, 134.21, true], [3, 125.09, true], [3, 107.93, true], [1, 118, false]]},
+    {"name": "a page put above: rows from the anchor down, and from it up, the short row on top", "width": 360, "gap": 3, "target": 118, "anchor": 5,
+     "ratios": [0.75, 1.5, 1.78, 0.67, 1.33, 1.33, 1.33, 1.33, 0.75, 0.75, 0.75, 0.75, 1.78, 0.56],
+     "rows": [[2, 118, false], [3, 93.65, true], [2, 134.21, true], [3, 125.09, true], [3, 107.93, true], [1, 118, false]]},
+    {"name": "a group wholly above the anchor: laid from its end up", "width": 360, "gap": 3, "target": 118, "anchor": 9,
+     "ratios": [1.33, 1.33, 1.33, 0.75, 0.75, 0.75, 0.75, 1.78, 0.56],
+     "rows": [[2, 118, false], [4, 98.04, true], [3, 114.56, true]]},
+    {"name": "an anchor past the end is the end", "width": 360, "gap": 3, "target": 118, "anchor": 7,
+     "ratios": [1, 1, 1, 1.5],
+     "rows": [[1, 118, false], [3, 101.14, true]]}
   ]
 }

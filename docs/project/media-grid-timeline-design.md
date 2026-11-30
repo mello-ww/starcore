@@ -118,6 +118,12 @@ All additions are optional keys of `media-grid`; a document that uses none is un
   too short); a row never closes empty. The group's last row, when it does not reach the
   width, is drawn at `H`, left-aligned, never stretched. Tile widths are `h * r`, the last
   tile of a full row taking the rounding remainder.
+- **Rows above a jump.** A run that began at a page other than the first (a jump) lays a
+  group's items put above that page upward from it: their rows are those of their reversed
+  order, drawn reversed, so the group's short row is at their top. A page put above then never
+  moves a row already laid, and a page added below changes only the group's short last row
+  (decided in the final review: laid forward, a page put above re-flowed every row below it on
+  screen).
 - Both clients compute rows with the same pure function, checked against one shared fixture
   (`contracts/ui/fixtures/`), so a width, a gap, a target and a list of ratios give the same
   rows on the web and on Android.

@@ -13,7 +13,9 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   group stays at the usual height. Both clients lay the rows out with the same function, checked
   against a shared fixture. Photos' Library, Search and albums use it; Photos sends each item's
   `ratio`, turned for an EXIF orientation. The rows follow the thumbnail size on the web and the
-  columns pinched to on Android (needs a new APK).
+  columns pinched to on Android (needs a new APK). Rows loaded above, after a jump, are laid
+  upward, so a page put above never moves the rows on screen, and the web lays out only the
+  last row of a month as more come in.
 - **A date bar on Photos' Library.** A media-grid may take `timeline` and `more.previous`
   (UI contract 1.2, change 20): a bar on the grid's right edge, where every month takes the same
   share, names the month on screen; dragging or pressing it shows the month and the years, and
