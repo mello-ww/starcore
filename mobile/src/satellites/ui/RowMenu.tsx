@@ -1,11 +1,11 @@
 import React, {useEffect, useReducer, useState} from 'react';
-import {Modal, Pressable, ScrollView, StyleSheet, Text} from 'react-native';
+import {Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Glyph} from '../../components/Glyph';
 import {ModalSafeArea} from '../../components/ModalSafeArea';
 import {useOptionalAudioHost} from '../../media/AudioHost';
 import type {DownloadManager} from '../../media/downloads';
-import {TOUCH_TARGET, tokens} from '../../theme';
+import {TOUCH_TARGET, tokens, useAccent} from '../../theme';
 import {resolve, type Scope} from './contract';
 import type {RowEntry} from './rows';
 
@@ -80,6 +80,66 @@ export function Sheet({children, onClose}: {children: React.ReactNode; onClose: 
   );
 }
 
+/** One line of a sheet of choices: `selected` marks the current one, `disabled` one that is
+ * shown but can't be chosen, `note` what is said beside its label. */
+export interface Choice {
+  value: string;
+  label: string;
+  note?: string | null;
+  disabled?: boolean;
+  selected?: boolean;
+}
+
+/**
+ * A sheet of choices, one of them current: the bottom sheet itself, for a caller that is
+ * already a window of its own (the shared viewer) and so needs no Modal around it.
+ */
+export function ChoiceSheet({
+  title, choices, onChoose, onClose,
+}: {
+  title: string;
+  choices: Choice[];
+  onChoose: (value: string) => void;
+  onClose: () => void;
+}) {
+  const {color: accent} = useAccent();
+  return (
+    <View style={StyleSheet.absoluteFill} testID="choice-sheet">
+      {/* the caller's window has its own insets, as a Modal's does */}
+      <ModalSafeArea>
+        <Sheet onClose={onClose}>
+          <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+            {title}
+          </Text>
+          <View accessibilityRole="radiogroup">
+            {choices.map(choice => {
+              const label = choice.note ? `${choice.label} · ${choice.note}` : choice.label;
+              const selected = choice.selected === true;
+              const disabled = choice.disabled === true;
+              return (
+                <Pressable
+                  key={choice.value}
+                  accessibilityRole="radio"
+                  accessibilityLabel={label}
+                  accessibilityState={{selected, disabled}}
+                  disabled={disabled}
+                  testID={`choice-${choice.value}`}
+                  onPress={() => onChoose(choice.value)}
+                  style={({pressed}) => [styles.entry, pressed && styles.pressed]}>
+                  <View style={styles.mark}>{selected && <Glyph name="check" size={18} color={accent} />}</View>
+                  <Text style={[styles.label, selected && {color: accent}, disabled && styles.dimmed]} numberOfLines={1}>
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Sheet>
+      </ModalSafeArea>
+    </View>
+  );
+}
+
 /**
  * The id of the track the app's audio host plays now, when it plays from `satellite` (the
  * `audio.library` provider), else null - so a list marks its playing row (`item.audio`, 1.2).
@@ -150,4 +210,6 @@ const styles = StyleSheet.create({
   },
   label: {...type.body, color: palette.text, flexShrink: 1},
   pressed: {backgroundColor: palette.control},
+  mark: {width: 18, alignItems: 'center'},
+  dimmed: {color: palette.text3},
 });

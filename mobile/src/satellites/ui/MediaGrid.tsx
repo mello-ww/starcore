@@ -6,7 +6,7 @@ import {
 import {GestureDetector, GestureHandlerRootView, type GestureType} from 'react-native-gesture-handler';
 import Icon from 'react-native-vector-icons/Feather';
 import {Glyph, useOwnIcons} from '../../components/Glyph';
-import Video from 'react-native-video';
+import Video, {type VideoRef} from 'react-native-video';
 import {usePinchColumnsGesture} from '../../components/pinchColumns';
 import {SecureWindow} from '../../components/SecureWindow';
 import {ZoomableImage} from '../../components/ZoomableImage';
@@ -19,7 +19,9 @@ import {tokens, useAccent} from '../../theme';
 import {formatValue, isIconName, isSafeRoute, isVisible, resolve, resolveLink, resolveTemplate, type Scope, type OwnIcons, type UiAction, type UiBlock} from './contract';
 import type {BlockContext} from './UiBlocks';
 import {holdPlayerAside} from '../../media/ui/dock';
-import {RowMenuSheet} from './RowMenu';
+import {network} from '../../media/native';
+import {ChoiceSheet, RowMenuSheet} from './RowMenu';
+import {afterError, listedVersions, pickVersion, VERSION_CHOICE_KEY, versionEntries, versionLabel} from './versions';
 import {TimelineBar, type TimelineBarHandle} from './TimelineBar';
 import {firstLoaded, readStops, stopIndex, type Stop} from './timeline';
 import {useFloatingPlayerInset} from '../../components/FloatingPlayerInset';
@@ -1569,6 +1571,14 @@ export function MediaViewer({
   // a zoomed image pans with one finger: the pager's own swipe waits until it is back to size
   const [zoomed, setZoomed] = useState(false);
   const list = useRef<FlatList<Entry>>(null);
+  // a video's lighter versions (change 21): what the person chose on this device, the network
+  // they are on, and what already failed for the video shown
+  const preferences = context.preferences;
+  const [choice, setChoice] = useState<string | null>(() => preferences?.peek(VERSION_CHOICE_KEY) ?? null);
+  const [metered, setMetered] = useState<boolean | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [failures, setFailures] = useState<{key: string; tried: string[]; play: string | null | undefined}>(
+    {key: startKey, tried: [], play: undefined});
   // the floating player steps out of the way while the viewer is open
   useEffect(() => holdPlayerAside(), []);
   const found = entries.findIndex(entry => entry.key === key);
@@ -1593,6 +1603,24 @@ export function MediaViewer({
   }, [previous, index, onStart]);
 
   useEffect(() => {
+    let alive = true;
+    preferences?.get(VERSION_CHOICE_KEY).then(stored => alive && setChoice(stored)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [preferences]);
+
+  // asked again for each video shown: the network may have changed since the last one
+  const shownKey = current?.key;
+  useEffect(() => {
+    let alive = true;
+    network.isMetered().then(answer => alive && setMetered(answer)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [shownKey]);
+
+  useEffect(() => {
     if (index >= 0 && entries.length) {
       list.current?.scrollToIndex({index, animated: false});
     }
@@ -1610,6 +1638,44 @@ export function MediaViewer({
   const actions: any[] = (Array.isArray(spec.actions) ? spec.actions : []).filter(
     (entry: any) => canRun(context, entry?.action) && (entry.visible === undefined || isVisible(resolve(entry.visible, scope))),
   );
+  // a video's lighter versions (change 21): none for an image, a viewer that declares none or
+  // an item with an empty list, and then the original plays with no control
+  const versions =
+    current.kind === 'video' && spec.versions && spec.video !== undefined
+      ? listedVersions(resolve(spec.versions.items, scope))
+      : [];
+  const offered = versions.length > 0;
+  const picked = pickVersion(choice, versions, metered);
+  const failure = failures.key === current.key ? failures : {key: current.key, tried: [] as string[], play: undefined};
+  // what plays: the choice's, or after a source failed, what took its place
+  const playing = !offered ? null : failure.play !== undefined ? failure.play : picked.play;
+  const playingLabel =
+    failure.play === undefined
+      ? picked.label
+      : failure.play === null
+        ? 'Original'
+        : versionLabel(versions.find(entry => entry.name === failure.play) ?? {name: failure.play});
+  const videoFor = (entry: Entry) =>
+    entry.key === current.key && playing !== null
+      ? source(spec.versions.video, {...entry.scope, value: playing})
+      : source(spec.video, entry.scope);
+  // a source that fails gives way once to the other kind: a version that is gone to the
+  // original, an original this phone can't play to a version. False when nothing is left.
+  const onVideoError = () => {
+    const next = afterError(playing, versions, failure.tried);
+    setFailures({
+      key: current.key,
+      tried: [...failure.tried, playing ?? 'original'],
+      play: next === null ? failure.play : next === 'original' ? null : next,
+    });
+    return next !== null;
+  };
+  const choose = (value: string) => {
+    preferences?.set(VERSION_CHOICE_KEY, value);
+    setChoice(value);
+    setFailures({key: current.key, tried: [], play: undefined});
+    setChoosing(false);
+  };
   // the viewer is a window of its own over the screen: a locate that opened the folder's page,
   // or a navigate that opened another page, closes it, so that page is what shows (on the web,
   // a new page closes the viewer by itself)
@@ -1623,7 +1689,12 @@ export function MediaViewer({
   };
 
   return (
-    <Modal visible animationType={reduced ? 'none' : 'fade'} onRequestClose={onClose} statusBarTranslucent>
+    <Modal
+      visible
+      animationType={reduced ? 'none' : 'fade'}
+      // Back closes the sheet of choices first, then the viewer
+      onRequestClose={() => (choosing ? setChoosing(false) : onClose())}
+      statusBarTranslucent>
       <StatusBar barStyle="light-content" />
       {/* a Modal is a window of its own: gestures inside it need their own root */}
       <GestureHandlerRootView style={styles.viewer} testID="media-viewer">
@@ -1656,7 +1727,8 @@ export function MediaViewer({
               width={width}
               height={height}
               image={source(spec.image !== undefined ? spec.image : block.item?.image, entry.scope)}
-              video={entry.kind === 'video' ? source(spec.video, entry.scope) : null}
+              video={entry.kind === 'video' ? videoFor(entry) : null}
+              onVideoError={onVideoError}
               onZoomChange={setZoomed}
             />
           )}
@@ -1673,6 +1745,20 @@ export function MediaViewer({
               {subtitle ? `${subtitle} · ${position}` : position}
             </Text>
           </View>
+          {offered && (
+            <Pressable
+              onPress={() => setChoosing(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`Quality: ${playingLabel}`}
+              accessibilityHint="Chooses the video's quality"
+              testID="viewer-version"
+              hitSlop={8}
+              style={({pressed}) => [styles.viewerPill, pressed && styles.pressed]}>
+              <Text style={styles.viewerPillText} numberOfLines={1}>
+                {playingLabel}
+              </Text>
+            </Pressable>
+          )}
           {(Array.isArray(spec.fields) && spec.fields.length > 0) && (
             <ViewerButton icon="info" label={info ? 'Hide details' : 'Show details'} active={info} onPress={() => setInfo(value => !value)} />
           )}
@@ -1735,18 +1821,48 @@ export function MediaViewer({
             </ScrollView>
           )}
         </View>
+        {choosing && offered && (
+          <ChoiceSheet
+            title="Video quality"
+            choices={versionEntries(choice, versions)}
+            onChoose={choose}
+            onClose={() => setChoosing(false)}
+          />
+        )}
       </GestureHandlerRootView>
     </Modal>
   );
 }
 
 function ViewerPage({
-  entry, active, width, height, image, video, onZoomChange,
+  entry, active, width, height, image, video, onVideoError, onZoomChange,
 }: {
   entry: Entry; active: boolean; width: number; height: number; image: Source | null; video: Source | null;
+  /** The video could not be played: true when another source takes over (change 21). */
+  onVideoError?: () => boolean;
   onZoomChange: (zoomed: boolean) => void;
 }) {
   const [failed, setFailed] = useState(false);
+  // another source of the same video (a lighter version, change 21) goes on from where this
+  // one was, paused if it was: the player is a new one, sought once it has loaded
+  const player = useRef<VideoRef>(null);
+  const progress = useRef(0);
+  const wasPlaying = useRef(true);
+  const resume = useRef<{at: number; paused: boolean} | null>(null);
+  const address = video ? (video as {uri?: string}).uri : undefined;
+  const lastAddress = useRef(address);
+  if (lastAddress.current !== address) {
+    resume.current = active && lastAddress.current !== undefined ? {at: progress.current, paused: !wasPlaying.current} : null;
+    lastAddress.current = address;
+  }
+  useEffect(() => {
+    if (!active) {
+      // left the screen: it starts over when it comes back
+      resume.current = null;
+      progress.current = 0;
+      wasPlaying.current = true;
+    }
+  }, [active]);
   // a protected document's pictures come from memory (videos stream, kept nowhere)
   const [still, unreadable] = useImageSource(video ? entry.thumb : image);
   if (video && active) {
@@ -1755,7 +1871,32 @@ function ViewerPage({
         {failed ? (
           <Text style={type.caption}>This video can't be played here.</Text>
         ) : (
-          <Video source={video} style={styles.media} resizeMode="contain" controls onError={() => setFailed(true)} />
+          <Video
+            key={address}
+            ref={player}
+            source={video}
+            style={styles.media}
+            resizeMode="contain"
+            controls
+            paused={resume.current?.paused ?? false}
+            onProgress={event => {
+              progress.current = event.currentTime;
+            }}
+            onPlaybackStateChanged={event => {
+              wasPlaying.current = event.isPlaying;
+            }}
+            onLoad={() => {
+              const kept = resume.current;
+              if (kept && kept.at > 0) {
+                player.current?.seek(kept.at);
+              }
+            }}
+            onError={() => {
+              if (!onVideoError?.()) {
+                setFailed(true);
+              }
+            }}
+          />
         )}
       </View>
     );
@@ -1924,6 +2065,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(36,37,43,0.85)',
   },
+  // a video's versions (change 21): a pill reading what plays, which opens the choice
+  viewerPill: {
+    height: 40,
+    maxWidth: 160,
+    paddingHorizontal: space.lg,
+    borderRadius: 20,
+    justifyContent: 'center',
+    backgroundColor: 'rgba(36,37,43,0.85)',
+  },
+  viewerPillText: {...type.label, color: palette.text, fontWeight: '600'},
   viewerBottom: {position: 'absolute', left: space.lg, right: space.lg, bottom: space.xl, gap: space.md},
   details: {maxHeight: 280, borderRadius: radii.card, backgroundColor: 'rgba(33,34,40,0.96)'},
   detailsContent: {padding: space.lg, gap: space.sm},

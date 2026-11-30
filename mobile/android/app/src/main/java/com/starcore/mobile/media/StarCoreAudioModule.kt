@@ -220,6 +220,25 @@ class StarCoreAudioModule(context: ReactApplicationContext) : ReactContextBaseJa
         }
     }
 
+    /**
+     * Whether the network in use is metered, as Android itself counts it: mobile data, a
+     * hotspot marked as such, and a VPN over either. null without a network to ask about.
+     */
+    @ReactMethod
+    fun isNetworkMetered(promise: Promise) {
+        try {
+            val manager = reactApplicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val capabilities = manager.getNetworkCapabilities(manager.activeNetwork)
+            if (capabilities == null || !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                promise.resolve(null)
+            } else {
+                promise.resolve(!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+            }
+        } catch (error: Exception) {
+            promise.resolve(null)
+        }
+    }
+
     override fun invalidate() {
         main.post { release() }
         covers.shutdown()

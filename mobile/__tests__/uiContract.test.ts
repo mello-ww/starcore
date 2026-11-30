@@ -1,6 +1,7 @@
 import * as contract from '../src/satellites/ui/contract';
 import {clampRatio, justifyAround, justifyRows} from '../src/satellites/ui/justified';
 import * as timeline from '../src/satellites/ui/timeline';
+import {afterError, pickVersion} from '../src/satellites/ui/versions';
 
 // Node's own modules, through Jest's require (this app's TypeScript setup has no Node types)
 declare const __dirname: string;
@@ -121,6 +122,16 @@ describe('UI contract (shared fixtures)', () => {
 });
 
 describe('natural rows and the timeline bar (change 20, shared fixtures)', () => {
+  it('plays, for a choice, a list and a connection, what the shared fixture says (change 21)', () => {
+    const {pick, after} = load('versions.json');
+    for (const {why, choice, metered, versions, play, label} of pick) {
+      expect([why, pickVersion(choice, versions, metered)]).toEqual([why, {play, label}]);
+    }
+    for (const {why, failed, tried, versions, next} of after) {
+      expect([why, afterError(failed, versions, tried)]).toEqual([why, next]);
+    }
+  });
+
   it('gives the rows the web gives for a width, a gap, a target and ratios', () => {
     const {cases} = load('justified.json');
     for (const {name, width, gap, target, ratios, rows} of cases) {

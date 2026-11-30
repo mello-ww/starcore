@@ -36,6 +36,13 @@ export const audioEffects: AudioEffects = {
   getNetworkType: () => NativeModules.StarCoreAudio?.getNetworkType() ?? Promise.resolve('unknown'),
 };
 
+/** The network in use, as the app's Kotlin media module reads it. */
+export const network = {
+  /** Whether it is metered, as Android counts it (mobile data, a hotspot, a VPN over either);
+   * null when it can't be told, as on other platforms and under Jest. */
+  isMetered: (): Promise<boolean | null> => NativeModules.StarCoreAudio?.isNetworkMetered?.() ?? Promise.resolve(null),
+};
+
 /**
  * The most telling colour of a cover, as #rrggbb, sampled small by the app's audio module with
  * Mission Control's rule (media/theme.js): the most saturated bucket, lifted so dark ink reads on
