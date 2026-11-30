@@ -11,3 +11,5 @@ trash_retention_days = 30 # days a deleted photo stays in the recycle bin before
 # route every synced file to sync_default_path below.
 source_paths = []
 sync_default_path = "camera" # physical album a synced file joins when no source_paths entry matches its phone folder
+video_versions = true # lighter versions (720p and 480p) of each video, made in the background with FFmpeg
+video_versions_limit_gb = 100 # disk space those versions may use; past it, only the most recent videos keep theirs

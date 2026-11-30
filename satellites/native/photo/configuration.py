@@ -18,6 +18,8 @@ DEFAULTS = {
     "trash_retention_days": 30,
     "source_paths": [],
     "sync_default_path": "camera",
+    "video_versions": True,
+    "video_versions_limit_gb": 100,
 }
 
 SOURCE_PATH_ID_BYTES = 6  # -> 12 hex characters; only needs to be unique among this satellite's own mappings
@@ -102,6 +104,27 @@ def _validate_retention_days(value) -> int:
     return days
 
 
+def _validate_flag(value, setting_name: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("true", "1", "yes", "on"):
+        return True
+    if text in ("false", "0", "no", "off"):
+        return False
+    raise ConfigurationError(f"{setting_name} must be true or false, got '{value}'")
+
+
+def _validate_limit_gb(value) -> int:
+    try:
+        limit = int(str(value).strip())
+    except (TypeError, ValueError):
+        raise ConfigurationError(f"video_versions_limit_gb must be a whole number, got '{value}'")
+    if limit < 1:
+        raise ConfigurationError("video_versions_limit_gb must be at least 1")
+    return limit
+
+
 SETTINGS = {
     "photo_directory": {
         "validate": _validate_directory,
@@ -126,6 +149,16 @@ SETTINGS = {
         "developer": True,
         "description": "Where a phone-synced photo or video lands (and which physical album it joins) when "
                         "its phone folder doesn't match any configured source path.",
+    },
+    "video_versions": {
+        "validate": lambda value: _validate_flag(value, "video_versions"),
+        "description": "Whether lighter versions of each video (720p and 480p) are made in the background, "
+                        "for playing on a slow or metered connection. Needs FFmpeg on the server.",
+    },
+    "video_versions_limit_gb": {
+        "validate": _validate_limit_gb,
+        "description": "Disk space, in GB, the lighter versions of videos may use. Past it, only the most "
+                        "recent videos keep theirs.",
     },
 }
 
