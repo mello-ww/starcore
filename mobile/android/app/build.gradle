@@ -146,6 +146,8 @@ dependencies {
     // WorkManager's futures: the Guava already in the app at runtime, made visible to compile
     implementation("com.google.guava:guava:33.0.0-android")
     testImplementation("junit:junit:4.13.2")
+    // the real org.json for JVM tests (android.jar only has stubs): the home screen widget's model reads JSON
+    testImplementation("org.json:json:20240303")
 }
 
 // This project uses the OLD-style autolinking (settings.gradle calls
