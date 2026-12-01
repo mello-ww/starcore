@@ -477,8 +477,11 @@ design and the plan: [`video-versions-design.md`](video-versions-design.md),
       `versions.json`), the rule of what plays on both clients.
 - [x] Both clients: the pill and its choices, Auto by the connection, the position kept on a
       switch, the fallbacks when a source fails (a new APK).
-- [ ] A security review of what a release to a protected store leaves behind (the versions, a
-      version being made, the sweep at start), before the production server is updated.
+- [x] A security review of what a release to a protected store leaves behind (the versions, a
+      version being made, the sweep at start): nothing found, nothing changed
+      ([`video-versions-design.md`](video-versions-design.md), "Security review").
+- [ ] Small hardening from that review: the thumbnail's FFmpeg call reads its input without the
+      `file` protocol restriction the versions' calls have.
 - [ ] On the owner's phone, on mobile data: that a video starts and plays through on Auto, and
       what Android calls metered on the owner's own connections (a VPN, a hotspot).
 - [ ] On the production server: the versions of the existing library are made in the

@@ -250,3 +250,57 @@ versions exist, measured then on the device.
 Plan on Fable 5.2, high. Implementation on Opus 5.5, xhigh (Engine worker, contract change
 across three validators, two players). The security review of the Locked Folder move and the
 orphan sweep on Fable 5.2, high.
+
+## Security review (2026-12-01)
+
+Read: `photo/versions.py`, the FFmpeg calls in `photo/videos.py`, the route in `photo/api.py`,
+`remove_moved` and the erase paths in `photo/library.py`, `photo/handover.py` and the protected
+store's side of a move, the Engine's check of `viewer.versions` and of a device credential's
+routes, and how both clients build a version's address. No vulnerability was found, and nothing
+was changed.
+
+**What holds:**
+
+- **The route.** `versions/{id}/{name}` turns into a path only an id the index holds, out of
+  the recycle bin, and a name that video gets (`720p`, `480p`): nothing a caller writes reaches
+  the file system. It sits behind the same session check as every route of its Satellite, and
+  a device credential can't reach it (its routes are an allow-list of its capability's own).
+  Answers are `private`, as the original's are.
+- **A release to a protected store.** Under the lock every change of state takes, the versions
+  go before the record does: those the store knows, any other file of that video in its folder,
+  and every half-written one; the FFmpeg at work on it is stopped and waited for. One file that
+  can't be deleted refuses the release (`409`), and the store that asked undoes its own copy
+  and its seal, so the video is never in both places and never in neither.
+- **A version being made.** A finished encode lands under the same lock, and only if its video
+  is still in the library and it was not cancelled. An encode that starts in the moment between
+  the versions' removal and the record's (a request for the video arriving just then) is stopped
+  by the second removal that follows the original's deletion, and could not land anyway. Every
+  order of the two threads was followed: none leaves a file.
+- **The sweep at start.** It deletes every half-written file, every name that isn't a version's
+  and every version of a video the index no longer holds, so a server stopped in the middle of
+  a release or an encode leaves nothing past its next start. A file left meanwhile is never
+  served: the route needs the record.
+- **FFmpeg.** Never a shell. The only input is the library's own stored file, named by its
+  digest, read through the `file` protocol alone; the filter and every other argument are
+  constants. Only what the library's own reader recognised as an MP4-family video with a size
+  ever gets a version, so a playlist or a text file under a video's name is never handed over.
+  The process is the same one thumbnails already run on the same files.
+- **The clients.** A version's address is built like the original's: each binding URL-encoded,
+  the result kept beneath the Satellite (`isSafeRoute` on the web, its twin on Android), the
+  session sent as for the original. A choice kept on the device is only ever compared with the
+  names the server listed. Labels are drawn as text.
+
+**Known and left as they are:**
+
+- A browser that played a version keeps it in its own cache for up to a week after the video
+  left the library, as it does the original and its thumbnail (`private, max-age`). Only that
+  browser profile can read it.
+- With the Engine's services turned off the worker never starts, so the sweep doesn't run
+  either. Nothing left on the disk is served, and a release still deletes its own video's
+  files itself.
+- On a Windows server, a file still held open by a reader can't be deleted: a version in use
+  refuses the release, and an original in use is left as an orphan no listing reaches, as
+  before this change. Linux, which production runs, deletes both.
+- The thumbnail's FFmpeg call, older than this change, names its input without the `file`
+  protocol restriction the new calls have. The library's reader lets only MP4-family files
+  through to it, so nothing was found to exploit; aligning it is a small hardening.
