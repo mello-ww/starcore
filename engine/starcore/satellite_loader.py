@@ -1,7 +1,7 @@
 from pathlib import Path
 import tomllib
 
-from .satellite import Satellite
+from .satellite import Satellite, package_name
 from .satellite_registry import SatelliteRegistry
 from .manifest import SatelliteManifest
 from .satellite_config import SatelliteConfig
@@ -126,10 +126,7 @@ class SatelliteLoader:
             path=config_path,
             defaults_path=defaults_path,
         )
-        # an add-on's modules live apart from the official ones', so an add-on folder
-        # named like an official one can never shadow or be shadowed by its modules
-        root = "addons" if origin == "addon" else "satellites"
-        package = f"{root}.{satellite_type}.{satellite_dir.name}"
+        package = package_name(origin, satellite_type, satellite_dir.name)
         register_package(package, satellite_dir)
         state_provider = self._load_state_provider(satellite_dir, package, manifest.name)
         routes = self._load_routes(satellite_dir, package, manifest.name)

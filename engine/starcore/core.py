@@ -280,6 +280,17 @@ class StarCore:
         satellite = self._require_satellite(name)
         was_enabled = satellite.enabled
 
+        # a manifest renamed to another Satellite's name would take its place (an add-on
+        # an official one's, say): refused before anything is stopped
+        try:
+            renamed = self.loader.read_manifest(satellite.path).name
+        except SatelliteLoadError as error:
+            return {"satellite": satellite, "error": str(error)}
+        holder = self.registry.get(renamed)
+        if holder is not None and holder is not satellite:
+            return {"satellite": satellite,
+                    "error": f"renamed to '{renamed}', the name of another Satellite; not reloaded"}
+
         if was_enabled and self.satellite_services_enabled:
             ok, message = satellite.stop(self)
             if not ok:
@@ -290,10 +301,11 @@ class StarCore:
         except SatelliteLoadError as error:
             return {"satellite": satellite, "error": str(error)}
 
-        self.registry.replace(reloaded)
+        self.registry.replace(reloaded, previous=satellite)
         # a reloaded satellite's commands are rediscovered fresh - its old ones
         # have to be dropped first, since CommandRegistry.add() refuses to
         # overwrite an existing name rather than replacing it
+        self.command_registry.remove_source(satellite.manifest.name)
         self.command_registry.remove_source(reloaded.manifest.name)
         self.command_loader.discover_satellite(reloaded)
 

@@ -389,8 +389,10 @@ How an add-on loads:
   an official Satellite always wins over an add-on of the same name.
 - Like any new folder, an add-on dropped in while StarCore runs is pending until the next
   restart; rediscovery lists it with `"origin": "addon"`, or under `errors` when its name is
-  already taken. Reloading an add-on works as for any Satellite.
-- Its modules are imported as `addons.<type>.<folder>`, never `satellites.<type>.<folder>`, so
+  already taken. Reloading an add-on works as for any Satellite; a reload whose manifest
+  was renamed to another Satellite's name is refused, so an update can never make an add-on
+  take an official Satellite's place.
+- Its modules, its commands' included, are imported as `addons.<type>.<folder>`, never `satellites.<type>.<folder>`, so
   an add-on folder named like an official one stays apart from it. Relative imports
   (`from .library import ...`) work the same.
 - Its `config.toml` and whatever it stores in its own folder stay there, outside the

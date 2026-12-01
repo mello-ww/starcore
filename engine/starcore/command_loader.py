@@ -18,7 +18,7 @@ class CommandLoader:
         if not commands_path.exists():
             return
 
-        module_prefix = f"satellites.{satellite.type}.{satellite.path.name}.commands"
+        module_prefix = f"{satellite.package}.commands"
         register_package(module_prefix, commands_path)
         self._discover_directory(commands_path, source=satellite.manifest.name, module_prefix=module_prefix)
 

@@ -24,6 +24,7 @@ def _write(folder: Path, name: str, files: dict):
     (folder / "satellite.toml").write_text(
         f'name = "{name}"\nversion = "1.0.0"\nauthor = "test"\ndescription = "test"\n', encoding="utf-8")
     for filename, text in files.items():
+        (folder / filename).parent.mkdir(parents=True, exist_ok=True)
         (folder / filename).write_text(text, encoding="utf-8")
 
 
@@ -106,6 +107,16 @@ class DiscoveryTest(AddonsTestCase):
         self.assertEqual(engine.registry.get("MyNotes").routes["who"](), "addon")
         self.assertIn("addons.native.notes.api", sys.modules)
 
+    def test_an_addon_folder_named_like_an_official_one_has_its_own_commands(self):
+        ask = "from ..library import WHO\n"
+        engine, _ = self._engine(
+            official=[("native", "notes", "Notes", {"library.py": "WHO = 'official'\n", "commands/ask.py": ask})],
+            addons=[("native", "notes", "MyNotes", {"library.py": "WHO = 'addon'\n", "commands/ask.py": ask})])
+        self.assertEqual(sys.modules["satellites.native.notes.commands.ask"].WHO, "official")
+        self.assertEqual(sys.modules["addons.native.notes.commands.ask"].WHO, "addon")
+        official = engine.registry.get("Notes").path
+        self.assertEqual(list(sys.modules["satellites.native.notes"].__path__), [str(official)])
+
     def test_start_creates_the_addons_folders(self):
         engine, _ = self._engine()
         self.assertTrue((engine.addons_path / "native").is_dir())
@@ -125,6 +136,27 @@ class DiscoveryTest(AddonsTestCase):
             engine.reload_satellite("Organizer")
         satellite = engine.registry.get("Organizer")
         self.assertEqual((satellite.origin, satellite.type), ("addon", "native"))
+        self.assertIn("addons.native.organizer", sys.modules)
+
+    def test_an_addon_renamed_like_an_official_satellite_is_not_reloaded(self):
+        engine, _ = self._engine(official=[("native", "notes", "Notes", {})],
+                                 addons=[("native", "organizer", "Organizer", {})])
+        _write(engine.addons_path / "native" / "organizer", "notes", {})
+        with redirect_stdout(io.StringIO()):
+            result = engine.reload_satellite("Organizer")
+        self.assertIsNotNone(result["error"])
+        self.assertEqual([(s.manifest.name, s.origin) for s in engine.registry.all()],
+                         [("Notes", "official"), ("Organizer", "addon")])
+
+    def test_a_satellite_renamed_to_a_free_name_takes_its_own_place(self):
+        engine, _ = self._engine(official=[("native", "notes", "Notes", {})],
+                                 addons=[("native", "organizer", "Organizer", {})])
+        _write(engine.addons_path / "native" / "organizer", "Sorter", {})
+        with redirect_stdout(io.StringIO()):
+            result = engine.reload_satellite("Organizer")
+        self.assertIsNone(result["error"])
+        self.assertEqual([(s.manifest.name, s.origin) for s in engine.registry.all()],
+                         [("Notes", "official"), ("Sorter", "addon")])
 
 
 

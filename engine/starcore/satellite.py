@@ -3,6 +3,14 @@ from pathlib import Path
 from .manifest import SatelliteManifest
 from .satellite_config import SatelliteConfig
 
+def package_name(origin: str, satellite_type: str, folder: str) -> str:
+    """The Python package a Satellite's modules (api, state, lifecycle, commands) are
+    imported under. An add-on's live apart from the official ones', so an add-on folder
+    named like an official one can never shadow or be shadowed by its modules."""
+    root = "addons" if origin == "addon" else "satellites"
+    return f"{root}.{satellite_type}.{folder}"
+
+
 class Satellite:
     def __init__(self, manifest: SatelliteManifest, config: SatelliteConfig, satellite_type: str, path: Path,
                  state_provider=None, routes: dict = None, page: dict = None, lifecycle: dict = None,
@@ -27,6 +35,10 @@ class Satellite:
         # to actually be stopped
         self.running = None
         self.last_error = None
+
+    @property
+    def package(self) -> str:
+        return package_name(self.origin, self.type, self.path.name)
 
     @property
     def assets_path(self) -> Path:
