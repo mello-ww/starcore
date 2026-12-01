@@ -11,13 +11,16 @@ jest.mock('../src/auth/AuthContext', () => ({useAuth: jest.fn()}));
 jest.mock('../src/servers/ServersContext', () => ({useServers: jest.fn()}));
 jest.mock('../src/developer/DeveloperModeContext', () => ({useDeveloperMode: jest.fn(() => ({enabled: false}))}));
 jest.mock('../src/satellites/cache');
+jest.mock('../src/files', () => ({canUploadFiles: jest.fn(() => false), pickFiles: jest.fn(), uploadFile: jest.fn()}));
 jest.mock('../src/satellites/api', () => {
   const list = jest.fn();
   return {SatellitesApi: jest.fn().mockImplementation(() => ({list})), __mocks: {list}};
 });
 
+import {Alert} from 'react-native';
 import {useAuth} from '../src/auth/AuthContext';
 import {useServers} from '../src/servers/ServersContext';
+import {canUploadFiles, pickFiles, uploadFile} from '../src/files';
 import {getCachedSatellites, setCachedSatellites} from '../src/satellites/cache';
 const {__mocks} = jest.requireMock('../src/satellites/api') as {__mocks: {list: jest.Mock}};
 
@@ -140,6 +143,50 @@ describe('SatellitesListScreen', () => {
 
     expect(texts(tree)).not.toContain('Add-on');
     expect(texts(tree).join(' ')).not.toMatch(/not verified/);
+  });
+
+  it('shows no Install add-on button where files cannot be sent', async () => {
+    __mocks.list.mockResolvedValue([satelliteA]);
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(<SatellitesListScreen navigation={navigation} route={route} />);
+    });
+
+    expect(texts(tree)).not.toContain('Install add-on');
+  });
+
+  it('sends a picked zip after the warning, with the session, and says what comes next', async () => {
+    __mocks.list.mockResolvedValue([satelliteA]);
+    (useAuth as jest.Mock).mockReturnValue({client: {}, state: {status: 'signed-in', session: {token: 'tok'}}});
+    (useServers as jest.Mock).mockReturnValue({activeServer: {id: 'srv-1', name: 'Home', baseUrl: 'http://h'}});
+    (canUploadFiles as jest.Mock).mockReturnValue(true);
+    (pickFiles as jest.Mock).mockResolvedValue([{uri: 'content://x', name: 'organizer.zip', size: 10}]);
+    (uploadFile as jest.Mock).mockResolvedValue({
+      status: 200,
+      payload: {name: 'Organizer', version: '1.0.0', type: 'link', folder: 'organizer', update: false},
+    });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation((_title, message, buttons) => {
+      expect(message).toMatch(/not verified by StarCore/);
+      buttons?.find(button => button.text === 'Install')?.onPress?.();
+    });
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(<SatellitesListScreen navigation={navigation} route={route} />);
+    });
+
+    const button = tree.root.find((node: {props: Record<string, unknown>}) => node.props.accessibilityLabel === 'Install add-on');
+    await act(async () => {
+      await (button.props.onPress as () => Promise<void>)();
+    });
+
+    expect(alert).toHaveBeenCalled();
+    expect(uploadFile).toHaveBeenCalledWith(
+      {uri: 'content://x', name: 'organizer.zip', size: 10},
+      {uri: 'http://h/api/catalog/addons?name=organizer.zip', headers: {Authorization: 'Bearer tok'}},
+    );
+    expect(texts(tree)).toContain('Organizer 1.0.0 (link add-on) is ready. Restart StarCore to install it.');
+    alert.mockRestore();
+    (canUploadFiles as jest.Mock).mockReturnValue(false);
   });
 
   it('shows an error when the server cannot be reached and nothing is cached', async () => {

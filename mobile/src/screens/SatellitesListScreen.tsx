@@ -1,11 +1,14 @@
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Alert, FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
 import Icon from 'react-native-vector-icons/Feather';
 import {Glyph} from '../components/Glyph';
 import {useAuth} from '../auth/AuthContext';
 import {useServers} from '../servers/ServersContext';
 import {SatellitesApi} from '../satellites/api';
+import {describeInstall, installUrl} from '../satellites/addons';
+import {canUploadFiles, pickFiles, uploadFile} from '../files';
+import type {PickedFile} from '../files';
 import {getCachedSatellites, setCachedSatellites} from '../satellites/cache';
 import {STATUS_LABELS, satelliteIcon, statusDotColor} from '../satellites/icons';
 import type {SatelliteSummary} from '../satellites/types';
@@ -33,7 +36,8 @@ type Props = NativeStackScreenProps<SatellitesStackParamList, 'SatellitesList'>;
  * never added as their own bottom tab.
  */
 export function SatellitesListScreen({navigation}: Props) {
-  const {client} = useAuth();
+  const {client, state: authState} = useAuth();
+  const sessionToken = authState?.status === 'signed-in' ? authState.session.token : null;
   const {activeServer} = useServers();
   const {color: accent} = useAccent();
   const top = useTopInset();
@@ -42,6 +46,9 @@ export function SatellitesListScreen({navigation}: Props) {
   const [satellites, setSatellites] = useState<SatelliteSummary[] | null>(null);
   const [isCache, setIsCache] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // what the last add-on sent became: ready for a restart, or why it was refused
+  const [installMessage, setInstallMessage] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(false);
 
   const load = useCallback(async () => {
     if (!activeServer) {
@@ -71,6 +78,53 @@ export function SatellitesListScreen({navigation}: Props) {
     load();
   }, [load]);
 
+  // Install add-on: a .zip picked with the system document picker, sent after the add-on
+  // warning; the server checks it now and installs it at its next restart
+  const installAddon = useCallback(async () => {
+    if (!activeServer) {
+      return;
+    }
+    let picked: PickedFile[];
+    try {
+      picked = await pickFiles(false);
+    } catch (err: any) {
+      setInstallMessage(err?.message || 'The file picker could not be opened.');
+      return;
+    }
+    const file = picked[0];
+    if (!file) {
+      return; // the picker was closed
+    }
+    const confirmed = await new Promise<boolean>(resolve =>
+      Alert.alert(
+        'Install add-on',
+        `${ADDON_NOTICE}\n\nInstall ${file.name}?`,
+        [
+          {text: 'Cancel', style: 'cancel', onPress: () => resolve(false)},
+          {text: 'Install', onPress: () => resolve(true)},
+        ],
+        {cancelable: true, onDismiss: () => resolve(false)},
+      ),
+    );
+    if (!confirmed) {
+      return;
+    }
+    setInstalling(true);
+    setInstallMessage(`Sending ${file.name}…`);
+    try {
+      const answer = await uploadFile(file, {
+        uri: installUrl(activeServer.baseUrl, file.name),
+        headers: sessionToken ? {Authorization: `Bearer ${sessionToken}`} : {},
+      });
+      setInstallMessage(describeInstall(answer.status, answer.payload));
+    } catch (err: any) {
+      setInstallMessage(describeInstall(0, err?.message ? {error: `Sending the add-on failed: ${err.message}`} : null));
+    } finally {
+      setInstalling(false);
+    }
+    load();
+  }, [activeServer, sessionToken, load]);
+
   // and again on coming back to this tab, so an updated Satellite (a new
   // ui.json revision, say) is picked up without restarting the app
   useEffect(() => navigation.addListener?.('focus', load), [navigation, load]);
@@ -89,6 +143,17 @@ export function SatellitesListScreen({navigation}: Props) {
             <ScreenTitle eyebrow={activeServer?.name ? `StarCore · ${activeServer.name}` : 'StarCore'} title="Satellites" developerToggle />
             {isCache && <Text style={[type.caption, styles.offline]}>Showing cached data - offline</Text>}
             {error && <Text style={styles.error}>{error}</Text>}
+            {canUploadFiles() && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Install add-on"
+                disabled={installing}
+                onPress={installAddon}
+                style={({pressed}) => [styles.installButton, {borderColor: accent}, (pressed || installing) && styles.pressed]}>
+                <Text style={[styles.installText, {color: accent}]}>Install add-on</Text>
+              </Pressable>
+            )}
+            {installMessage && <Text style={styles.installMessage}>{installMessage}</Text>}
           </View>
         }
         renderItem={({item}) => {
@@ -159,5 +224,15 @@ const styles = StyleSheet.create({
   },
   addonPillText: {...type.caption, color: palette.warn},
   addonNotice: {...type.caption, color: palette.warn},
+  installButton: {
+    alignSelf: 'flex-start',
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  installText: {fontSize: 14, fontWeight: '600'},
+  installMessage: {...type.caption, color: palette.text2},
   pressed: {opacity: 0.85},
 });
