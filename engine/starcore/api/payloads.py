@@ -12,6 +12,9 @@ def describe_satellite(engine, satellite) -> dict:
         # satellite's page - see SatelliteManifest.section_of
         "section_of": satellite.manifest.section_of,
         "type": satellite.type,
+        # "official" (in the StarCore repository) or "addon" (installed from elsewhere,
+        # its code not verified by StarCore) - clients say so wherever they show it
+        "origin": satellite.origin,
         "enabled": bool(satellite.config.get("enabled", True)),
         "status": satellite_status(engine, satellite),
         "commands": describe_commands(engine, source=satellite.manifest.name),
@@ -56,6 +59,7 @@ def catalog_revision(engine) -> str:
             "name": satellite.manifest.name,
             "version": satellite.manifest.version,
             "type": satellite.type,
+            "origin": satellite.origin,
             "enabled": satellite.enabled,
             "section_of": satellite.manifest.section_of,
             "page": satellite.page,

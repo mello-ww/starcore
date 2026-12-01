@@ -55,6 +55,7 @@ Responses are JSON. A Satellite entry contains its manifest information, its typ
   "author": "mellow",
   "description": "System monitoring satellite.",
   "type": "native",
+  "origin": "official",
   "enabled": true,
   "status": "running",
   "commands": [{ "name": "status", "source": "Status", "description": "..." }],
@@ -68,8 +69,13 @@ Responses are JSON. A Satellite entry contains its manifest information, its typ
 }
 ```
 
+`origin` is `"official"` for a Satellite shipped in the StarCore repository and `"addon"` for
+one installed from elsewhere into the data dir's `addons/native` or `addons/link`, whose code
+StarCore has not verified (`docs/satellites/README.md`, "Add-ons"). Clients say so wherever
+they show an add-on.
+
 `GET /api/satellites` answers `{"satellites": [...], "catalog_revision": "..."}`. The
-revision is a hash of what every Satellite *is* - names, versions, pages, routes, icons,
+revision is a hash of what every Satellite *is* - names, versions, origins, pages, routes, icons,
 capabilities, interface revisions, enabled - and not of its live state, so a client can tell
 from it alone whether anything it cached is out of date.
 
@@ -118,11 +124,13 @@ presentational parts of its `satellite.toml`, and looks for Satellite folders th
 loaded. It never imports or reloads code:
 
 ```json
-{"revision": "...", "updated": ["Showcase"], "pending": [{"name": "Notes", "type": "native", "folder": "notes"}],
+{"revision": "...", "updated": ["Showcase"], "pending": [{"name": "Notes", "type": "native", "origin": "addon", "folder": "notes"}],
  "reload_required": [], "missing": [], "errors": []}
 ```
 
-A pending Satellite loads at the next restart. One whose name or version changed on disk
+A pending Satellite loads at the next restart. A folder whose Satellite is named like one
+already loaded, or like another one found, is never loaded: it is listed under `errors`, not
+`pending`. One whose name or version changed on disk
 needs its reload (below). One whose folder is gone keeps running until StarCore restarts.
 
 Mission Control's own files and Satellite assets are served with `Cache-Control: no-cache`

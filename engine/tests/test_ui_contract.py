@@ -712,7 +712,8 @@ class RediscoverTest(unittest.TestCase):
             f"open({str(marker)!r}, 'w').write('imported')\ndef routes():\n    return {{}}\n", encoding="utf-8")
 
         payload = self.rediscover()
-        self.assertEqual(payload["pending"], [{"name": "Newcomer", "type": "native", "folder": "newcomer"}])
+        self.assertEqual(payload["pending"], [{"name": "Newcomer", "type": "native", "origin": "official",
+                                               "folder": "newcomer"}])
         self.assertIsNone(self.engine.registry.get("Newcomer"))
         self.assertFalse(marker.exists())
         self.assertFalse(any(name.endswith(".newcomer") or ".newcomer." in name for name in sys.modules))

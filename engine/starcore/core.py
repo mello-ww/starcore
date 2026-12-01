@@ -363,7 +363,8 @@ class StarCore:
                 updated.append(name)
 
         pending = []
-        for directory, satellite_type in ((self.native_path, "native"), (self.link_path, "link")):
+        found = set()
+        for directory, satellite_type, origin in self.satellite_roots():
             if not directory.is_dir():
                 continue
             for candidate in sorted(directory.iterdir()):
@@ -374,7 +375,19 @@ class StarCore:
                 except SatelliteLoadError as error:
                     errors.append({"folder": candidate.name, "error": str(error)})
                     continue
-                pending.append({"name": manifest.name, "type": satellite_type, "folder": candidate.name})
+                # discovery skips a name already taken, so it would never load: said here,
+                # so nobody restarts expecting it
+                if self.registry.get(manifest.name) is not None:
+                    errors.append({"folder": candidate.name,
+                                   "error": f"named '{manifest.name}', like a Satellite already loaded; it will not load"})
+                    continue
+                if manifest.name.lower() in found:
+                    errors.append({"folder": candidate.name,
+                                   "error": f"named '{manifest.name}', like another Satellite found; it will not load"})
+                    continue
+                found.add(manifest.name.lower())
+                pending.append({"name": manifest.name, "type": satellite_type, "origin": origin,
+                                "folder": candidate.name})
         self.pending_satellites = pending
 
         from .api.payloads import catalog_revision
@@ -400,6 +413,7 @@ class StarCore:
         satellites = self.registry.all()
         native_count = sum(1 for satellite in satellites if satellite.type == "native")
         link_count = sum(1 for satellite in satellites if satellite.type == "link")
+        addon_count = sum(1 for satellite in satellites if satellite.origin == "addon")
 
         return {
             "engine": self.config.section("engine").get("name", "StarCore"),
@@ -409,6 +423,7 @@ class StarCore:
                 "total": len(satellites),
                 "native": native_count,
                 "link": link_count,
+                "addons": addon_count,
             },
             "commands": len(self.command_registry.all()),
             # version, channel, build number, commit and date - see build_info.py

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 
+from starcore.api.payloads import catalog_revision, describe_satellite
 from starcore.auth import AuthStore
 from starcore.core import StarCore
 
@@ -124,6 +125,58 @@ class DiscoveryTest(AddonsTestCase):
             engine.reload_satellite("Organizer")
         satellite = engine.registry.get("Organizer")
         self.assertEqual((satellite.origin, satellite.type), ("addon", "native"))
+
+
+
+class CatalogTest(AddonsTestCase):
+    def test_the_catalog_entry_says_where_a_satellite_comes_from(self):
+        engine, _ = self._engine(official=[("native", "notes", "Notes", {})],
+                                 addons=[("link", "organizer", "Organizer", {})])
+        entries = [describe_satellite(engine, satellite) for satellite in engine.registry.all()]
+        self.assertEqual({entry["name"]: entry["origin"] for entry in entries},
+                         {"Notes": "official", "Organizer": "addon"})
+
+    def test_the_origin_is_part_of_the_catalog_revision(self):
+        engine, _ = self._engine(addons=[("link", "organizer", "Organizer", {})])
+        before = catalog_revision(engine)
+        engine.registry.get("Organizer").origin = "official"
+        self.assertNotEqual(catalog_revision(engine), before)
+
+    def test_status_counts_the_addons(self):
+        engine, _ = self._engine(official=[("native", "notes", "Notes", {})],
+                                 addons=[("native", "a", "A", {}), ("link", "b", "B", {})])
+        self.assertEqual(engine.status()["satellites"], {"total": 3, "native": 2, "link": 1, "addons": 2})
+
+
+class RediscoveryTest(AddonsTestCase):
+    def test_an_addon_added_while_running_is_pending(self):
+        engine, _ = self._engine()
+        _write(engine.addons_path / "link" / "organizer", "Organizer", {})
+        result = engine.rediscover()
+        self.assertEqual(result["pending"],
+                         [{"name": "Organizer", "type": "link", "origin": "addon", "folder": "organizer"}])
+        self.assertEqual(result["errors"], [])
+
+    def test_an_official_satellite_added_while_running_is_pending_as_official(self):
+        engine, _ = self._engine()
+        _write(engine.native_path / "notes", "Notes", {})
+        self.assertEqual(engine.rediscover()["pending"],
+                         [{"name": "Notes", "type": "native", "origin": "official", "folder": "notes"}])
+
+    def test_an_addon_added_with_a_name_already_loaded_is_an_error_not_pending(self):
+        engine, _ = self._engine(official=[("native", "notes", "Notes", {})])
+        _write(engine.addons_path / "native" / "other", "NOTES", {})
+        result = engine.rediscover()
+        self.assertEqual(result["pending"], [])
+        self.assertEqual([error["folder"] for error in result["errors"]], ["other"])
+
+    def test_of_two_new_folders_with_one_name_only_the_first_is_pending(self):
+        engine, _ = self._engine()
+        _write(engine.addons_path / "native" / "a", "Dup", {})
+        _write(engine.addons_path / "link" / "b", "Dup", {})
+        result = engine.rediscover()
+        self.assertEqual([entry["folder"] for entry in result["pending"]], ["a"])
+        self.assertEqual([error["folder"] for error in result["errors"]], ["b"])
 
 
 if __name__ == "__main__":
