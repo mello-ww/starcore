@@ -25,7 +25,7 @@ class SatelliteLoader:
         self.native_path = native_path
         self.link_path = link_path
 
-    def _discover_directory(self, path: Path, satellite_type: str):
+    def _discover_directory(self, path: Path, satellite_type: str, origin: str = "official"):
         if not path.exists():
             print(f"[WARNING]: Directory {path} does not exist. Skipping discovery for {satellite_type} satellites.")
             return
@@ -38,7 +38,15 @@ class SatelliteLoader:
                 continue
 
             try:
-                satellite = self._build_satellite(satellite_dir, satellite_type)
+                # the name is checked before any of its code is imported: a Satellite
+                # named like one already loaded (an add-on named like an official one,
+                # say) never runs at all - the first discovered always wins
+                manifest = self.read_manifest(satellite_dir)
+                if self.registry.get(manifest.name) is not None:
+                    print(f"[WARNING]: the Satellite in {satellite_dir} is named '{manifest.name}', "
+                          f"like one already loaded. Skipping.")
+                    continue
+                satellite = self._build_satellite(satellite_dir, satellite_type, origin)
             except SatelliteLoadError as error:
                 print(f"[WARNING]: {error}. Skipping.")
                 continue
@@ -52,7 +60,7 @@ class SatelliteLoader:
         caller is expected to leave the existing satellite registered rather
         than lose it to a broken reload.
         """
-        return self._build_satellite(satellite.path, satellite.type)
+        return self._build_satellite(satellite.path, satellite.type, satellite.origin)
 
     def read_metadata(self, satellite_dir: Path):
         """(manifest, ui definition) read from disk exactly as discovery
@@ -97,7 +105,7 @@ class SatelliteLoader:
             print(f"[WARNING]: satellite '{manifest.name}': {problem}. That capability is not offered.")
         return manifest
 
-    def _build_satellite(self, satellite_dir: Path, satellite_type: str) -> Satellite:
+    def _build_satellite(self, satellite_dir: Path, satellite_type: str, origin: str = "official") -> Satellite:
         manifest = self.read_manifest(satellite_dir)
 
         config_path = satellite_dir / "config.toml"
@@ -118,14 +126,18 @@ class SatelliteLoader:
             path=config_path,
             defaults_path=defaults_path,
         )
-        package = f"satellites.{satellite_type}.{satellite_dir.name}"
+        # an add-on's modules live apart from the official ones', so an add-on folder
+        # named like an official one can never shadow or be shadowed by its modules
+        root = "addons" if origin == "addon" else "satellites"
+        package = f"{root}.{satellite_type}.{satellite_dir.name}"
         register_package(package, satellite_dir)
         state_provider = self._load_state_provider(satellite_dir, package, manifest.name)
         routes = self._load_routes(satellite_dir, package, manifest.name)
         page = self._load_page(satellite_dir)
         lifecycle = self._load_lifecycle(satellite_dir, package, manifest.name)
         ui = ui_contract.load_definition(satellite_dir, manifest.name, manifest.provides, manifest.icons)
-        return Satellite(manifest, config, satellite_type, satellite_dir, state_provider, routes, page, lifecycle, ui)
+        return Satellite(manifest, config, satellite_type, satellite_dir, state_provider, routes, page, lifecycle, ui,
+                         origin=origin)
 
     def _load_state_provider(self, satellite_dir: Path, package: str, satellite_name: str):
         state_path = satellite_dir / "state.py"

@@ -61,6 +61,10 @@ class StarCore:
         self.registry = SatelliteRegistry()
         self.native_path = BASE_DIR / "satellites" / "native"
         self.link_path = BASE_DIR / "satellites" / "link"
+        # add-ons: Satellites installed from elsewhere, outside the checkout, in
+        # addons/native and addons/link of the data dir - discovered after the
+        # repository's own (docs/satellites/README.md, "Add-ons")
+        self.addons_path = runtime_paths.data_dir() / "addons"
         self.loader = SatelliteLoader(self.registry, self.native_path, self.link_path)
         self.command_registry = CommandRegistry()
         self.command_loader = CommandLoader(
@@ -163,8 +167,16 @@ class StarCore:
         self._loaded = True
 
         print("Discovering satellites...")
-        self.loader._discover_directory(self.native_path, "native")
-        self.loader._discover_directory(self.link_path, "link")
+        for satellite_type in ("native", "link"):
+            try:
+                (self.addons_path / satellite_type).mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                print(f"[WARNING]: the add-ons folder {self.addons_path / satellite_type} could not be "
+                      f"created ({error}). No add-on of that type is loaded.")
+        for directory, satellite_type, origin in self.satellite_roots():
+            if origin == "addon" and not directory.is_dir():
+                continue  # already warned above
+            self.loader._discover_directory(directory, satellite_type, origin)
         print(f"Satellites discovered: {len(self.registry.all())}")
         for satellite in self.registry.all():
             print(f"- {satellite.manifest.name} v{satellite.manifest.version} ({satellite.type})")
@@ -292,6 +304,16 @@ class StarCore:
                 error = f"reloaded but could not start: {message}"
 
         return {"satellite": reloaded, "error": error}
+
+    def satellite_roots(self) -> list:
+        """(folder, type, origin) of every place Satellites are discovered from, in
+        discovery order: the repository's own first, then the add-ons."""
+        return [
+            (self.native_path, "native", "official"),
+            (self.link_path, "link", "official"),
+            (self.addons_path / "native", "native", "addon"),
+            (self.addons_path / "link", "link", "addon"),
+        ]
 
     def rediscover(self) -> dict:
         """Refreshes Satellite *metadata* from disk; never loads or reloads code.

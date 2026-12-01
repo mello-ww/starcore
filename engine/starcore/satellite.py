@@ -6,10 +6,13 @@ from .satellite_config import SatelliteConfig
 class Satellite:
     def __init__(self, manifest: SatelliteManifest, config: SatelliteConfig, satellite_type: str, path: Path,
                  state_provider=None, routes: dict = None, page: dict = None, lifecycle: dict = None,
-                 ui=None):
+                 ui=None, origin: str = "official"):
         self.manifest = manifest
         self.config = config
         self.type = satellite_type
+        # "official" (shipped in the StarCore repository) or "addon" (installed from
+        # elsewhere into the data dir's addons/ folder, its code not verified by StarCore)
+        self.origin = origin
         self.path = path
         self.state_provider = state_provider
         self.routes = routes or {}
