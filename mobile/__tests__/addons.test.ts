@@ -25,7 +25,7 @@ describe('add-on install', () => {
     expect(describeInstall(502, null)).toBe('Sending the add-on failed (status 502).');
   });
 
-  it("builds the endpoint's address with the file's name", () => {
-    expect(installUrl('http://h', 'a b.zip')).toBe('http://h/api/catalog/addons?name=a%20b.zip');
+  it("builds the endpoint's address", () => {
+    expect(installUrl('http://h')).toBe('http://h/api/catalog/addons');
   });
 });

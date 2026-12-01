@@ -407,24 +407,51 @@ class StarCore:
 
     def receive_package(self, zip_path: Path) -> dict:
         """A zip sent from a client (POST /api/catalog/addons): checked now, then moved to
-        addons/<folder>.zip, replacing one already waiting, to be installed at the next start.
-        Raises PackageError (PackageConflict for a name or folder taken)."""
+        addons/<folder>.zip, to be installed at the next start. It replaces a zip of the same
+        add-on already waiting there, never one of another add-on dropped under that file name
+        (then it takes <folder>-2.zip, and so on). Raises PackageError (PackageConflict for a
+        name or folder taken), or OSError when the add-ons folder cannot be written."""
         info = self.check_package(zip_path)
         update = (self.addons_path / info.type / info.folder).exists()
-        os.replace(zip_path, self.addons_path / f"{info.folder}.zip")
+        destination = self.addons_path / f"{info.folder}.zip"
+        number = 1
+        while destination.exists() and not self._same_addon(destination, info):
+            number += 1
+            destination = self.addons_path / f"{info.folder}-{number}.zip"
+        os.replace(zip_path, destination)
         return {"name": info.name, "version": info.version, "type": info.type, "folder": info.folder,
                 "update": update}
+
+    @staticmethod
+    def _same_addon(zip_path: Path, info: PackageInfo) -> bool:
+        try:
+            return addon_packages.inspect(zip_path).name.lower() == info.name.lower()
+        except PackageError:
+            return False
+
+    def _already_installed(self, zip_path: Path, info: PackageInfo) -> bool:
+        """Whether this very zip is the one its folder was unpacked from: a zip installed whose
+        move to packages/ failed is not installed again at every start."""
+        recorded = addon_packages.installed_digest(self.addons_path / info.type / info.folder)
+        try:
+            return recorded is not None and recorded == addon_packages.digest(zip_path)
+        except OSError:
+            return False
 
     def apply_packages(self):
         """Installs every zip waiting in addons/: checked again, unpacked into
         addons/<type>/<folder>, then kept, unchanged, as addons/packages/<folder>.zip. One
         StarCore refuses stays where it is, with a warning. start() runs this before discovery;
         nothing else does, so no file is ever replaced under loaded code."""
+        # what an unpack or an upload cut short left behind (nothing is staged yet at this point)
+        addon_packages.clear_staging(self.addons_path / ".staging")
         for zip_path in self.waiting_packages():
             try:
                 info = self.check_package(zip_path)
-                addon_packages.unpack(zip_path, info, self.addons_path / info.type / info.folder,
-                                      self.addons_path / ".staging")
+                if not self._already_installed(zip_path, info):
+                    addon_packages.unpack(zip_path, info, self.addons_path / info.type / info.folder,
+                                          self.addons_path / ".staging")
+                    print(f"Installed the add-on {info.name} {info.version} ({info.type}) from {zip_path.name}.")
             except (PackageError, OSError) as error:
                 # never stops the start, as an add-ons folder that cannot be made does not
                 print(f"[WARNING]: the add-on zip {zip_path.name} was not installed: {error}. It stays in "
@@ -435,9 +462,8 @@ class StarCore:
                 packages.mkdir(exist_ok=True)
                 os.replace(zip_path, packages / f"{info.folder}.zip")
             except OSError as error:
-                print(f"[WARNING]: the add-on {info.name} was installed, but its zip could not be moved to "
-                      f"{self.addons_path / 'packages'} ({error}).")
-            print(f"Installed the add-on {info.name} {info.version} ({info.type}) from {zip_path.name}.")
+                print(f"[WARNING]: the add-on {info.name} is installed, but its zip could not be moved to "
+                      f"{self.addons_path / 'packages'} ({error}); it stays waiting, and is not unpacked again.")
 
     def rediscover(self) -> dict:
         """Refreshes Satellite *metadata* from disk; never loads or reloads code.
@@ -532,6 +558,8 @@ class StarCore:
             except PackageError as error:
                 errors.append({"folder": zip_path.name, "error": str(error)})
                 continue
+            if self._already_installed(zip_path, info):
+                continue  # installed already; only its move to packages/ failed
             pending.append({"name": info.name, "type": info.type, "origin": "addon", "folder": info.folder,
                             "package": zip_path.name,
                             "update": (self.addons_path / info.type / info.folder).exists()})

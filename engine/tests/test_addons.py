@@ -407,6 +407,29 @@ class PackagesTest(AddonsTestCase):
         self.assertIn("addons/data/music_organizer", errors["organizer.zip"])  # another folder: moved by hand
         self.assertIn("addons/data/notes", errors["notes.zip"])  # the same folder: its settings stay
 
+    def test_leftovers_in_staging_are_cleared_at_start(self):
+        def leftovers(directory):
+            staging = directory / "addons" / ".staging"
+            (staging / "organizer-1234").mkdir(parents=True)
+            (staging / "upload-abcd.zip").write_bytes(b"partial")
+
+        engine, _ = self._engine(prepare=leftovers)
+        staging = engine.addons_path / ".staging"
+        self.assertEqual(list(staging.iterdir()) if staging.is_dir() else [], [])
+
+    def test_a_zip_that_cannot_be_kept_is_not_installed_again(self):
+        def block_packages(directory):
+            (directory / "addons" / "packages").write_text("", encoding="utf-8")  # a file, not a folder
+
+        engine, output = self._engine(prepare=block_packages, zips=[("organizer.zip", "Organizer", "link", {})])
+        self.assertIsNotNone(engine.registry.get("Organizer"))
+        self.assertIn("[WARNING]", output)
+        sentinel = engine.addons_path / "link" / "organizer" / "sentinel.txt"
+        sentinel.write_text("", encoding="utf-8")
+        self._apply(engine)
+        self.assertTrue(sentinel.exists())  # the same zip is not unpacked a second time
+        self.assertEqual(engine.rediscover()["pending"], [])
+
     def test_a_waiting_zip_is_pending(self):
         engine, _ = self._engine()
         _zip(engine.addons_path / "organizer-1.0.zip", "Organizer")
@@ -432,7 +455,7 @@ class PackagesTest(AddonsTestCase):
 class UploadTest(AddonsTestCase):
     """POST /api/catalog/addons: a zip sent from a client, checked at once, waiting for a restart."""
 
-    ENDPOINT = "/api/catalog/addons?name=organizer.zip"
+    ENDPOINT = "/api/catalog/addons"
 
     def _server(self, administrator=True, **kwargs):
         """An engine with Mission Control and, unless administrator=False, its administrator
@@ -512,6 +535,34 @@ class UploadTest(AddonsTestCase):
             time.sleep(0.05)
         time.sleep(0.2)  # long enough for a file the server would still write
         self.assertEqual(self._left(engine), [])
+
+    def test_a_sent_zip_never_replaces_a_waiting_zip_of_another_addon(self):
+        engine = self._server()
+        _zip(engine.addons_path / "organizer.zip", "Other")  # dropped by hand while StarCore runs
+        status, payload = self._post(engine, self._organizer())
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(sorted(entry["name"] for entry in engine.rediscover()["pending"]), ["Organizer", "Other"])
+
+    def test_an_addons_folder_that_cannot_be_written_is_a_sentence(self):
+        def block_staging(directory):
+            (directory / "addons").mkdir(parents=True, exist_ok=True)
+            (directory / "addons" / ".staging").write_text("", encoding="utf-8")
+
+        engine = self._server(prepare=block_staging)
+        status, payload = self._post(engine, self._organizer())
+        self.assertEqual(status, 500)
+        self.assertIn("add-ons folder", payload["error"])
+
+    def test_a_client_that_stalls_on_a_zip_too_large_is_answered(self):
+        engine = self._server()
+        with mock.patch.object(addon_packages, "MAX_UPLOAD", 10), \
+                mock.patch("starcore.api.server.RAW_BODY_TIMEOUT", 0.5), \
+                socket.create_connection(("127.0.0.1", engine.api.port), timeout=5) as connection:
+            connection.sendall(b"POST " + self.ENDPOINT.encode() + b" HTTP/1.1\r\nHost: localhost\r\n"
+                               b"Content-Type: application/zip\r\nContent-Length: 100\r\n"
+                               + f"Authorization: Bearer {self.session}\r\n\r\n".encode() + b"x" * 20)
+            answer = connection.recv(64)  # a server still reading the body times this out
+        self.assertIn(b" 413 ", answer)
 
     def test_a_zip_sent_before_an_administrator_exists_is_refused(self):
         engine = self._server(administrator=False)  # a local client is otherwise let through before setup

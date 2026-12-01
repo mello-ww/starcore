@@ -30,6 +30,8 @@ CATALOG_ENDPOINT = "/api/catalog"
 REDISCOVER_ENDPOINT = "/api/catalog/rediscover"
 # an add-on's zip, sent to be installed at the next start (StarCore.receive_package)
 ADDONS_ENDPOINT = "/api/catalog/addons"
+# said when a zip cannot be stored, with no path of the server in it
+ADDONS_UNWRITABLE = "StarCore could not store the zip in its add-ons folder; check that its account can write there"
 DEVICES_ENDPOINT = "/api/auth/devices"
 WRITE_ENDPOINTS = ("/api/commands/execute", "/api/shutdown", "/api/restart", REDISCOVER_ENDPOINT, ADDONS_ENDPOINT,
                    "/api/auth/setup", "/api/auth/login", "/api/auth/logout", "/api/auth/sessions/revoke",
@@ -521,28 +523,35 @@ class RequestHandler(BaseHTTPRequestHandler):
         if length is None:
             return  # a clean error response was already sent
         raw = RawBody(self.rfile, length)
-        # an administrator's session only: before the first account exists the API lets a local
-        # client through, and a zip is code that would run at the next start
-        token = AuthStore.token_from_request(self.headers.get("Cookie", ""), self.headers.get("Authorization", ""))
-        if not engine.auth.validate_session(token):
-            self._drain_unread(raw)
-            self._send_json({"error": "sign in to install an add-on"}, status=401)
-            return
-        if length > addon_packages.MAX_UPLOAD:
-            self._drain_unread(raw)
-            self._send_json({"error": f"the zip is larger than {addon_packages.MAX_UPLOAD // (1024 * 1024)} MB"},
-                            status=413)
-            return
-
-        staging = engine.addons_path / ".staging"
-        upload = staging / f"upload-{secrets.token_hex(8)}.zip"
-        # a client that goes silent mid-body would otherwise hold this thread
+        # a client that goes silent mid-body would otherwise hold this thread, while the body is
+        # stored and while what is left of it is drained before an early answer
         self.connection.settimeout(RAW_BODY_TIMEOUT)
+        upload = None
         try:
-            staging.mkdir(parents=True, exist_ok=True)
-            with open(upload, "wb") as file:
-                while chunk := raw.read(FILE_CHUNK):
-                    file.write(chunk)
+            # an administrator's session only: before the first account exists the API lets a
+            # local client through, and a zip is code that would run at the next start
+            token = AuthStore.token_from_request(self.headers.get("Cookie", ""), self.headers.get("Authorization", ""))
+            if not engine.auth.validate_session(token):
+                self._drain_unread(raw)
+                self._send_json({"error": "sign in to install an add-on"}, status=401)
+                return
+            if length > addon_packages.MAX_UPLOAD:
+                self._drain_unread(raw)
+                self._send_json({"error": f"the zip is larger than {addon_packages.MAX_UPLOAD // (1024 * 1024)} MB"},
+                                status=413)
+                return
+
+            staging = engine.addons_path / ".staging"
+            upload = staging / f"upload-{secrets.token_hex(8)}.zip"
+            try:
+                staging.mkdir(parents=True, exist_ok=True)
+                with open(upload, "wb") as file:
+                    while chunk := raw.read(FILE_CHUNK):
+                        file.write(chunk)
+            except OSError:
+                self._drain_unread(raw)
+                self._send_json({"error": ADDONS_UNWRITABLE}, status=500)
+                return
             if not raw.finished:
                 self.close_connection = True
                 try:
@@ -556,11 +565,17 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(error)}, status=409)
             except addon_packages.PackageError as error:
                 self._send_json({"error": str(error)}, status=400)
+            except OSError:
+                self._send_json({"error": ADDONS_UNWRITABLE}, status=500)
             else:
                 self._send_json(answer)
         finally:
             self.connection.settimeout(None)
-            upload.unlink(missing_ok=True)
+            if upload is not None:
+                try:
+                    upload.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def _drain_unread(self, raw: RawBody):
         """A route that answers before it has read the whole body (a conflict, a refusal, a write

@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest import mock
 import hashlib
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -87,6 +88,30 @@ class InspectTest(PackagesTestCase):
         self.refused(self.zip({"satellite.toml": MANIFEST, "SATELLITE.TOML": other}), "case")
         self.refused(self.zip({"satellite.toml": MANIFEST, "lib/A.py": "", "lib/a.py": ""}, name="b.zip"), "case")
 
+    def test_device_names_windows_also_keeps_are_refused(self):
+        for device in ("lib/COM¹.txt", "lib/LPT².py", "lib/CONIN$", "lib/conout$.txt"):
+            with self.subTest(device=device):
+                self.refused(self.zip({"satellite.toml": MANIFEST, device: ""}, name="device.zip"), "unsafe")
+
+    def test_device_names_outside_the_satellites_folder_are_not_its_business(self):
+        path = self.zip({"repo/aux/notes.md": "", "repo/con.py": "", "repo/satellite/satellite.toml": MANIFEST})
+        self.assertEqual(inspect(path).root, "repo/satellite/")
+
+    def test_a_marker_inside_the_zip_is_refused(self):
+        self.refused(self.zip({"satellite.toml": MANIFEST, ".starcore-package/x": ""}), ".starcore-package")
+        self.refused(self.zip({"satellite.toml": MANIFEST, ".STARCORE-PACKAGE": ""}, name="b.zip"),
+                     ".starcore-package")
+
+    def test_a_manifest_too_large_is_refused(self):
+        path = self.zip({"satellite.toml": MANIFEST + "# padding\n" * 20})
+        with mock.patch.object(addon_packages, "MAX_MANIFEST", 100):
+            self.refused(path, "satellite.toml")
+
+    def test_a_refusal_never_names_a_path_of_the_server(self):
+        with self.assertRaises(PackageError) as caught:
+            inspect(self.directory / "missing" / "organizer.zip")
+        self.assertNotIn(self.directory.name, str(caught.exception))
+
     def test_a_link_entry_is_refused(self):
         link = zipfile.ZipInfo("lib/link")
         link.create_system = 3
@@ -155,6 +180,74 @@ class UnpackTest(PackagesTestCase):
         self.assertEqual([item.name for item in target.iterdir()], ["old.py"])
         self.assertEqual((target / "old.py").read_text(encoding="utf-8"), "kept")
         self.assertEqual(list((self.directory / "staging").iterdir()), [])
+
+    def test_a_config_toml_in_any_case_is_not_unpacked(self):
+        path = self.zip({"satellite.toml": MANIFEST, "Config.TOML": "secret = 1\n"})
+        target = self.directory / "organizer"
+        unpack(path, inspect(path), target, self.directory / "staging")
+        self.assertEqual(sorted(item.name for item in target.iterdir()), [MARKER, "satellite.toml"])
+
+    def test_a_failed_replace_names_no_path_of_the_server(self):
+        target = self.directory / "organizer"
+        target.mkdir()
+        path = self.zip({"satellite.toml": MANIFEST})
+        info = inspect(path)
+        denied = OSError(13, "Access is denied", str(target))
+        with mock.patch.object(addon_packages.os, "replace", side_effect=denied), \
+                self.assertRaises(PackageError) as caught:
+            unpack(path, info, target, self.directory / "staging")
+        self.assertNotIn(self.directory.name, str(caught.exception))
+        self.assertIn("left as it was", str(caught.exception))
+
+    def test_a_swap_that_cannot_put_the_old_folder_back_says_so(self):
+        target = self.directory / "organizer"
+        target.mkdir()
+        (target / "old.py").write_text("kept", encoding="utf-8")
+        path = self.zip({"satellite.toml": MANIFEST})
+        info = inspect(path)
+        real_replace = addon_packages.os.replace
+        calls = []
+
+        def replace(source, destination):
+            calls.append(source)
+            if len(calls) == 1:  # the installed folder set aside: works
+                return real_replace(source, destination)
+            raise OSError(13, "Access is denied")  # the new one in place, then the old one back: fail
+
+        with mock.patch.object(addon_packages.os, "replace", side_effect=replace), \
+                self.assertRaises(PackageError) as caught:
+            unpack(path, info, target, self.directory / "staging")
+        self.assertIn("could not be put back", str(caught.exception))
+        self.assertNotIn("left as it was", str(caught.exception))
+        aside = [item for item in (self.directory / "staging").iterdir() if item.name.endswith("-old")]
+        self.assertEqual([(item / "old.py").read_text(encoding="utf-8") for item in aside], ["kept"])
+
+    def test_clearing_staging_removes_leftovers_but_never_through_a_link(self):
+        staging = self.directory / "staging"
+        (staging / "organizer-1234").mkdir(parents=True)
+        (staging / "organizer-1234" / "x.py").write_text("", encoding="utf-8")
+        (staging / "upload-abcd.zip").write_bytes(b"partial")
+        outside = self.directory / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_text("kept", encoding="utf-8")
+        try:
+            if os.name == "nt":
+                import _winapi
+                _winapi.CreateJunction(str(outside), str(staging / "linked"))
+            else:
+                os.symlink(outside, staging / "linked", target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f"no link could be made here ({error})")
+        addon_packages.clear_staging(staging)
+        self.assertEqual(list(staging.iterdir()), [])
+        self.assertEqual((outside / "keep.txt").read_text(encoding="utf-8"), "kept")
+
+    def test_the_installed_digest_is_the_zips(self):
+        path = self.zip({"satellite.toml": MANIFEST})
+        target = self.directory / "organizer"
+        unpack(path, inspect(path), target, self.directory / "staging")
+        self.assertEqual(addon_packages.installed_digest(target), addon_packages.digest(path))
+        self.assertIsNone(addon_packages.installed_digest(self.directory / "missing"))
 
     def test_is_packaged_is_false_without_the_marker(self):
         folder = self.directory / "organizer"

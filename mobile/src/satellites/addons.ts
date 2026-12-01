@@ -4,9 +4,9 @@
  * (POST /api/catalog/addons; docs/satellites/README.md, "Add-ons").
  */
 
-/** The address a picked zip is streamed to; the file's name only shows in the server's messages. */
-export function installUrl(baseUrl: string, fileName: string): string {
-  return `${baseUrl}/api/catalog/addons?name=${encodeURIComponent(fileName)}`;
+/** The address a picked zip is streamed to. */
+export function installUrl(baseUrl: string): string {
+  return `${baseUrl}/api/catalog/addons`;
 }
 
 /** What the person reads after sending: what will be installed and that a restart does it, or why not. */

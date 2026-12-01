@@ -32,11 +32,14 @@ MAX_UNPACKED = 500 * 1024 * 1024
 # the largest zip the API receives (StarCore.receive_package)
 MAX_UPLOAD = 200 * 1024 * 1024
 MANIFEST = "satellite.toml"
+# a satellite.toml is a few lines: one larger is not read into memory
+MAX_MANIFEST = 1024 * 1024
 TYPES = ("native", "link")
 REQUIRED_KEYS = ("name", "version", "author", "description")
 # names Windows keeps for devices, with or without an extension: a file so named would not
-# be a file at all
-RESERVED = {"con", "prn", "aux", "nul", *(f"com{n}" for n in range(1, 10)), *(f"lpt{n}" for n in range(1, 10))}
+# be a file at all (the superscript digits and the console's two names included)
+RESERVED = {"con", "prn", "aux", "nul", "conin$", "conout$",
+            *(f"{port}{digit}" for port in ("com", "lpt") for digit in "123456789\u00b9\u00b2\u00b3")}
 _MB = 1024 * 1024
 _CHUNK = 64 * 1024
 # what reading a damaged zip can raise, beyond OSError
@@ -72,14 +75,27 @@ def folder_for(name: str) -> str:
     return folder
 
 
+def _reason(error: BaseException) -> str:
+    """What went wrong, without the paths an OSError names: they are the server's own, and a
+    refusal reaches the client."""
+    if isinstance(error, OSError):
+        return error.strerror or type(error).__name__
+    return str(error)
+
+
+def _reserved(relative: str) -> bool:
+    """Whether a path inside the Satellite's folder names a Windows device. Checked only there:
+    what the zip holds outside that folder is never written."""
+    return any(part.split(".")[0].lower() in RESERVED for part in relative.split("/") if part)
+
+
 def _entry_name(entry: zipfile.ZipInfo) -> str:
     """The entry's name, checked: one that could land outside the add-on's folder, or that the
     file system would not take as a plain file, raises PackageError."""
     name = entry.filename.replace("\\", "/")
     parts = [part for part in name.split("/") if part not in ("", ".")]
     unsafe = (name.startswith("/") or ":" in name or not parts
-              or any(part == ".." or part.endswith((".", " ")) or part.split(".")[0].lower() in RESERVED
-                     for part in parts))
+              or any(part == ".." or part.endswith((".", " ")) for part in parts))
     if unsafe:
         raise PackageError(f"the zip holds an unsafe path ('{entry.filename}')")
     if stat.S_ISLNK(entry.external_attr >> 16):
@@ -93,7 +109,7 @@ def _open(zip_path: Path) -> zipfile.ZipFile:
     try:
         return zipfile.ZipFile(zip_path)
     except (OSError, *_ZIP_ERRORS) as error:
-        raise PackageError(f"this is not a zip file StarCore can read ({error})") from error
+        raise PackageError(f"this is not a zip file StarCore can read ({_reason(error)})") from error
 
 
 def inspect(zip_path: Path) -> PackageInfo:
@@ -123,10 +139,25 @@ def inspect(zip_path: Path) -> PackageInfo:
             found = ", ".join(f"'{name}'" for name, _ in manifests)
             raise PackageError(f"the zip holds more than one {MANIFEST} ({found}): it must hold one Satellite")
         name, entry = manifests[0]
+        root = name[:-len(MANIFEST)]
+        for other in names:
+            if not other.startswith(root):
+                continue
+            relative = other[len(root):]
+            if _reserved(relative):
+                raise PackageError(f"the zip holds an unsafe path ('{other}'): a name Windows keeps for a device")
+            if relative.split("/")[0].lower() == MARKER:
+                raise PackageError(f"the zip holds {MARKER}, which StarCore writes itself")
+        if entry.file_size > MAX_MANIFEST:
+            raise PackageError(f"its {MANIFEST} is larger than {MAX_MANIFEST // 1024} KB")
         try:
-            data = tomllib.loads(archive.read(entry).decode("utf-8"))
+            with archive.open(entry) as file:
+                text = file.read(MAX_MANIFEST + 1)
+            if len(text) > MAX_MANIFEST:
+                raise PackageError(f"its {MANIFEST} is larger than {MAX_MANIFEST // 1024} KB")
+            data = tomllib.loads(text.decode("utf-8"))
         except (UnicodeDecodeError, tomllib.TOMLDecodeError, *_ZIP_ERRORS) as error:
-            raise PackageError(f"its {MANIFEST} cannot be read ({error})") from error
+            raise PackageError(f"its {MANIFEST} cannot be read ({_reason(error)})") from error
 
     for key in REQUIRED_KEYS:
         if not isinstance(data.get(key), str) or not data[key].strip():
@@ -134,7 +165,7 @@ def inspect(zip_path: Path) -> PackageInfo:
     if data.get("type") not in TYPES:
         raise PackageError(f'its {MANIFEST} must say type = "native" or type = "link"')
     return PackageInfo(name=data["name"], version=data["version"], type=data["type"],
-                       folder=folder_for(data["name"]), root=name[:-len(MANIFEST)])
+                       folder=folder_for(data["name"]), root=root)
 
 
 def is_link(path: Path) -> bool:
@@ -147,9 +178,43 @@ def is_packaged(folder: Path) -> bool:
     return folder.is_dir() and not is_link(folder) and (folder / MARKER).is_file()
 
 
-def _digest(zip_path: Path) -> str:
+def digest(zip_path: Path) -> str:
+    """The zip's SHA-256, as the marker of the folder unpacked from it records it."""
     with open(zip_path, "rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def installed_digest(folder: Path):
+    """The SHA-256 of the zip `folder` was unpacked from, or None when it was not."""
+    if not is_packaged(folder):
+        return None
+    try:
+        recorded = json.loads((folder / MARKER).read_text(encoding="utf-8")).get("sha256")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return recorded if isinstance(recorded, str) else None
+
+
+def clear_staging(staging: Path):
+    """Empties the staging folder of what an unpack or an upload cut short left there (a start
+    runs this before anything is staged). A link found there is removed itself, never what it
+    points to."""
+    if not staging.is_dir() or is_link(staging):
+        return
+    for item in staging.iterdir():
+        try:
+            if is_link(item):
+                try:
+                    os.unlink(item)
+                except OSError:
+                    os.rmdir(item)  # a junction, or a link to a folder on Windows
+            elif item.is_dir():
+                shutil.rmtree(item, ignore_errors=True)
+            else:
+                item.unlink()
+        except OSError as error:
+            print(f"[WARNING]: {item.name} in the add-ons' staging folder could not be removed "
+                  f"({_reason(error)}).")
 
 
 def _extract(zip_path: Path, info: PackageInfo, into: Path):
@@ -163,7 +228,7 @@ def _extract(zip_path: Path, info: PackageInfo, into: Path):
             if entry.is_dir() or not name.startswith(info.root):
                 continue
             relative = name[len(info.root):]
-            if relative in ("config.toml", MARKER):
+            if relative.lower() in ("config.toml", MARKER):
                 continue
             destination = into.joinpath(*relative.split("/"))
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -173,7 +238,7 @@ def _extract(zip_path: Path, info: PackageInfo, into: Path):
                     if written > MAX_UNPACKED:
                         raise PackageError(f"the zip would take more than {MAX_UNPACKED // _MB} MB once unpacked")
                     sink.write(chunk)
-    (into / MARKER).write_text(json.dumps({"package": f"{info.folder}.zip", "sha256": _digest(zip_path)}),
+    (into / MARKER).write_text(json.dumps({"package": f"{info.folder}.zip", "sha256": digest(zip_path)}),
                                encoding="utf-8")
 
 
@@ -196,7 +261,7 @@ def unpack(zip_path: Path, info: PackageInfo, target: Path, staging: Path) -> No
         raise
     except (OSError, *_ZIP_ERRORS) as error:
         shutil.rmtree(fresh, ignore_errors=True)
-        raise PackageError(f"the zip could not be unpacked ({error})") from error
+        raise PackageError(f"the zip could not be unpacked ({_reason(error)})") from error
 
     moved_aside = False
     try:
@@ -206,12 +271,19 @@ def unpack(zip_path: Path, info: PackageInfo, target: Path, staging: Path) -> No
         target.parent.mkdir(parents=True, exist_ok=True)
         os.replace(fresh, target)
     except OSError as error:
+        put_back = not moved_aside
         if moved_aside and not target.exists():
             try:
                 os.replace(aside, target)
+                put_back = True
             except OSError:
                 pass
         shutil.rmtree(fresh, ignore_errors=True)
-        raise PackageError(f"the installed add-on could not be replaced ({error}); it is left as it was") from error
+        if not put_back:
+            raise PackageError(f"the installed add-on could not be replaced ({_reason(error)}), and could not "
+                               f"be put back: it was set aside as {aside.name} in the add-ons' staging folder; "
+                               f"the zip stays waiting for the next start") from error
+        raise PackageError(f"the installed add-on could not be replaced ({_reason(error)}); it is left as it "
+                           f"was") from error
     if moved_aside:
         shutil.rmtree(aside, ignore_errors=True)

@@ -20,7 +20,7 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   use a disposable data dir.
 - **Installing an add-on from a zip.** Mission Control's Satellites page and the Android app's
   Satellites list have an **Install add-on** button (needs a new APK): the owner picks a `.zip`,
-  reads the add-on warning and confirms, and `POST /api/catalog/addons` checks it at once and
+  reads the add-on warning and confirms, and `POST /api/catalog/addons` (an administrator's session only) checks it at once and
   leaves it waiting; a zip dropped in the data dir's `addons/` waits the same way. At the next
   start StarCore unpacks the one Satellite the zip holds (its manifest's `type` says native or
   link) into `addons/<type>/<folder>/` and keeps the zip intact in `addons/packages/`; a newer

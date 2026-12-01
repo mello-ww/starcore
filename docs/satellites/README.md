@@ -426,17 +426,19 @@ zip as pending (`"update": true` when it replaces an add-on installed from a zip
   `addons/<type>/<folder>/`, the folder named after the Satellite (lower case, anything but
   letters, digits and underscores made `_`: `MusicOrganizer` gives `musicorganizer`), and
   moves the zip, unchanged, to `addons/packages/<folder>.zip`. The unpacked folder holds a
-  `.starcore-package` file naming that zip and its SHA-256. A `config.toml` inside the zip is
-  not unpacked.
+  `.starcore-package` file naming that zip and its SHA-256. A `config.toml` inside the zip (in
+  any case) is not unpacked. If the zip cannot be moved to `packages/`, it stays waiting but is
+  not unpacked again: its SHA-256 is the installed one.
 - **Updates.** A newer zip of the same add-on replaces its code entirely at the next start;
   its settings and data stay. Of two zips of one add-on waiting together, the newest wins.
-  The new code is unpacked beside the old first, so a failure leaves the installed add-on
-  as it was.
+  The new code is unpacked beside the old first, in `addons/.staging/` (emptied at every
+  start), so a failure leaves the installed add-on as it was.
 - **Refused**, with a sentence saying why (the zip stays where it was dropped, and the log and
   rediscovery's `errors` say why): not a zip, encrypted, an entry with an absolute path, a
-  drive, a `..` part, a name Windows reserves (`CON`, `NUL`...) or a link; more than 10,000
+  drive, a `..` part, or a link; inside the Satellite's folder, a name Windows keeps for a device
+  (`CON`, `NUL`, `COM1`, `CONIN$`...) or a `.starcore-package` of its own; more than 10,000
   entries or 500 MB once unpacked; a sent zip over 200 MB; no `satellite.toml`, more than one,
-  or no valid `type`; a name taken by an official Satellite or another add-on; a folder that
+  one over 1 MB, or no valid `type`; a name taken by an official Satellite or another add-on; a folder that
   is already there but was not installed from a zip (copied or linked by hand): remove it first;
   a zip of another add-on whose name gives the same folder (`My-Addon` and `my addon`); two
   entries that differ only by case (one file on Windows).

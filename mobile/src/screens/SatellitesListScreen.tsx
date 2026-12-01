@@ -113,7 +113,7 @@ export function SatellitesListScreen({navigation}: Props) {
     setInstallMessage(`Sending ${file.name}…`);
     try {
       const answer = await uploadFile(file, {
-        uri: installUrl(activeServer.baseUrl, file.name),
+        uri: installUrl(activeServer.baseUrl),
         headers: sessionToken ? {Authorization: `Bearer ${sessionToken}`} : {},
       });
       setInstallMessage(describeInstall(answer.status, answer.payload));

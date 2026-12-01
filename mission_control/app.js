@@ -1525,7 +1525,7 @@ async function handleInstallAddon() {
     output.textContent = `Sending ${file.name}...`;
     output.hidden = false;
     try {
-        const response = await fetch(`${ADDONS_ENDPOINT}?name=${encodeURIComponent(file.name)}`, {
+        const response = await fetch(ADDONS_ENDPOINT, {
             method: "POST",
             headers: { "Content-Type": "application/zip", Accept: "application/json" },
             body: file,

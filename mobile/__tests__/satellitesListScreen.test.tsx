@@ -182,7 +182,7 @@ describe('SatellitesListScreen', () => {
     expect(alert).toHaveBeenCalled();
     expect(uploadFile).toHaveBeenCalledWith(
       {uri: 'content://x', name: 'organizer.zip', size: 10},
-      {uri: 'http://h/api/catalog/addons?name=organizer.zip', headers: {Authorization: 'Bearer tok'}},
+      {uri: 'http://h/api/catalog/addons', headers: {Authorization: 'Bearer tok'}},
     );
     expect(texts(tree)).toContain('Organizer 1.0.0 (link add-on) is ready. Restart StarCore to install it.');
     alert.mockRestore();
