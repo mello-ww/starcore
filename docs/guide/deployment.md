@@ -377,7 +377,7 @@ What actually lives there:
 ```
 
 `addons/native` and `addons/link` are the one exception to "created lazily": StarCore creates
-them, empty, when it starts, so it is plain where an add-on goes (`docs/satellites/README.md`,
+them, empty, when it starts (not when an offline command only reads), so it is plain where an add-on goes (`docs/satellites/README.md`,
 "Add-ons"). On a Linux service whose `STARCORE_DATA_DIR` is `/var/lib/starcore`, an add-on is
 a folder under `/var/lib/starcore/addons/native/` or `/var/lib/starcore/addons/link/`, owned by
 the service's user; that directory is already writable by the service. If the folders cannot

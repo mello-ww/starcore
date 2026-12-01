@@ -5,6 +5,7 @@ addons/link, discovered after the repository's own, marked with their origin
 from contextlib import redirect_stdout
 from pathlib import Path
 import io
+import json
 import shutil
 import sys
 import tempfile
@@ -42,9 +43,10 @@ def _forget_modules(directory: Path):
 
 
 class AddonsTestCase(unittest.TestCase):
-    def _engine(self, official=(), addons=(), addons_path=None):
+    def _engine(self, official=(), addons=(), addons_path=None, start=True):
         """A StarCore with only the given Satellites: official ones as (type, folder, name, files)
-        in its own native/link, add-ons the same in addons/<type>/."""
+        in its own native/link, add-ons the same in addons/<type>/. Started, or with start=False
+        only loaded, as the offline CLI does."""
         directory = Path(tempfile.mkdtemp(prefix="starcore-tests-"))
         self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
         self.addCleanup(_forget_modules, directory)
@@ -68,8 +70,9 @@ class AddonsTestCase(unittest.TestCase):
         engine.auth = AuthStore(directory / "auth.json")
         output = io.StringIO()
         with redirect_stdout(output):
-            engine.start()
-        self.addCleanup(self._stop, engine)
+            engine.start() if start else engine.load()
+        if start:
+            self.addCleanup(self._stop, engine)
         return engine, output.getvalue()
 
     @staticmethod
@@ -121,6 +124,27 @@ class DiscoveryTest(AddonsTestCase):
         engine, _ = self._engine()
         self.assertTrue((engine.addons_path / "native").is_dir())
         self.assertTrue((engine.addons_path / "link").is_dir())
+
+    def test_loading_without_starting_creates_no_addons_folder(self):
+        engine, _ = self._engine(start=False)  # the offline CLI only reads
+        self.assertFalse(engine.addons_path.exists())
+
+    def test_an_addon_folder_that_is_not_a_python_name_is_skipped(self):
+        engine, output = self._engine(addons=[("native", "notes.v2", "Notes2", {}),
+                                              ("native", "my-notes", "MyNotes", {})])
+        self.assertEqual(engine.registry.all(), [])
+        self.assertIn("notes.v2", output)
+        self.assertIn("my-notes", output)
+
+    def test_a_manifest_warning_is_printed_once(self):
+        manifest = ('name = "Notes"\nversion = "1.0.0"\nauthor = "test"\ndescription = "test"\n'
+                    'icon_name = "no-such-icon"\n')
+        engine, output = self._engine(official=[("native", "notes", "Notes", {"satellite.toml": manifest})])
+        self.assertEqual(output.count("no-such-icon"), 1)
+        reload_output = io.StringIO()
+        with redirect_stdout(reload_output):
+            engine.reload_satellite("Notes")
+        self.assertEqual(reload_output.getvalue().count("no-such-icon"), 1)
 
     def test_an_addons_folder_that_cannot_be_made_is_a_warning(self):
         blocker = Path(tempfile.mkdtemp(prefix="starcore-tests-")) / "a-file"
@@ -202,6 +226,17 @@ class RediscoveryTest(AddonsTestCase):
         self.assertEqual(result["pending"], [])
         self.assertEqual([error["folder"] for error in result["errors"]], ["other"])
 
+    def test_an_official_folder_named_like_a_loaded_addon_is_pending_in_its_place(self):
+        engine, _ = self._engine(addons=[("native", "notes", "Notes", {})])
+        _write(engine.native_path / "notes", "NOTES", {})
+        result = engine.rediscover()
+        # at the next restart the official one is discovered first and the add-on is skipped
+        self.assertEqual(result["pending"],
+                         [{"name": "NOTES", "type": "native", "origin": "official", "folder": "notes"}])
+        self.assertEqual(len(result["errors"]), 1)
+        self.assertEqual(result["errors"][0]["satellite"], "Notes")
+        self.assertIn("next restart", result["errors"][0]["error"])
+
     def test_of_two_new_folders_with_one_name_only_the_first_is_pending(self):
         engine, _ = self._engine()
         _write(engine.addons_path / "native" / "a", "Dup", {})
@@ -209,6 +244,25 @@ class RediscoveryTest(AddonsTestCase):
         result = engine.rediscover()
         self.assertEqual([entry["folder"] for entry in result["pending"]], ["a"])
         self.assertEqual([error["folder"] for error in result["errors"]], ["b"])
+
+
+class TerminalTest(AddonsTestCase):
+    def _run(self, engine, line):
+        from starcore.cli import runner
+        return engine.run_command(line, runner.terminal_context(engine))
+
+    def test_the_satellites_list_says_where_each_comes_from(self):
+        engine, _ = self._engine(official=[("native", "notes", "Notes", {})],
+                                 addons=[("link", "organizer", "Organizer", {})])
+        payload = json.loads(self._run(engine, "satellites --json").stdout)
+        self.assertEqual({item["name"]: item["origin"] for item in payload["data"]["satellites"]},
+                         {"Notes": "official", "Organizer": "addon"})
+        self.assertIn("Origin", self._run(engine, "satellites").stdout)
+        self.assertIn("not verified", self._run(engine, "satellites show organizer").stdout)
+
+    def test_engine_status_counts_the_addons(self):
+        engine, _ = self._engine(addons=[("link", "organizer", "Organizer", {})])
+        self.assertIn("add-ons: 1", self._run(engine, "engine status").stdout)
 
 
 if __name__ == "__main__":

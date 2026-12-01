@@ -101,7 +101,10 @@ export function SatellitesListScreen({navigation}: Props) {
           <Pressable
             disabled={!openable}
             accessibilityRole="button"
-            accessibilityLabel={openable ? `Open ${item.name}` : `${item.name}, no mobile interface yet`}
+            accessibilityLabel={
+              (openable ? `Open ${item.name}` : `${item.name}, no mobile interface yet`) +
+              (addon ? ', add-on, code not verified by StarCore' : '')
+            }
             style={({pressed}) => pressed && styles.pressed}
             onPress={() => navigation.navigate('SatelliteUi', {name: item.name, revision: item.ui?.revision})}>
             <Surface style={styles.card}>

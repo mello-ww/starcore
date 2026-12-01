@@ -13,8 +13,11 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   loaded is never loaded. Every Satellite's catalog entry carries an `origin`
   (`"official"` or `"addon"`), as do rediscovery's pending entries and the status counts.
   Mission Control lists add-ons in a group of their own and the Android app marks each with a
-  pill, both saying their code is not verified by StarCore (needs a new APK). The Engine's
-  tests now use a disposable data dir.
+  pill, both saying their code is not verified by StarCore (needs a new APK). The terminal's
+  `satellites` and `engine status` show the origin and the add-on count too. A folder whose name
+  is not a Python package name is skipped, and an official Satellite found with a loaded
+  add-on's name is pending, said to replace it at the next restart. The Engine's tests always
+  use a disposable data dir.
 - **Photos in justified rows, each at its own proportions.** A media-grid may take
   `shape: "natural"` with `item.ratio` (UI contract 1.2, change 20): its rows fill the width,
   every tile keeps its picture's width over height (clamped to 0.5-2.4), and the last row of a

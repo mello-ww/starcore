@@ -386,7 +386,9 @@ How an add-on loads:
 
 - Discovery reads the repository's folders first, then the add-ons'. A Satellite whose name
   (ignoring case) is already loaded is skipped with a warning, before any of its code runs:
-  an official Satellite always wins over an add-on of the same name.
+  an official Satellite always wins over an add-on of the same name. A folder's name becomes
+  a Python package, so it holds only letters, digits and underscores (`my_notes`, not
+  `my-notes` or `notes.v2`); any other is skipped with a warning.
 - Like any new folder, an add-on dropped in while StarCore runs is pending until the next
   restart; rediscovery lists it with `"origin": "addon"`, or under `errors` when its name is
   already taken. Reloading an add-on works as for any Satellite; a reload whose manifest

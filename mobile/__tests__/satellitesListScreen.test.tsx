@@ -124,6 +124,11 @@ describe('SatellitesListScreen', () => {
 
     expect(texts(tree)).toContain('Add-on');
     expect(texts(tree).join(' ')).toMatch(/not verified by StarCore/);
+    // the card's label replaces what TalkBack would read from its children
+    const labels: string[] = tree.root
+      .findAll((node: {props: Record<string, unknown>}) => typeof node.props.accessibilityLabel === 'string')
+      .map((node: {props: Record<string, unknown>}) => node.props.accessibilityLabel as string);
+    expect(labels.some((label: string) => /add-on, code not verified/.test(label))).toBe(true);
   });
 
   it('shows neither the pill nor the warning for an official satellite', async () => {

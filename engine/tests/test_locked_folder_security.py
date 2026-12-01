@@ -1015,8 +1015,8 @@ class LockedFolderSecurityTest(unittest.TestCase):
         settings = dict(self.locked_folder.config.data, **on_disk)
         path = self.locked_folder.config.path
 
-        def rebuild(satellite):
-            rebuilt = original(satellite)
+        def rebuild(satellite, *args):
+            rebuilt = original(satellite, *args)
             rebuilt.config.data.clear()
             rebuilt.config.data.update(settings)
             rebuilt.config.path = path

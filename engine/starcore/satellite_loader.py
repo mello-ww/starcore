@@ -36,6 +36,12 @@ class SatelliteLoader:
         for satellite_dir in sorted(path.iterdir()):
             if not satellite_dir.is_dir():
                 continue
+            # the folder's name becomes a Python package (satellite.package_name): a dot or
+            # a hyphen in it would split or break that package
+            if not satellite_dir.name.isidentifier():
+                print(f"[WARNING]: the Satellite folder {satellite_dir} is not named as a Python package "
+                      f"(letters, digits and underscores, not starting with a digit). Skipping.")
+                continue
 
             try:
                 # the name is checked before any of its code is imported: a Satellite
@@ -46,21 +52,22 @@ class SatelliteLoader:
                     print(f"[WARNING]: the Satellite in {satellite_dir} is named '{manifest.name}', "
                           f"like one already loaded. Skipping.")
                     continue
-                satellite = self._build_satellite(satellite_dir, satellite_type, origin)
+                satellite = self._build_satellite(satellite_dir, satellite_type, origin, manifest)
             except SatelliteLoadError as error:
                 print(f"[WARNING]: {error}. Skipping.")
                 continue
 
             self.registry.add(satellite)
 
-    def reload(self, satellite: Satellite) -> Satellite:
-        """Rebuilds one satellite from disk, exactly the way discovery does.
+    def reload(self, satellite: Satellite, manifest: SatelliteManifest = None) -> Satellite:
+        """Rebuilds one satellite from disk, exactly the way discovery does, from the
+        manifest the caller already read, if any (so its warnings print once).
 
         Raises SatelliteLoadError if its manifest can no longer be read - the
         caller is expected to leave the existing satellite registered rather
         than lose it to a broken reload.
         """
-        return self._build_satellite(satellite.path, satellite.type, satellite.origin)
+        return self._build_satellite(satellite.path, satellite.type, satellite.origin, manifest)
 
     def read_metadata(self, satellite_dir: Path):
         """(manifest, ui definition) read from disk exactly as discovery
@@ -105,8 +112,10 @@ class SatelliteLoader:
             print(f"[WARNING]: satellite '{manifest.name}': {problem}. That capability is not offered.")
         return manifest
 
-    def _build_satellite(self, satellite_dir: Path, satellite_type: str, origin: str = "official") -> Satellite:
-        manifest = self.read_manifest(satellite_dir)
+    def _build_satellite(self, satellite_dir: Path, satellite_type: str, origin: str = "official",
+                         manifest: SatelliteManifest = None) -> Satellite:
+        if manifest is None:
+            manifest = self.read_manifest(satellite_dir)
 
         config_path = satellite_dir / "config.toml"
         defaults_path = satellite_dir / "config.default.toml"

@@ -132,6 +132,14 @@ class StarCore:
         print("Loading configuration...")
         print("Configuration loaded.\n")
 
+        # made here, not in load(): the offline CLI only reads, and never creates the data dir
+        for satellite_type in ("native", "link"):
+            try:
+                (self.addons_path / satellite_type).mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                print(f"[WARNING]: the add-ons folder {self.addons_path / satellite_type} could not be "
+                      f"created ({error}). No add-on of that type is loaded.")
+
         self.load()
 
         self._started_at = time.time()
@@ -167,15 +175,9 @@ class StarCore:
         self._loaded = True
 
         print("Discovering satellites...")
-        for satellite_type in ("native", "link"):
-            try:
-                (self.addons_path / satellite_type).mkdir(parents=True, exist_ok=True)
-            except OSError as error:
-                print(f"[WARNING]: the add-ons folder {self.addons_path / satellite_type} could not be "
-                      f"created ({error}). No add-on of that type is loaded.")
         for directory, satellite_type, origin in self.satellite_roots():
             if origin == "addon" and not directory.is_dir():
-                continue  # already warned above
+                continue  # none installed, or start() already warned it could not be made
             self.loader._discover_directory(directory, satellite_type, origin)
         print(f"Satellites discovered: {len(self.registry.all())}")
         for satellite in self.registry.all():
@@ -283,9 +285,10 @@ class StarCore:
         # a manifest renamed to another Satellite's name would take its place (an add-on
         # an official one's, say): refused before anything is stopped
         try:
-            renamed = self.loader.read_manifest(satellite.path).name
+            manifest = self.loader.read_manifest(satellite.path)
         except SatelliteLoadError as error:
             return {"satellite": satellite, "error": str(error)}
+        renamed = manifest.name
         holder = self.registry.get(renamed)
         if holder is not None and holder is not satellite:
             return {"satellite": satellite,
@@ -297,7 +300,7 @@ class StarCore:
                 return {"satellite": satellite, "error": f"could not stop before reload: {message}"}
 
         try:
-            reloaded = self.loader.reload(satellite)
+            reloaded = self.loader.reload(satellite, manifest)
         except SatelliteLoadError as error:
             return {"satellite": satellite, "error": str(error)}
 
@@ -387,9 +390,22 @@ class StarCore:
                 except SatelliteLoadError as error:
                     errors.append({"folder": candidate.name, "error": str(error)})
                     continue
+                holder = self.registry.get(manifest.name)
+                # an official Satellite is discovered before every add-on: at the next restart
+                # it loads, and the add-on that has its name now is the one skipped
+                if (holder is not None and holder.origin == "addon" and origin == "official"
+                        and manifest.name.lower() not in found):
+                    errors.append({"satellite": holder.manifest.name,
+                                   "error": f"an official Satellite named '{manifest.name}' was found in "
+                                            f"'{candidate.name}'; at the next restart it loads in place of "
+                                            f"this add-on"})
+                    found.add(manifest.name.lower())
+                    pending.append({"name": manifest.name, "type": satellite_type, "origin": origin,
+                                    "folder": candidate.name})
+                    continue
                 # discovery skips a name already taken, so it would never load: said here,
                 # so nobody restarts expecting it
-                if self.registry.get(manifest.name) is not None:
+                if holder is not None:
                     errors.append({"folder": candidate.name,
                                    "error": f"named '{manifest.name}', like a Satellite already loaded; it will not load"})
                     continue

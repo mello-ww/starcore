@@ -13,6 +13,10 @@ SUMMARY = "List and inspect Satellites; enable, disable or reload one"
 DEFAULT = "list"
 ALIASES = ("satellite",)
 
+# the same warning both clients show beside an add-on (docs/satellites/README.md, "Add-ons")
+ADDON_NOTICE = ("Add-on: its code is not verified by StarCore and runs with the same rights as the "
+                "server. Only install what you have read or whose author you trust.")
+
 READ = "engine.read"
 MANAGE = "engine.manage"
 
@@ -26,6 +30,7 @@ def _summary(engine, satellite) -> dict:
         "name": satellite.manifest.name,
         "version": satellite.manifest.version,
         "type": satellite.type,
+        "origin": satellite.origin,
         "enabled": satellite.enabled,
         "status": satellite_status(engine, satellite),
         "service": satellite.has_service,
@@ -49,8 +54,8 @@ def list_satellites(ctx):
 
 def _render_list(data: dict) -> str:
     rows = [{**item, "commands": ", ".join(item["commands"]) or "-"} for item in data["satellites"]]
-    return table(rows, [("name", "Name"), ("version", "Version"), ("type", "Type"), ("status", "State"),
-                        ("commands", "Commands")])
+    return table(rows, [("name", "Name"), ("version", "Version"), ("type", "Type"), ("origin", "Origin"),
+                        ("status", "State"), ("commands", "Commands")])
 
 
 def show(ctx, name):
@@ -62,6 +67,8 @@ def show(ctx, name):
 def _render_show(data: dict) -> str:
     details = {key: value for key, value in data.items() if key != "state"}
     text = render_value({**details, "commands": ", ".join(details["commands"]) or "-"})
+    if data["origin"] == "addon":
+        text += f"\n\n{ADDON_NOTICE}"
     if data["state"]:
         text += "\n\nState\n" + "\n".join(f"  {line}" for line in render_value(data["state"]).splitlines())
     return text

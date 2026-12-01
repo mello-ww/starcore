@@ -130,7 +130,10 @@ loaded. It never imports or reloads code:
 
 A pending Satellite loads at the next restart. A folder whose Satellite is named like one
 already loaded, or like another one found, is never loaded: it is listed under `errors`, not
-`pending`. One whose name or version changed on disk
+`pending`. The exception is an official Satellite named like a loaded add-on: it is
+pending, since at the next restart it loads first, and an entry under `errors` names the
+add-on it will replace. A folder whose name is not a Python package name (a dot or a hyphen in
+it) is skipped by discovery. One whose name or version changed on disk
 needs its reload (below). One whose folder is gone keeps running until StarCore restarts.
 
 Mission Control's own files and Satellite assets are served with `Cache-Control: no-cache`

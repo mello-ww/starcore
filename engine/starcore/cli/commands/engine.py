@@ -34,7 +34,8 @@ def _render_status(data: dict) -> str:
         f"Engine           {data['engine']}",
         f"State            {'running' if data['running'] else 'stopped'}",
         f"Uptime           {data['uptime_seconds']}s",
-        f"Satellites       {satellites['total']} (native: {satellites['native']}, link: {satellites['link']})",
+        f"Satellites       {satellites['total']} (native: {satellites['native']}, link: {satellites['link']}, "
+        f"add-ons: {satellites['addons']})",
         f"Commands         {data['commands']}",
         f"Mission Control  {mission_control['url'] if mission_control['running'] else 'not running'}",
     ])
