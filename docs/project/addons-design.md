@@ -1,7 +1,8 @@
 # Design: add-on Satellites, in a folder of their own
 
-Status: **approved** (2026-12-01) by the owner. A small change: the Engine, both clients and the
-docs, no UI contract change.
+Status: **implemented** (2026-12-01), after the owner's approval the same day; the plan was
+`docs/project/addons-plan.md`. A small change: the Engine, both clients and the docs, no UI
+contract change.
 
 ## Intent
 

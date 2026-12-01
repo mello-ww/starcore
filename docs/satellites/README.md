@@ -360,6 +360,48 @@ Examples include:
 
 Both categories share the same lifecycle and extension model. The only difference is their purpose.
 
+## Add-ons
+
+Where a Satellite comes from is a second, separate question from what it does. Every
+Satellite has an **origin**:
+
+- **Official**: shipped in the StarCore repository, under `satellites/native/` or
+  `satellites/link/`, and reviewed with it.
+- **Add-on**: installed by the owner from somewhere else (its own repository, someone else's
+  work). It lives outside the Git checkout, in the data dir (`docs/guide/deployment.md`,
+  "Runtime data location"):
+
+```
+<data dir>/addons/native/<folder>/     an add-on that works within StarCore
+<data dir>/addons/link/<folder>/       an add-on that links an outside service
+```
+
+The data dir is `%APPDATA%\StarCore` on Windows, `$XDG_DATA_HOME/starcore` (by default
+`~/.local/share/starcore`) on Linux and macOS, or `STARCORE_DATA_DIR` when it is set. StarCore
+creates `addons/native` and `addons/link` empty when it starts, so it is plain where an add-on
+goes. An add-on folder is laid out exactly like an official Satellite's (`satellite.toml`,
+`api.py`, `ui.json`...), and nothing in its manifest says it is an add-on: where it lives does.
+
+How an add-on loads:
+
+- Discovery reads the repository's folders first, then the add-ons'. A Satellite whose name
+  (ignoring case) is already loaded is skipped with a warning, before any of its code runs:
+  an official Satellite always wins over an add-on of the same name.
+- Like any new folder, an add-on dropped in while StarCore runs is pending until the next
+  restart; rediscovery lists it with `"origin": "addon"`, or under `errors` when its name is
+  already taken. Reloading an add-on works as for any Satellite.
+- Its modules are imported as `addons.<type>.<folder>`, never `satellites.<type>.<folder>`, so
+  an add-on folder named like an official one stays apart from it. Relative imports
+  (`from .library import ...`) work the same.
+- Its `config.toml` and whatever it stores in its own folder stay there, outside the
+  checkout, so a StarCore update never touches them.
+
+**StarCore does not verify an add-on's code.** A Satellite is Python loaded into the Engine:
+an add-on has the same rights as the server, whatever it declares. Mission Control and the
+Android app mark every add-on and say so: install only what you have read, or whose author
+you trust. Permissions an add-on would declare and the owner would grant are not part of
+StarCore yet.
+
 ## Worked examples
 
 - **Status** (`satellites/native/status/`, `docs/satellites/status.md`) - a background service

@@ -15,6 +15,23 @@ There are two types of Satellites:
 - **Native Satellites**, which provide functionality directly within StarCore.
 - **Link Satellites**, which integrate third-party applications and services.
 
+Separately, every Satellite has an **origin**: official or add-on.
+
+---
+
+## Official Satellite
+
+A Satellite shipped in the StarCore repository (`satellites/native/`, `satellites/link/`) and
+reviewed with it.
+
+---
+
+## Add-on
+
+A Satellite installed by the owner from somewhere else, into the data dir's `addons/native/`
+or `addons/link/`, outside the Git checkout. StarCore does not verify its code, which runs with
+the server's rights; both clients mark it and say so (`docs/satellites/README.md`, "Add-ons").
+
 ---
 
 ## Signal

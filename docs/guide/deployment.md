@@ -373,7 +373,15 @@ What actually lives there:
 ```
 <data_dir>/auth.json                                  the administrator account and sessions
 <data_dir>/satellites/LockedFolder/pin.json            the Locked Folder's PIN hash
+<data_dir>/addons/native/, <data_dir>/addons/link/    add-on Satellites, installed by the owner
 ```
+
+`addons/native` and `addons/link` are the one exception to "created lazily": StarCore creates
+them, empty, when it starts, so it is plain where an add-on goes (`docs/satellites/README.md`,
+"Add-ons"). On a Linux service whose `STARCORE_DATA_DIR` is `/var/lib/starcore`, an add-on is
+a folder under `/var/lib/starcore/addons/native/` or `/var/lib/starcore/addons/link/`, owned by
+the service's user; that directory is already writable by the service. If the folders cannot
+be created, StarCore says so in its log and starts without add-ons.
 
 Only the Locked Folder's own generated secret moves here - Photo's and Music's libraries stay
 exactly where they've always been (`satellites/native/<name>/data/`, inside the checkout, but

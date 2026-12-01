@@ -7,6 +7,14 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
 ### Added
 
+- **Add-on Satellites, in a folder of their own.** A Satellite installed from elsewhere goes in
+  the data dir's `addons/native/` or `addons/link/`, outside the Git checkout, which StarCore
+  creates at start; it loads after the repository's own, and one named like a Satellite already
+  loaded is never loaded. Every Satellite's catalog entry carries an `origin`
+  (`"official"` or `"addon"`), as do rediscovery's pending entries and the status counts.
+  Mission Control lists add-ons in a group of their own and the Android app marks each with a
+  pill, both saying their code is not verified by StarCore (needs a new APK). The Engine's
+  tests now use a disposable data dir.
 - **Photos in justified rows, each at its own proportions.** A media-grid may take
   `shape: "natural"` with `item.ratio` (UI contract 1.2, change 20): its rows fill the width,
   every tile keeps its picture's width over height (clamped to 0.5-2.4), and the last row of a
