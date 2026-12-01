@@ -374,7 +374,15 @@ What actually lives there:
 <data_dir>/auth.json                                  the administrator account and sessions
 <data_dir>/satellites/LockedFolder/pin.json            the Locked Folder's PIN hash
 <data_dir>/addons/native/, <data_dir>/addons/link/    add-on Satellites, installed by the owner
+<data_dir>/addons/data/<folder>/                      an add-on's config.toml and stored data
+<data_dir>/addons/packages/<folder>.zip               the zip an add-on was installed from
+<data_dir>/addons/*.zip                               zips waiting to be installed at the next start
 ```
+
+An add-on sent from the Satellites page, or dropped in `addons/` as a `.zip`, is installed
+when StarCore next starts (`docs/satellites/README.md`, "Installing an add-on from a zip"). Its
+settings and data stay in `addons/data/`, so an update replaces only its code; back that
+folder up with the rest of the data dir.
 
 `addons/native` and `addons/link` are the one exception to "created lazily": StarCore creates
 them, empty, when it starts (not when an offline command only reads), so it is plain where an add-on goes (`docs/satellites/README.md`,

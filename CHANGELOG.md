@@ -18,6 +18,18 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   is not a Python package name is skipped, and an official Satellite found with a loaded
   add-on's name is pending, said to replace it at the next restart. The Engine's tests always
   use a disposable data dir.
+- **Installing an add-on from a zip.** Mission Control's Satellites page and the Android app's
+  Satellites list have an **Install add-on** button (needs a new APK): the owner picks a `.zip`,
+  reads the add-on warning and confirms, and `POST /api/catalog/addons` checks it at once and
+  leaves it waiting; a zip dropped in the data dir's `addons/` waits the same way. At the next
+  start StarCore unpacks the one Satellite the zip holds (its manifest's `type` says native or
+  link) into `addons/<type>/<folder>/` and keeps the zip intact in `addons/packages/`; a newer
+  zip of the same add-on is an update. A zip with unsafe paths, links, too many or too large
+  files, or a name already taken is refused with a sentence saying why.
+- **An add-on's settings and data apart from its code.** Every Satellite has
+  `satellite.data_path`: its own folder for an official one, as before, and
+  `addons/data/<folder>/` for an add-on, where its `config.toml` now lives and against which it
+  resolves relative paths, so an update never touches them.
 - **Photos in justified rows, each at its own proportions.** A media-grid may take
   `shape: "natural"` with `item.ratio` (UI contract 1.2, change 20): its rows fill the width,
   every tile keeps its picture's width over height (clamped to 0.5-2.4), and the last row of a

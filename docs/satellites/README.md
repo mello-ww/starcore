@@ -397,8 +397,49 @@ How an add-on loads:
 - Its modules, its commands' included, are imported as `addons.<type>.<folder>`, never `satellites.<type>.<folder>`, so
   an add-on folder named like an official one stays apart from it. Relative imports
   (`from .library import ...`) work the same.
-- Its `config.toml` and whatever it stores in its own folder stay there, outside the
-  checkout, so a StarCore update never touches them.
+- Its settings and data live apart from its code, in `<data dir>/addons/data/<folder>/`, so
+  replacing its code (an update) never touches them. Its `config.toml` is there (its
+  `config.default.toml` stays with its code); one left in its code folder is moved there once.
+  Every Satellite has `satellite.data_path`: an official Satellite's own folder, as always, and
+  this folder for an add-on. **An add-on resolves relative paths against `data_path`**
+  (`storage = "data"` means `data_path / "data"`), never against `satellite.path`. Two add-ons
+  can't share a folder name across `native/` and `link/`: the second is skipped with a warning.
+
+### Installing an add-on from a zip
+
+An add-on can come as a `.zip`, sent from the Satellites page (Mission Control's **Install
+add-on** beside Rediscover, or the same button on the Android app's Satellites list) or dropped
+in `<data dir>/addons/`. Either way it waits there, checked, until StarCore next starts; a sent
+one is checked at once, so a refusal says why straight away, and rediscovery lists a waiting
+zip as pending (`"update": true` when it replaces an add-on installed from a zip).
+
+- **What the zip holds.** Exactly one `satellite.toml`, anywhere in it: that file's folder is
+  the Satellite, unpacked with everything below it, and the rest of the zip is ignored. A zip
+  of a whole repository whose Satellite sits in a subfolder (`repo-main/satellite/...`, as a
+  "Download ZIP" gives) installs as it is. Its manifest must say what it is:
+
+  ```toml
+  type = "link"   # or "native"; read only from a zip
+  ```
+
+- **Where it goes.** At start, before discovery, StarCore unpacks it into
+  `addons/<type>/<folder>/`, the folder named after the Satellite (lower case, anything but
+  letters, digits and underscores made `_`: `MusicOrganizer` gives `musicorganizer`), and
+  moves the zip, unchanged, to `addons/packages/<folder>.zip`. The unpacked folder holds a
+  `.starcore-package` file naming that zip and its SHA-256. A `config.toml` inside the zip is
+  not unpacked.
+- **Updates.** A newer zip of the same add-on replaces its code entirely at the next start;
+  its settings and data stay. Of two zips of one add-on waiting together, the newest wins.
+  The new code is unpacked beside the old first, so a failure leaves the installed add-on
+  as it was.
+- **Refused**, with a sentence saying why (the zip stays where it was dropped, and the log and
+  rediscovery's `errors` say why): not a zip, encrypted, an entry with an absolute path, a
+  drive, a `..` part, a name Windows reserves (`CON`, `NUL`...) or a link; more than 10,000
+  entries or 500 MB once unpacked; a sent zip over 200 MB; no `satellite.toml`, more than one,
+  or no valid `type`; a name taken by an official Satellite or another add-on; a folder that
+  is already there but was not installed from a zip (copied or linked by hand): remove it first.
+- **Removing one** is by hand: delete `addons/<type>/<folder>/`, its zip in `addons/packages/`
+  and, if its settings and data should go too, `addons/data/<folder>/`; then restart.
 
 **StarCore does not verify an add-on's code.** A Satellite is Python loaded into the Engine:
 an add-on has the same rights as the server, whatever it declares. Mission Control and the

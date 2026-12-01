@@ -136,6 +136,27 @@ add-on it will replace. A folder whose name is not a Python package name (a dot 
 it) is skipped by discovery. One whose name or version changed on disk
 needs its reload (below). One whose folder is gone keeps running until StarCore restarts.
 
+An add-on's zip waiting in the add-ons folder (`docs/satellites/README.md`, "Installing an
+add-on from a zip") is pending too, with the zip's file name and whether it replaces an add-on
+installed from a zip; a zip StarCore refuses is under `errors`, its `folder` the file's name:
+
+```json
+{"name": "Organizer", "type": "link", "origin": "addon", "folder": "organizer", "package": "organizer-1.2.zip", "update": true}
+```
+
+`POST /api/catalog/addons` takes an add-on's zip as the raw body (any `Content-Type` but
+JSON; `?name=` the file's name, only for messages). It needs an administrator's session; a
+device credential gets 403. The zip is checked at once and left in the add-ons folder, to be
+installed at the next start:
+
+```json
+{"name": "Organizer", "version": "1.2.0", "type": "link", "folder": "organizer", "update": true}
+```
+
+A refusal is `{"error": "..."}`, a sentence for the owner: 400 for a zip StarCore will not
+install or a body that did not arrive whole, 409 for a name or folder already taken (an
+official Satellite's, another add-on's, a folder not installed from a zip), 413 over 200 MB.
+
 Mission Control's own files and Satellite assets are served with `Cache-Control: no-cache`
 and an `ETag`: a browser keeps a copy but revalidates it every time, so an update is seen at
 once and an unchanged file costs a `304`. JSON responses stay `no-store`, except the UI
