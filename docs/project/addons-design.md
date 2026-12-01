@@ -96,3 +96,106 @@ lives or how it is shown.
 - `docs/guide/deployment.md`: the add-ons folder on Linux, under the service's data dir.
 - `docs/concepts/terminology.md`: "add-on" and "official".
 - `CHANGELOG.md`.
+
+## Second step: installing from a .zip, settings and data apart
+
+Status: **approved** by the owner on 2026-12-01; the plan is the second part of
+`docs/project/addons-plan.md`. The Engine, both clients and the docs, no UI contract change.
+
+### Intent
+
+Installing an add-on today means copying a folder by hand into the data dir. The owner wants
+to hand StarCore a `.zip` instead, by dropping it in a folder or sending it from the
+Satellites page, and wants StarCore to keep that zip intact and unpack it, with everything in
+it, into the right folder, reading the manifest to know whether it is native or link. An
+update is a newer zip of the same add-on. For an update to be safe, an add-on's settings and
+the data it stores must live outside its code folder, which an update replaces: today a
+Satellite keeps both in its own folder (`config.toml`, and relative paths such as
+`storage = "data"` resolve inside it).
+
+### Goals
+
+- **Where a zip goes.** The owner drops `<anything>.zip` in `<data dir>/addons/`, or sends it
+  from the Satellites page of Mission Control or of the Android app (parity). A sent zip is
+  checked at once and saved as `addons/<folder>.zip`, where a dropped one would be: either way
+  it then **waits for a restart**, as any new Satellite does. Rediscovery lists a waiting zip
+  under `pending`, with `"update": true` when it replaces an add-on already installed.
+- **What a zip holds.** Exactly one `satellite.toml`, anywhere in it: its folder is the
+  Satellite, unpacked with everything below it; the rest of the zip is ignored. So a zip made
+  from a repository whose Satellite sits in a subfolder (`repo-main/satellite/...`, as a
+  "Download ZIP" gives) installs as it is. The manifest must say `type = "native"` or
+  `type = "link"`; that key is read only for a zip (a folder still takes its nature from where
+  it is).
+- **Where it is unpacked.** At start, before discovery, every waiting zip is checked again and
+  unpacked into `addons/<type>/<folder>/`. The folder's name comes from the manifest's name:
+  lower case, anything but letters, digits and underscores turned into `_`
+  (`MusicOrganizer` gives `musicorganizer`). The zip itself is then moved, unchanged, to
+  `addons/packages/<folder>.zip`: the copy of what is installed. The unpacked folder gets a
+  `.starcore-package` file naming that zip and its SHA-256, which marks it as installed from
+  a package.
+- **Updates.** A waiting zip whose folder holds an add-on installed from a package replaces
+  that folder's code entirely at the next start; its settings and data are untouched (below).
+- **Refused, with a sentence saying why** (at once when sent, in the log and rediscovery's
+  `errors` when dropped; a refused dropped zip stays where it is):
+  - not a zip, encrypted, an entry with an absolute path, a drive, a `..` part, or a link;
+  - more than 10,000 entries, or more than 500 MB once unpacked (counted while unpacking, not
+    trusted from the zip's headers); a sent zip larger than 200 MB;
+  - no `satellite.toml`, more than one, or one StarCore cannot read, or without a valid `type`;
+  - a name (ignoring case) that is an official Satellite's, or another add-on's;
+  - a folder that already exists but was not installed from a package (a hand-installed add-on
+    or a development link): the owner removes it first.
+- **Settings and data apart.** Every Satellite gets `satellite.data_path`. For an official
+  Satellite it is its own folder, as today, so nothing changes for them. For an add-on it is
+  `<data dir>/addons/data/<folder>/`, created when it loads: its `config.toml` lives there
+  (its `config.default.toml` stays with its code), and an add-on resolves relative paths
+  against `data_path`. A `config.toml` found in an add-on's code folder is moved there once.
+  A `config.toml` inside a zip is not unpacked.
+- **The Satellites page.** Beside Rediscover, an **Install add-on** button: the owner picks a
+  `.zip`, reads the add-on warning and confirms, the file is sent, and the answer says what
+  will be installed (name, version, native or link, new or an update) and that StarCore must
+  restart, or why it was refused.
+
+### Non-goals
+
+- Removing an add-on from the page (the owner deletes its folder, its zip in `packages/` and,
+  if wanted, its data folder).
+- Applying a zip while StarCore runs: a zip only ever changes files at start, before any
+  add-on code is loaded, so no file is replaced under running code.
+- Installing from the terminal (dropping the zip in the folder is the terminal's way).
+- Permissions, and any isolation of an add-on's code (still the first step's non-goals).
+
+### Anti-goals
+
+- No change for official Satellites: their folders, packages, settings and data stay where they are.
+- Nothing from a zip is written outside `addons/<type>/<folder>/`, whatever its entries say.
+- No Satellite named in shared code; no path of the owner's machines in code or docs.
+
+### Approaches considered
+
+1. **Zips applied at start only** (chosen). A sent zip is checked at once and waits; at start
+   StarCore unpacks it before discovery. Nothing ever replaces files under loaded code.
+2. **New add-ons unpacked at once, updates at start.** Saves a step for a first install, but
+   two paths to keep right, and a first install still needs a restart to load.
+3. **Re-unpack from `packages/` whenever the folder differs from its zip.** Self-healing, but
+   deleting an add-on's folder would bring it back at the next start: surprising.
+
+### Decided
+
+- The waiting zip sits in `addons/`, the installed copy in `addons/packages/`, the unpacked
+  code in `addons/<type>/<folder>/`, the settings and data in `addons/data/<folder>/`.
+- Unpacking goes to a staging folder under `addons/.staging/`, then takes the target's place
+  (the old folder removed after), so a failed unpack leaves the installed add-on as it was.
+- `POST /api/catalog/addons`, its body the raw zip (as the clients already stream uploads),
+  for an administrator's session only: a device credential is refused.
+- Since add-ons' data folders are keyed by folder name, an add-on whose folder name is already
+  used by a loaded add-on of the other type is skipped with a warning.
+
+### Left to the builder
+
+- The exact wording of the button, the confirmation and the answers.
+- Whether the page shows the upload's progress (the sizes are small).
+
+### Docs
+
+- `docs/satellites/README.md` ("Add-ons": the zip, `type`, `data_path`), `docs/reference/api.md`
+  (the endpoint, `update` in pending), `docs/guide/deployment.md` (the folders), `CHANGELOG.md`.
