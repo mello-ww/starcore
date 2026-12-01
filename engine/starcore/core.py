@@ -387,6 +387,16 @@ class StarCore:
                                   f"name '{info.folder}'")
         return info
 
+    def receive_package(self, zip_path: Path) -> dict:
+        """A zip sent from a client (POST /api/catalog/addons): checked now, then moved to
+        addons/<folder>.zip, replacing one already waiting, to be installed at the next start.
+        Raises PackageError (PackageConflict for a name or folder taken)."""
+        info = self.check_package(zip_path)
+        update = (self.addons_path / info.type / info.folder).exists()
+        os.replace(zip_path, self.addons_path / f"{info.folder}.zip")
+        return {"name": info.name, "version": info.version, "type": info.type, "folder": info.folder,
+                "update": update}
+
     def apply_packages(self):
         """Installs every zip waiting in addons/: checked again, unpacked into
         addons/<type>/<folder>, then kept, unchanged, as addons/packages/<folder>.zip. One

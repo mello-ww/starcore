@@ -7,13 +7,14 @@ import hmac
 import ipaddress
 import itertools
 import json
+import secrets
 import ssl
 import sys
 import traceback
 
 from . import payloads
 from .response import RawBody, Request, Response
-from .. import capabilities, ui_contract
+from .. import addon_packages, capabilities, ui_contract
 from ..auth import AuthError, AuthStore, LoginThrottle, SESSION_COOKIE, SESSION_TTL_SECONDS
 from ..cli import bridge
 from ..core import SatelliteError
@@ -27,8 +28,10 @@ AUTH_PREFIX = "/api/auth/"
 AUTH_OPEN_ENDPOINTS = {"/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/logout"}
 CATALOG_ENDPOINT = "/api/catalog"
 REDISCOVER_ENDPOINT = "/api/catalog/rediscover"
+# an add-on's zip, sent to be installed at the next start (StarCore.receive_package)
+ADDONS_ENDPOINT = "/api/catalog/addons"
 DEVICES_ENDPOINT = "/api/auth/devices"
-WRITE_ENDPOINTS = ("/api/commands/execute", "/api/shutdown", "/api/restart", REDISCOVER_ENDPOINT,
+WRITE_ENDPOINTS = ("/api/commands/execute", "/api/shutdown", "/api/restart", REDISCOVER_ENDPOINT, ADDONS_ENDPOINT,
                    "/api/auth/setup", "/api/auth/login", "/api/auth/logout", "/api/auth/sessions/revoke",
                    DEVICES_ENDPOINT)
 
@@ -269,6 +272,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._handle_configuration_update()
             elif path == REDISCOVER_ENDPOINT:
                 self._send_json(self.server.engine.rediscover())
+            elif path == ADDONS_ENDPOINT:
+                self._handle_addon_upload()
             elif path.startswith(SATELLITE_PREFIX):
                 self._handle_satellite(path, "POST")
             else:
@@ -506,6 +511,49 @@ class RequestHandler(BaseHTTPRequestHandler):
         if raw is not None:
             self._drain_unread(raw)
         self._send_response(response)
+
+    def _handle_addon_upload(self):
+        """POST /api/catalog/addons: an add-on's zip as the raw body, streamed to the add-ons'
+        staging folder, checked at once and left waiting in addons/ for the next start
+        (StarCore.receive_package). Whatever is refused or cut short is removed."""
+        engine = self.server.engine
+        length = self._content_length()
+        if length is None:
+            return  # a clean error response was already sent
+        raw = RawBody(self.rfile, length)
+        if length > addon_packages.MAX_UPLOAD:
+            self._drain_unread(raw)
+            self._send_json({"error": f"the zip is larger than {addon_packages.MAX_UPLOAD // (1024 * 1024)} MB"},
+                            status=413)
+            return
+
+        staging = engine.addons_path / ".staging"
+        upload = staging / f"upload-{secrets.token_hex(8)}.zip"
+        # a client that goes silent mid-body would otherwise hold this thread
+        self.connection.settimeout(RAW_BODY_TIMEOUT)
+        try:
+            staging.mkdir(parents=True, exist_ok=True)
+            with open(upload, "wb") as file:
+                while chunk := raw.read(FILE_CHUNK):
+                    file.write(chunk)
+            if not raw.finished:
+                self.close_connection = True
+                try:
+                    self._send_json({"error": "the zip did not arrive whole"}, status=400)
+                except OSError:
+                    pass  # the client that stopped sending is most often gone
+                return
+            try:
+                answer = engine.receive_package(upload)
+            except addon_packages.PackageConflict as error:
+                self._send_json({"error": str(error)}, status=409)
+            except addon_packages.PackageError as error:
+                self._send_json({"error": str(error)}, status=400)
+            else:
+                self._send_json(answer)
+        finally:
+            self.connection.settimeout(None)
+            upload.unlink(missing_ok=True)
 
     def _drain_unread(self, raw: RawBody):
         """A route that answers before it has read the whole body (a conflict, a refusal, a write

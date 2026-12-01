@@ -3,17 +3,22 @@ addons/link, discovered after the repository's own, marked with their origin
 (docs/project/addons-design.md)."""
 
 from contextlib import redirect_stdout
+from http.client import HTTPConnection
 from pathlib import Path
+from unittest import mock
 import hashlib
 import io
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 
+from starcore import addon_packages
 from starcore.addon_packages import MARKER
 from starcore.api.payloads import catalog_revision, describe_satellite
 from starcore.auth import AuthStore
@@ -60,7 +65,8 @@ def _forget_modules(directory: Path):
 
 
 class AddonsTestCase(unittest.TestCase):
-    def _engine(self, official=(), addons=(), addons_path=None, start=True, zips=(), prepare=None):
+    def _engine(self, official=(), addons=(), addons_path=None, start=True, zips=(), prepare=None,
+                server=False):
         """A StarCore with only the given Satellites: official ones as (type, folder, name, files)
         in its own native/link, add-ons the same in addons/<type>/, and zips waiting in addons/ as
         (file name, name, type, files). `prepare(directory)` runs last, before the start. Started,
@@ -83,7 +89,8 @@ class AddonsTestCase(unittest.TestCase):
 
         config_path = directory / "config.toml"
         config_path.write_text(
-            '[engine]\nname = "StarCore"\n\n[server]\nenabled = false\nhost = "127.0.0.1"\nport = 0\n\n'
+            f'[engine]\nname = "StarCore"\n\n[server]\nenabled = {str(server).lower()}\nhost = "127.0.0.1"\n'
+            'port = 0\n\n'
             '[satellites]\nservices = false\n', encoding="utf-8")
         engine = StarCore(config_path)
         engine.native_path = native
@@ -368,6 +375,94 @@ class PackagesTest(AddonsTestCase):
         result = engine.rediscover()
         self.assertEqual(result["pending"], [])
         self.assertEqual([error["folder"] for error in result["errors"]], ["bad.zip"])
+
+
+class UploadTest(AddonsTestCase):
+    """POST /api/catalog/addons: a zip sent from a client, checked at once, waiting for a restart."""
+
+    ENDPOINT = "/api/catalog/addons?name=organizer.zip"
+
+    def _server(self, **kwargs):
+        engine, _ = self._engine(server=True, **kwargs)
+        if not engine.api.running:
+            self.skipTest("Mission Control could not be started")
+        return engine
+
+    def _post(self, engine, body: bytes, headers=None, method="POST"):
+        connection = HTTPConnection("127.0.0.1", engine.api.port, timeout=10)
+        try:
+            connection.request(method, self.ENDPOINT, body=body,
+                               headers={"Content-Type": "application/zip", **(headers or {})})
+            response = connection.getresponse()
+            text = response.read()
+            return response.status, json.loads(text) if text else None
+        finally:
+            connection.close()
+
+    def _organizer(self, name="Organizer"):
+        directory = Path(tempfile.mkdtemp(prefix="starcore-tests-"))
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        return _zip(directory / "organizer.zip", name, "link", {"api.py": EMPTY_API}).read_bytes()
+
+    def _left(self, engine):
+        """What a refused or cut upload might have left behind: zips and staged files."""
+        staging = engine.addons_path / ".staging"
+        return ([path.name for path in engine.addons_path.glob("*.zip")]
+                + ([path.name for path in staging.iterdir()] if staging.is_dir() else []))
+
+    def test_a_sent_zip_waits_for_a_restart(self):
+        engine = self._server()
+        status, payload = self._post(engine, self._organizer())
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload, {"name": "Organizer", "version": "1.0.0", "type": "link",
+                                   "folder": "organizer", "update": False})
+        self.assertTrue((engine.addons_path / "organizer.zip").is_file())
+        self.assertIsNone(engine.registry.get("Organizer"))
+        self.assertEqual([entry["name"] for entry in engine.rediscover()["pending"]], ["Organizer"])
+
+    def test_a_bad_zip_is_refused_with_a_sentence(self):
+        engine = self._server()
+        status, payload = self._post(engine, b"hello")
+        self.assertEqual(status, 400)
+        self.assertIn("zip", payload["error"])
+        self.assertEqual(self._left(engine), [])
+
+    def test_a_zip_named_like_an_official_satellite_is_a_conflict(self):
+        engine = self._server(official=[("native", "notes", "Notes", {})])
+        status, payload = self._post(engine, self._organizer(name="Notes"))
+        self.assertEqual(status, 409)
+        self.assertIn("official", payload["error"])
+        self.assertEqual(self._left(engine), [])
+
+    def test_a_zip_too_large_is_refused(self):
+        engine = self._server()
+        with mock.patch.object(addon_packages, "MAX_UPLOAD", 10):
+            status, payload = self._post(engine, self._organizer())
+        self.assertEqual(status, 413)
+        self.assertEqual(self._left(engine), [])
+
+    def test_get_is_not_allowed(self):
+        engine = self._server()
+        self.assertEqual(self._post(engine, None, method="GET")[0], 405)
+
+    def test_a_cut_upload_leaves_nothing(self):
+        engine = self._server()
+        with socket.create_connection(("127.0.0.1", engine.api.port), timeout=10) as connection:
+            connection.sendall(b"POST " + self.ENDPOINT.encode() + b" HTTP/1.1\r\nHost: localhost\r\n"
+                               b"Content-Type: application/zip\r\nContent-Length: 1000\r\n\r\n" + b"x" * 10)
+        deadline = time.monotonic() + 5
+        while self._left(engine) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.2)  # long enough for a file the server would still write
+        self.assertEqual(self._left(engine), [])
+
+    def test_a_device_credential_cannot_install(self):
+        engine = self._server()
+        engine.auth.bootstrap("admin", "a very good password")
+        token, _ = engine.auth.create_device("admin", "media.sync", "Phone")
+        status, _ = self._post(engine, self._organizer(), headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(status, 403)
+        self.assertEqual(self._left(engine), [])
 
 
 class CatalogTest(AddonsTestCase):
