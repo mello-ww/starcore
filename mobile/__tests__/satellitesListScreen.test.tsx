@@ -115,6 +115,28 @@ describe('SatellitesListScreen', () => {
     expect(texts(tree)).toContain('No mobile interface yet');
   });
 
+  it('marks an add-on and warns that its code is not verified', async () => {
+    __mocks.list.mockResolvedValue([{...satelliteB, origin: 'addon'}]);
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(<SatellitesListScreen navigation={navigation} route={route} />);
+    });
+
+    expect(texts(tree)).toContain('Add-on');
+    expect(texts(tree).join(' ')).toMatch(/not verified by StarCore/);
+  });
+
+  it('shows neither the pill nor the warning for an official satellite', async () => {
+    __mocks.list.mockResolvedValue([{...satelliteA, origin: 'official'}, satelliteB]);
+    let tree!: ReturnType<typeof renderer.create>;
+    await act(async () => {
+      tree = renderer.create(<SatellitesListScreen navigation={navigation} route={route} />);
+    });
+
+    expect(texts(tree)).not.toContain('Add-on');
+    expect(texts(tree).join(' ')).not.toMatch(/not verified/);
+  });
+
   it('shows an error when the server cannot be reached and nothing is cached', async () => {
     __mocks.list.mockRejectedValue(new Error('Could not reach StarCore.'));
     let tree!: ReturnType<typeof renderer.create>;

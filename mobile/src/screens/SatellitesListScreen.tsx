@@ -18,6 +18,11 @@ import {FloatingPlayerSpacer} from '../components/FloatingPlayerInset';
 
 const {palette, space, type} = tokens;
 
+/** The same words as Mission Control's (docs/satellites/README.md, "Add-ons"). */
+export const ADDON_NOTICE =
+  'Add-on: its code is not verified by StarCore and runs with the same rights as the server. ' +
+  'Only install what you have read or whose author you trust.';
+
 type Props = NativeStackScreenProps<SatellitesStackParamList, 'SatellitesList'>;
 
 /**
@@ -91,6 +96,7 @@ export function SatellitesListScreen({navigation}: Props) {
           // generic SatelliteUiScreen, so a new Satellite needs no app change.
           // The Satellites this one hosts (section_of) are not listed: they are opened from inside it.
           const openable = opensSharedInterface(item);
+          const addon = item.origin === 'addon';
           return (
           <Pressable
             disabled={!openable}
@@ -104,6 +110,11 @@ export function SatellitesListScreen({navigation}: Props) {
                 <Text style={[type.title, styles.name]} numberOfLines={1}>
                   {item.name}
                 </Text>
+                {addon && (
+                  <View style={styles.addonPill}>
+                    <Text style={styles.addonPillText}>Add-on</Text>
+                  </View>
+                )}
                 <View style={[styles.dot, {backgroundColor: statusDotColor(item.status)}]} />
                 <Text style={type.caption}>{STATUS_LABELS[item.status] ?? item.status}</Text>
                 {openable && <Icon name="chevron-right" size={20} color={palette.text3} />}
@@ -111,6 +122,7 @@ export function SatellitesListScreen({navigation}: Props) {
               <Text style={type.body} numberOfLines={2}>
                 {item.description}
               </Text>
+              {addon && <Text style={styles.addonNotice}>{ADDON_NOTICE}</Text>}
               {!openable && <Text style={styles.noUi}>No mobile interface yet</Text>}
             </Surface>
           </Pressable>
@@ -135,5 +147,14 @@ const styles = StyleSheet.create({
   offline: {color: palette.text3},
   error: {color: palette.danger, fontSize: 13},
   noUi: {...type.caption, color: palette.text3},
+  addonPill: {
+    borderWidth: 1,
+    borderColor: palette.warn,
+    borderRadius: 999,
+    paddingHorizontal: space.sm,
+    paddingVertical: 1,
+  },
+  addonPillText: {...type.caption, color: palette.warn},
+  addonNotice: {...type.caption, color: palette.warn},
   pressed: {opacity: 0.85},
 });

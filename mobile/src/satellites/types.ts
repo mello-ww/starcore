@@ -13,6 +13,10 @@ export interface SatelliteSummary {
   /** Its own icons, as the Engine validated them from its icons/ folder (src/components/Glyph.tsx). */
   icons?: OwnIcons;
   type: 'native' | 'link';
+  /** 'official': shipped in the StarCore repository. 'addon': installed from elsewhere into the
+   * server's add-ons folder, its code not verified by StarCore - said wherever one is shown.
+   * Absent from an older cached list: read as official. */
+  origin?: 'official' | 'addon';
   enabled: boolean;
   status: 'running' | 'stopped' | 'disabled' | 'error';
   configurable: boolean;
