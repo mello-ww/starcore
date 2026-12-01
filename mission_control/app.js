@@ -313,6 +313,15 @@ const STATUS_BADGES = {
     error: ["badge-error", "error"],
 };
 
+// an add-on: installed from elsewhere into the data dir's addons/ folder, never reviewed with
+// StarCore - said wherever one is shown (docs/satellites/README.md, "Add-ons")
+const ADDON_NOTICE = "Add-on: its code is not verified by StarCore and runs with the same rights as the server. "
+    + "Only install what you have read or whose author you trust.";
+
+function isAddon(satellite) {
+    return satellite.origin === "addon";
+}
+
 function buildStatusBadge(satellite) {
     const [cls, label] = STATUS_BADGES[satellite.status] || ["badge-unknown", satellite.status || "unknown"];
     return element("span", `badge ${cls}`, label);
@@ -1218,6 +1227,9 @@ function renderSatelliteCard(satellite) {
     head.appendChild(element("h3", null, satellite.name));
     const badges = element("div", "card-badges");
     badges.appendChild(element("span", "badge badge-type", satellite.type));
+    if (isAddon(satellite)) {
+        badges.appendChild(element("span", "badge badge-addon", "add-on"));
+    }
     badges.appendChild(buildStatusBadge(satellite));
     head.appendChild(badges);
 
@@ -1257,13 +1269,16 @@ function renderSatelliteCard(satellite) {
 // native and link satellites are kept in two clearly separate groups rather
 // than one mixed grid - "the same lifecycle and extension model" (docs/
 // satellites.md) doesn't mean they should look interchangeable in the list
-function renderSatelliteGroup(title, members) {
+function renderSatelliteGroup(title, members, notice = null) {
     const section = element("section", "satellite-group");
 
     const head = element("div", "satellite-group-head");
     head.appendChild(element("p", "eyebrow", title));
     head.appendChild(element("span", "badge badge-unknown", String(members.length)));
     section.appendChild(head);
+    if (notice) {
+        section.appendChild(element("p", "addon-notice", notice));
+    }
 
     const grid = element("div", "cards");
     if (members.length === 0) {
@@ -1289,11 +1304,16 @@ function renderSatelliteList() {
         return;
     }
 
-    const native = satellites.filter((satellite) => satellite.type === "native");
-    const link = satellites.filter((satellite) => satellite.type === "link");
+    const official = satellites.filter((satellite) => !isAddon(satellite));
+    const native = official.filter((satellite) => satellite.type === "native");
+    const link = official.filter((satellite) => satellite.type === "link");
+    const addons = satellites.filter(isAddon);
 
     container.appendChild(renderSatelliteGroup("Native Satellites", native));
     container.appendChild(renderSatelliteGroup("Link Satellites", link));
+    if (addons.length) {
+        container.appendChild(renderSatelliteGroup("Add-ons", addons, ADDON_NOTICE));
+    }
 }
 
 // a satellite can ship its own Mission Control page as an ES module; the module
@@ -1423,6 +1443,10 @@ function renderSatellitePage() {
     setText("page-title", satellite.name);
     setText("satellite-title", satellite.name);
     setText("satellite-type", satellite.type);
+    document.getElementById("satellite-origin").hidden = !isAddon(satellite);
+    const notice = document.getElementById("satellite-addon-notice");
+    notice.hidden = !isAddon(satellite);
+    notice.textContent = isAddon(satellite) ? ADDON_NOTICE : "";
     setText("satellite-description", satellite.description || "");
     setText("satellite-version", satellite.version);
     setText("satellite-author", satellite.author);
@@ -1444,7 +1468,8 @@ function describeRediscovery(result) {
         parts.push(`Updated ${result.updated.join(", ")}.`);
     }
     if (result.pending.length) {
-        parts.push(`Found ${result.pending.map((item) => item.name).join(", ")} - restart StarCore to load ${result.pending.length === 1 ? "it" : "them"}.`);
+        const names = result.pending.map((item) => (item.origin === "addon" ? `${item.name} (add-on, unverified)` : item.name));
+        parts.push(`Found ${names.join(", ")} - restart StarCore to load ${result.pending.length === 1 ? "it" : "them"}.`);
     }
     if (result.reload_required.length) {
         parts.push(`${result.reload_required.join(", ")} changed on disk - reload ${result.reload_required.length === 1 ? "it" : "them"} to apply.`);
