@@ -1,6 +1,8 @@
+import os
 import secrets
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 ENGINE_DIR = Path(__file__).resolve().parent.parent
@@ -35,7 +37,8 @@ class SatelliteError(Exception):
     """
 
 
-from . import build_info, runtime_paths
+from . import addon_packages, build_info, runtime_paths
+from .addon_packages import PackageConflict, PackageError, PackageInfo
 from .updates import UpdateChecker
 from .auth import AuthStore
 from .engine_config import Configuration
@@ -48,6 +51,17 @@ from .command_loader import CommandLoader
 from .api import ApiServer
 from .cli import runner
 from .cli.audit import AuditLog
+
+
+def _manifest_name(folder: Path):
+    """The name in a Satellite folder's satellite.toml, or None, read quietly (without the
+    loader's warnings, which discovery prints once)."""
+    try:
+        with open(folder / "satellite.toml", "rb") as file:
+            name = tomllib.load(file).get("name")
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    return name if isinstance(name, str) else None
 
 
 class StarCore:
@@ -139,6 +153,8 @@ class StarCore:
             except OSError as error:
                 print(f"[WARNING]: the add-ons folder {self.addons_path / satellite_type} could not be "
                       f"created ({error}). No add-on of that type is loaded.")
+        # zips waiting in addons/ change files only here, before any add-on code is loaded
+        self.apply_packages()
 
         self.load()
 
@@ -330,6 +346,70 @@ class StarCore:
             (self.addons_path / "link", "link", "addon"),
         ]
 
+    def waiting_packages(self) -> list:
+        """The zips waiting in addons/ to be installed at the next start, oldest first, so that
+        of two zips of one add-on the newest is the one installed."""
+        if not self.addons_path.is_dir():
+            return []
+        found = [path for path in self.addons_path.iterdir() if path.is_file() and path.suffix.lower() == ".zip"]
+        return sorted(found, key=lambda path: (path.stat().st_mtime, path.name))
+
+    def check_package(self, zip_path: Path) -> PackageInfo:
+        """What the zip would install, or PackageError: a zip StarCore refuses, or
+        PackageConflict: a name or folder already taken. Read-only."""
+        info = addon_packages.inspect(zip_path)
+        target = self.addons_path / info.type / info.folder
+        other = self.addons_path / ("link" if info.type == "native" else "native") / info.folder
+        wanted = info.name.lower()
+
+        # the registry is empty before load(), so the folders' own manifests are read too
+        for directory, satellite_type, origin in self.satellite_roots():
+            if not directory.is_dir():
+                continue
+            for candidate in directory.iterdir():
+                if origin == "addon" and candidate.name == info.folder:
+                    continue  # its own folder, or the other type's, checked below
+                name = _manifest_name(candidate)
+                if name is not None and name.lower() == wanted:
+                    owner = ("an official Satellite" if origin == "official"
+                             else f"the add-on in addons/{satellite_type}/{candidate.name}")
+                    raise PackageConflict(f"'{info.name}' is already the name of {owner}")
+        holder = self.registry.get(info.name)
+        if holder is not None and not (holder.origin == "addon" and holder.type == info.type
+                                       and holder.path.name == info.folder):
+            raise PackageConflict(f"'{info.name}' is already the name of a loaded Satellite")
+
+        if addon_packages.is_link(target) or (target.exists() and not addon_packages.is_packaged(target)):
+            raise PackageConflict(f"addons/{info.type}/{info.folder} was not installed from a zip (it was "
+                                  f"copied or linked there by hand): remove it first")
+        if other.exists() or addon_packages.is_link(other):
+            raise PackageConflict(f"addons/{other.parent.name}/{info.folder} already uses the folder "
+                                  f"name '{info.folder}'")
+        return info
+
+    def apply_packages(self):
+        """Installs every zip waiting in addons/: checked again, unpacked into
+        addons/<type>/<folder>, then kept, unchanged, as addons/packages/<folder>.zip. One
+        StarCore refuses stays where it is, with a warning. start() runs this before discovery;
+        nothing else does, so no file is ever replaced under loaded code."""
+        for zip_path in self.waiting_packages():
+            try:
+                info = self.check_package(zip_path)
+                addon_packages.unpack(zip_path, info, self.addons_path / info.type / info.folder,
+                                      self.addons_path / ".staging")
+            except PackageError as error:
+                print(f"[WARNING]: the add-on zip {zip_path.name} was not installed: {error}. It stays in "
+                      f"{self.addons_path}.")
+                continue
+            try:
+                packages = self.addons_path / "packages"
+                packages.mkdir(exist_ok=True)
+                os.replace(zip_path, packages / f"{info.folder}.zip")
+            except OSError as error:
+                print(f"[WARNING]: the add-on {info.name} was installed, but its zip could not be moved to "
+                      f"{self.addons_path / 'packages'} ({error}).")
+            print(f"Installed the add-on {info.name} {info.version} ({info.type}) from {zip_path.name}.")
+
     def rediscover(self) -> dict:
         """Refreshes Satellite *metadata* from disk; never loads or reloads code.
 
@@ -416,6 +496,16 @@ class StarCore:
                 found.add(manifest.name.lower())
                 pending.append({"name": manifest.name, "type": satellite_type, "origin": origin,
                                 "folder": candidate.name})
+        # zips waiting for the next start: a new add-on, or an update of an installed one
+        for zip_path in self.waiting_packages():
+            try:
+                info = self.check_package(zip_path)
+            except PackageError as error:
+                errors.append({"folder": zip_path.name, "error": str(error)})
+                continue
+            pending.append({"name": info.name, "type": info.type, "origin": "addon", "folder": info.folder,
+                            "package": zip_path.name,
+                            "update": (self.addons_path / info.type / info.folder).exists()})
         self.pending_satellites = pending
 
         from .api.payloads import catalog_revision

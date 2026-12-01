@@ -4,13 +4,17 @@ addons/link, discovered after the repository's own, marked with their origin
 
 from contextlib import redirect_stdout
 from pathlib import Path
+import hashlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 
+from starcore.addon_packages import MARKER
 from starcore.api.payloads import catalog_revision, describe_satellite
 from starcore.auth import AuthStore
 from starcore.core import StarCore
@@ -29,6 +33,19 @@ def _write(folder: Path, name: str, files: dict):
         (folder / filename).write_text(text, encoding="utf-8")
 
 
+def _zip(path: Path, name: str, satellite_type: str = "link", files: dict = None, version: str = "1.0.0",
+         root: str = "") -> Path:
+    """An add-on's zip: its manifest (with its type) and the given files, under `root`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    manifest = (f'name = "{name}"\nversion = "{version}"\nauthor = "test"\ndescription = "test"\n'
+                f'type = "{satellite_type}"\n')
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(root + "satellite.toml", manifest)
+        for filename, text in (files or {}).items():
+            archive.writestr(root + filename, text)
+    return path
+
+
 def _forget_modules(directory: Path):
     """Drops every module loaded from this test's folders, so one test's packages never
     answer for another's."""
@@ -43,10 +60,11 @@ def _forget_modules(directory: Path):
 
 
 class AddonsTestCase(unittest.TestCase):
-    def _engine(self, official=(), addons=(), addons_path=None, start=True):
+    def _engine(self, official=(), addons=(), addons_path=None, start=True, zips=(), prepare=None):
         """A StarCore with only the given Satellites: official ones as (type, folder, name, files)
-        in its own native/link, add-ons the same in addons/<type>/. Started, or with start=False
-        only loaded, as the offline CLI does."""
+        in its own native/link, add-ons the same in addons/<type>/, and zips waiting in addons/ as
+        (file name, name, type, files). `prepare(directory)` runs last, before the start. Started,
+        or with start=False only loaded, as the offline CLI does."""
         directory = Path(tempfile.mkdtemp(prefix="starcore-tests-"))
         self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
         self.addCleanup(_forget_modules, directory)
@@ -58,6 +76,10 @@ class AddonsTestCase(unittest.TestCase):
             _write(roots[satellite_type] / folder, name, files)
         for satellite_type, folder, name, files in addons:
             _write(directory / "addons" / satellite_type / folder, name, files)
+        for file_name, name, satellite_type, files in zips:
+            _zip(directory / "addons" / file_name, name, satellite_type, files)
+        if prepare is not None:
+            prepare(directory)
 
         config_path = directory / "config.toml"
         config_path.write_text(
@@ -232,6 +254,120 @@ class DataTest(AddonsTestCase):
         engine, output = self._engine(addons=[("native", "notes", "A", {}), ("link", "notes", "B", {})])
         self.assertEqual([satellite.manifest.name for satellite in engine.registry.all()], ["A"])
         self.assertIn("[WARNING]", output)
+
+
+class PackagesTest(AddonsTestCase):
+    """Zips waiting in addons/: unpacked at start, before discovery, kept in addons/packages."""
+
+    def _apply(self, engine):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            engine.apply_packages()
+        return output.getvalue()
+
+    def test_a_dropped_zip_is_installed_at_start(self):
+        engine, _ = self._engine(zips=[("organizer-1.0.zip", "Organizer", "link", {"api.py": EMPTY_API})])
+        satellite = engine.registry.get("Organizer")
+        self.assertEqual((satellite.origin, satellite.type), ("addon", "link"))
+        self.assertEqual(satellite.path, engine.addons_path / "link" / "organizer")
+        kept = engine.addons_path / "packages" / "organizer.zip"
+        self.assertFalse((engine.addons_path / "organizer-1.0.zip").exists())
+        marker = json.loads((satellite.path / MARKER).read_text(encoding="utf-8"))
+        self.assertEqual(marker["sha256"], hashlib.sha256(kept.read_bytes()).hexdigest())
+
+    def test_an_update_replaces_the_code_and_keeps_the_data(self):
+        engine, _ = self._engine(zips=[("organizer.zip", "Organizer", "link", {"old.py": ""})])
+        data = engine.addons_path / "data" / "organizer" / "config.toml"
+        data.write_text("answer = 5\n", encoding="utf-8")
+        _zip(engine.addons_path / "organizer-2.zip", "Organizer", "link", {"new.py": ""}, version="2.0.0")
+        self._apply(engine)
+        code = engine.addons_path / "link" / "organizer"
+        self.assertFalse((code / "old.py").exists())
+        self.assertTrue((code / "new.py").exists())
+        self.assertEqual(data.read_text(encoding="utf-8"), "answer = 5\n")
+        with zipfile.ZipFile(engine.addons_path / "packages" / "organizer.zip") as archive:
+            self.assertIn('version = "2.0.0"', archive.read("satellite.toml").decode("utf-8"))
+
+    def test_a_zip_named_like_an_official_satellite_is_refused_and_stays(self):
+        engine, output = self._engine(official=[("native", "notes", "Notes", {})],
+                                      zips=[("notes.zip", "NOTES", "link", {})])
+        self.assertEqual([satellite.origin for satellite in engine.registry.all()], ["official"])
+        self.assertTrue((engine.addons_path / "notes.zip").is_file())
+        self.assertFalse((engine.addons_path / "link" / "notes").exists())
+        self.assertIn("[WARNING]", output)
+
+    def test_a_zip_for_a_hand_installed_folder_is_refused(self):
+        engine, _ = self._engine(addons=[("link", "organizer", "Organizer", {"keep.py": ""})],
+                                 zips=[("organizer.zip", "Organizer", "link", {"new.py": ""})])
+        folder = engine.addons_path / "link" / "organizer"
+        self.assertTrue((folder / "keep.py").exists())
+        self.assertFalse((folder / "new.py").exists())
+        self.assertTrue((engine.addons_path / "organizer.zip").is_file())
+
+    def test_a_zip_named_like_another_addon_is_refused(self):
+        engine, _ = self._engine(addons=[("link", "other", "Organizer", {})],
+                                 zips=[("organizer.zip", "Organizer", "link", {})])
+        self.assertFalse((engine.addons_path / "link" / "organizer").exists())
+        self.assertTrue((engine.addons_path / "organizer.zip").is_file())
+
+    def test_the_newest_of_two_zips_for_one_addon_is_installed(self):
+        engine, _ = self._engine(start=False, zips=[("a-new.zip", "Organizer", "link", {}),
+                                                    ("b-old.zip", "Organizer", "link", {})])
+        _zip(engine.addons_path / "a-new.zip", "Organizer", "link", {}, version="2.0.0")
+        os.utime(engine.addons_path / "b-old.zip", (1_000_000_000, 1_000_000_000))
+        os.utime(engine.addons_path / "a-new.zip", (2_000_000_000, 2_000_000_000))
+        self._apply(engine)
+        manifest = engine.addons_path / "link" / "organizer" / "satellite.toml"
+        self.assertIn('version = "2.0.0"', manifest.read_text(encoding="utf-8"))
+
+    def test_loading_without_starting_applies_no_zip(self):
+        engine, _ = self._engine(start=False, zips=[("organizer.zip", "Organizer", "link", {})])
+        self.assertTrue((engine.addons_path / "organizer.zip").is_file())
+        self.assertFalse((engine.addons_path / "link").exists())
+
+    def test_a_zip_for_a_linked_folder_is_refused_and_the_link_kept(self):
+        def link_folder(directory):
+            outside = directory / "elsewhere"
+            _write(outside, "Organizer", {"keep.py": ""})
+            link = directory / "addons" / "link" / "organizer"
+            link.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                if os.name == "nt":
+                    import _winapi
+                    _winapi.CreateJunction(str(outside), str(link))
+                else:
+                    os.symlink(outside, link, target_is_directory=True)
+            except OSError as error:
+                self.skipTest(f"no link could be made here ({error})")
+
+        engine, _ = self._engine(prepare=link_folder,
+                                 zips=[("organizer.zip", "Organizer", "link", {"new.py": ""})])
+        link = engine.addons_path / "link" / "organizer"
+        self.assertTrue(link.is_symlink() or os.path.isjunction(link))
+        outside = link.parent.parent.parent / "elsewhere"
+        self.assertEqual(sorted(item.name for item in outside.iterdir()), ["keep.py", "satellite.toml"])
+        self.assertTrue((engine.addons_path / "organizer.zip").is_file())
+
+    def test_a_waiting_zip_is_pending(self):
+        engine, _ = self._engine()
+        _zip(engine.addons_path / "organizer-1.0.zip", "Organizer")
+        result = engine.rediscover()
+        self.assertEqual(result["pending"], [{"name": "Organizer", "type": "link", "origin": "addon",
+                                              "folder": "organizer", "package": "organizer-1.0.zip",
+                                              "update": False}])
+        self.assertEqual(result["errors"], [])
+
+    def test_a_waiting_update_is_pending_as_one(self):
+        engine, _ = self._engine(zips=[("organizer.zip", "Organizer", "link", {})])
+        _zip(engine.addons_path / "organizer-2.zip", "Organizer", version="2.0.0")
+        self.assertEqual([entry["update"] for entry in engine.rediscover()["pending"]], [True])
+
+    def test_a_bad_waiting_zip_is_an_error(self):
+        engine, _ = self._engine()
+        (engine.addons_path / "bad.zip").write_bytes(b"hello")
+        result = engine.rediscover()
+        self.assertEqual(result["pending"], [])
+        self.assertEqual([error["folder"] for error in result["errors"]], ["bad.zip"])
 
 
 class CatalogTest(AddonsTestCase):
