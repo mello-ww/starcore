@@ -265,7 +265,17 @@ try {
             <p>Every satellite discovered by the Core, with the commands it contributes and the state it publishes.</p>
             <div class="rediscover">
                 <button id="rediscover-button" class="sc-button" type="button" title="Re-read every Satellite's interface and capabilities from disk, and look for new Satellite folders. No code is loaded.">Rediscover</button>
+                <button id="install-addon-button" class="sc-button" type="button" title="Send an add-on's .zip. StarCore checks it now and installs it at its next restart.">Install add-on</button>
+                <input id="install-addon-file" type="file" accept=".zip,application/zip" hidden>
                 <p id="rediscover-result" class="muted" hidden></p>
+                <div id="install-addon-confirm" class="install-addon-confirm" hidden>
+                    <p id="install-addon-notice" class="addon-notice"></p>
+                    <p id="install-addon-name"></p>
+                    <div class="install-addon-actions">
+                        <button id="install-addon-send" class="sc-button sc-button-accent" type="button">Install</button>
+                        <button id="install-addon-cancel" class="sc-button" type="button">Cancel</button>
+                    </div>
+                </div>
             </div>
         </div>
         <div id="satellites" class="cards">

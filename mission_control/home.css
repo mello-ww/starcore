@@ -815,3 +815,20 @@ body[data-route="overview"] #updated {
     margin: 0;
     font-size: 13px;
 }
+
+/* the add-on warning and Install / Cancel, under the buttons, before a zip is sent */
+.install-addon-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+}
+
+.install-addon-confirm[hidden] {
+    display: none;
+}
+
+.install-addon-actions {
+    display: flex;
+    gap: 8px;
+}

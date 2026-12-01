@@ -1468,7 +1468,12 @@ function describeRediscovery(result) {
         parts.push(`Updated ${result.updated.join(", ")}.`);
     }
     if (result.pending.length) {
-        const names = result.pending.map((item) => (item.origin === "addon" ? `${item.name} (add-on, unverified)` : item.name));
+        const names = result.pending.map((item) => {
+            if (item.origin !== "addon") {
+                return item.name;
+            }
+            return item.update ? `${item.name} (add-on update, unverified)` : `${item.name} (add-on, unverified)`;
+        });
         parts.push(`Found ${names.join(", ")} - restart StarCore to load ${result.pending.length === 1 ? "it" : "them"}.`);
     }
     if (result.reload_required.length) {
@@ -1481,6 +1486,59 @@ function describeRediscovery(result) {
         parts.push(`${problem.satellite || problem.folder}: ${problem.error}`);
     }
     return parts.length ? parts.join(" ") : "Everything is up to date.";
+}
+
+// Install add-on: an add-on's .zip, sent to wait in the add-ons folder until the next start
+// (POST /api/catalog/addons; docs/satellites/README.md, "Add-ons")
+const ADDONS_ENDPOINT = "/api/catalog/addons";
+let addonFile = null;
+
+function describeInstall(status, payload) {
+    if (status === 200 && payload && payload.name) {
+        return `${payload.name} ${payload.version} (${payload.type} add-on) is ready. `
+            + `Restart StarCore to ${payload.update ? "update" : "install"} it.`;
+    }
+    return (payload && payload.error) || (status ? `Sending the add-on failed (status ${status}).` : "Sending the add-on failed.");
+}
+
+function showInstallConfirmation(file) {
+    addonFile = file;
+    document.getElementById("install-addon-notice").textContent = ADDON_NOTICE;
+    document.getElementById("install-addon-name").textContent = `Install ${file.name}?`;
+    document.getElementById("install-addon-confirm").hidden = false;
+}
+
+function closeInstallConfirmation() {
+    addonFile = null;
+    document.getElementById("install-addon-confirm").hidden = true;
+    document.getElementById("install-addon-file").value = "";
+}
+
+async function handleInstallAddon() {
+    const file = addonFile;
+    if (!file) {
+        return;
+    }
+    const button = document.getElementById("install-addon-send");
+    const output = document.getElementById("rediscover-result");
+    button.disabled = true;
+    output.textContent = `Sending ${file.name}...`;
+    output.hidden = false;
+    try {
+        const response = await fetch(`${ADDONS_ENDPOINT}?name=${encodeURIComponent(file.name)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/zip", Accept: "application/json" },
+            body: file,
+        });
+        const payload = await response.json().catch(() => null);
+        output.textContent = describeInstall(response.status, payload);
+    } catch (error) {
+        output.textContent = describeInstall(0, { error: `Sending the add-on failed: ${error.message}` });
+    } finally {
+        button.disabled = false;
+        closeInstallConfirmation();
+    }
+    refresh();
 }
 
 async function handleRediscoverClick() {
@@ -2507,6 +2565,15 @@ document.addEventListener("keydown", (event) => {
 });
 document.getElementById("stop-button").addEventListener("click", handleStopClick);
 document.getElementById("rediscover-button").addEventListener("click", handleRediscoverClick);
+document.getElementById("install-addon-button").addEventListener("click", () => document.getElementById("install-addon-file").click());
+document.getElementById("install-addon-file").addEventListener("change", (event) => {
+    const [file] = event.target.files;
+    if (file) {
+        showInstallConfirmation(file);
+    }
+});
+document.getElementById("install-addon-send").addEventListener("click", handleInstallAddon);
+document.getElementById("install-addon-cancel").addEventListener("click", closeInstallConfirmation);
 document.getElementById("restart-button").addEventListener("click", handleRestartClick);
 document.getElementById("logout-button").addEventListener("click", handleLogoutClick);
 document.getElementById("developer-button").addEventListener("click", () => {
