@@ -99,7 +99,7 @@ lives or how it is shown.
 
 ## Second step: installing from a .zip, settings and data apart
 
-Status: **approved** by the owner on 2026-12-01; the plan is the second part of
+Status: **implemented** (2026-12-01), after the owner's approval the same day; the plan is the second part of
 `docs/project/addons-plan.md`. The Engine, both clients and the docs, no UI contract change.
 
 ### Intent
