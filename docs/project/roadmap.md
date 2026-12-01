@@ -21,6 +21,11 @@ each step until then are in this file's history (`git log -p docs/project/roadma
   exception lists are empty (`docs/project/remaining-work.md`). Music plays through the shared audio
   host, with gapless playback on Android; Photos' phone backup, the Locked Folder's
   management and "Open with" / "Show in folder" between Satellites are done.
+- **Add-on Satellites** (since 0.1.0, not released yet): a Satellite installed from elsewhere
+  lives in the data dir's `addons/`, marked as an add-on whose code StarCore has not verified on
+  both clients, installed or updated from a `.zip` (dropped there, or sent from the Satellites
+  page by the administrator) at the next start, its settings and data apart from its code
+  (`docs/satellites/README.md`, "Add-ons"; the design: `docs/project/addons-design.md`).
 - 0.1.0 was released after the pre-release audit (below). What is still open is in
   `docs/project/remaining-work.md` and the sections below: verification on a physical phone and on
   Linux.
@@ -39,6 +44,10 @@ each step until then are in this file's history (`git log -p docs/project/roadma
 - Linux and macOS hosts for Locked Folder encryption; a real power cut, full disk or Windows
   password reset (simulated only).
 - iOS, which doesn't exist yet.
+- Add-ons, checked on Windows only (tests, an isolated demo on the web and the emulator):
+  installing one on the Linux service (the service account's rights on `addons/`, a link at an
+  add-on's folder there), "Install add-on" on a physical phone, and an add-on installed from a
+  zip running with its services on.
 
 ### Implemented
 
@@ -61,6 +70,13 @@ each step until then are in this file's history (`git log -p docs/project/roadma
   DPAPI-protected (Windows) server key and an optional recovery key, an explicit, resumable
   migration that keeps the originals as a backup until the owner deletes it, PIN records and
   biometric devices bound to the vault, and PIN lockouts that survive restarts.
+- **Add-on Satellites**: discovered from `addons/native` and `addons/link` after the
+  repository's own, never named like a Satellite already loaded; an `origin` on every
+  Satellite; the add-on pill and warning on both clients and in the terminal. Installed from a
+  `.zip` at the next start, checked first (no path outside its folder, no links, size limits,
+  names already taken refused), the zip kept in `addons/packages/`, updates by a newer zip,
+  settings and data in `addons/data/<folder>/` (`satellite.data_path`). Security-reviewed at the
+  end of each of its two steps.
 
 ### Known limitations
 
@@ -79,6 +95,10 @@ each step until then are in this file's history (`git log -p docs/project/roadma
 - The Signal Bus is not implemented yet (`engine/starcore/signals.py` is empty).
 - Space Mode does not exist yet. Developer Mode is a visibility preference only (see
   docs/satellites/README.md).
+- An add-on's code is not verified and runs with the server's rights: the warning says so, and
+  nothing sandboxes it (permissions and a process of its own were set aside,
+  `docs/project/addons-design.md`). An add-on is removed by hand (its folder, its zip in
+  `addons/packages/`, its data folder), and a zip only takes effect at a restart.
 
 ### Security review (2026-11-02)
 
@@ -189,6 +209,9 @@ Python dependencies (`cryptography` is an optional extra, for Locked Folder encr
 - [x] UI contract 1.2 (released with 0.1.0): media blocks and the shared viewer, `search` and `map`, `play`, `pick`, `own`, `secure`, `download` and `share`, offline pages, `preview`
 - [x] UI contract next: templates, discovered sections
 - [x] Retire every Satellite-specific interface (`docs/project/remaining-work.md`)
+- [x] Add-on Satellites: a folder of their own, installed and updated from a zip, settings and data apart
+- [ ] Add-ons: permissions declared and granted, then a process of their own
+- [ ] Add-ons: removal from the Satellites page
 
 ## Mission Control
 
