@@ -81,6 +81,12 @@ class InspectTest(PackagesTestCase):
             with self.subTest(unsafe=unsafe):
                 self.refused(self.zip({"satellite.toml": MANIFEST, unsafe: ""}, name="unsafe.zip"), "unsafe")
 
+    def test_entries_differing_only_by_case_are_refused(self):
+        # on Windows they are one file: the manifest checked would not be the one installed
+        other = MANIFEST.replace('"Organizer"', '"Somebody"')
+        self.refused(self.zip({"satellite.toml": MANIFEST, "SATELLITE.TOML": other}), "case")
+        self.refused(self.zip({"satellite.toml": MANIFEST, "lib/A.py": "", "lib/a.py": ""}, name="b.zip"), "case")
+
     def test_a_link_entry_is_refused(self):
         link = zipfile.ZipInfo("lib/link")
         link.create_system = 3

@@ -257,6 +257,15 @@ class DataTest(AddonsTestCase):
         self.assertEqual(engine.registry.get("Organizer").data_path,
                          engine.addons_path / "data" / "organizer")
 
+    def test_an_addon_whose_data_folder_cannot_be_made_is_skipped_not_fatal(self):
+        def block_data(directory):
+            (directory / "addons" / "data").write_text("", encoding="utf-8")  # a file, not a folder
+
+        engine, output = self._engine(official=[("native", "notes", "Notes", {})],
+                                      addons=[("link", "organizer", "Organizer", {})], prepare=block_data)
+        self.assertEqual([satellite.manifest.name for satellite in engine.registry.all()], ["Notes"])
+        self.assertIn("[WARNING]", output)
+
     def test_an_addon_folder_name_used_by_the_other_type_is_skipped(self):
         engine, output = self._engine(addons=[("native", "notes", "A", {}), ("link", "notes", "B", {})])
         self.assertEqual([satellite.manifest.name for satellite in engine.registry.all()], ["A"])
@@ -355,6 +364,49 @@ class PackagesTest(AddonsTestCase):
         self.assertEqual(sorted(item.name for item in outside.iterdir()), ["keep.py", "satellite.toml"])
         self.assertTrue((engine.addons_path / "organizer.zip").is_file())
 
+    def test_a_waiting_zip_with_no_room_to_unpack_does_not_stop_the_start(self):
+        def block_staging(directory):
+            (directory / "addons" / ".staging").write_text("", encoding="utf-8")  # a file, not a folder
+
+        engine, output = self._engine(official=[("native", "notes", "Notes", {})], prepare=block_staging,
+                                      zips=[("organizer.zip", "Organizer", "link", {})])
+        self.assertIsNotNone(engine.registry.get("Notes"))
+        self.assertTrue((engine.addons_path / "organizer.zip").is_file())
+        self.assertIn("[WARNING]", output)
+
+    def test_a_manifest_that_is_not_utf8_does_not_stop_the_start(self):
+        def bad_manifest(directory):
+            folder = directory / "native" / "broken"
+            folder.mkdir(parents=True)
+            (folder / "satellite.toml").write_bytes(b'name = "\xff\xfe"\n')
+
+        engine, output = self._engine(official=[("native", "notes", "Notes", {})], prepare=bad_manifest,
+                                      zips=[("organizer.zip", "Organizer", "link", {})])
+        self.assertEqual(sorted(s.manifest.name for s in engine.registry.all()), ["Notes", "Organizer"])
+        self.assertIn("[WARNING]", output)
+        self.assertEqual(engine.rediscover()["pending"], [])
+
+    def test_a_zip_of_another_name_for_the_same_folder_is_refused(self):
+        engine, _ = self._engine(zips=[("a.zip", "My-Addon", "link", {"keep.py": ""})])
+        _zip(engine.addons_path / "b.zip", "my addon", "link", {"other.py": ""})  # also folder my_addon
+        result = engine.rediscover()
+        self.assertEqual(result["pending"], [])
+        self.assertIn("My-Addon", result["errors"][0]["error"])
+        self._apply(engine)
+        folder = engine.addons_path / "link" / "my_addon"
+        self.assertTrue((folder / "keep.py").exists())
+        self.assertFalse((folder / "other.py").exists())
+        self.assertTrue((engine.addons_path / "b.zip").is_file())
+
+    def test_a_zip_for_an_addon_installed_by_hand_says_where_its_settings_are(self):
+        engine, _ = self._engine(addons=[("link", "music_organizer", "MusicOrganizer", {}),
+                                         ("native", "notes", "Notes", {})],
+                                 zips=[("organizer.zip", "MusicOrganizer", "link", {}),
+                                       ("notes.zip", "Notes", "native", {})])
+        errors = {error["folder"]: error["error"] for error in engine.rediscover()["errors"]}
+        self.assertIn("addons/data/music_organizer", errors["organizer.zip"])  # another folder: moved by hand
+        self.assertIn("addons/data/notes", errors["notes.zip"])  # the same folder: its settings stay
+
     def test_a_waiting_zip_is_pending(self):
         engine, _ = self._engine()
         _zip(engine.addons_path / "organizer-1.0.zip", "Organizer")
@@ -382,17 +434,21 @@ class UploadTest(AddonsTestCase):
 
     ENDPOINT = "/api/catalog/addons?name=organizer.zip"
 
-    def _server(self, **kwargs):
+    def _server(self, administrator=True, **kwargs):
+        """An engine with Mission Control and, unless administrator=False, its administrator
+        signed in: self.session is that session's token, sent by _post."""
         engine, _ = self._engine(server=True, **kwargs)
         if not engine.api.running:
             self.skipTest("Mission Control could not be started")
+        self.session = engine.auth.bootstrap("admin", "a very good password") if administrator else None
         return engine
 
     def _post(self, engine, body: bytes, headers=None, method="POST"):
         connection = HTTPConnection("127.0.0.1", engine.api.port, timeout=10)
+        signed_in = {"Authorization": f"Bearer {self.session}"} if self.session else {}
         try:
             connection.request(method, self.ENDPOINT, body=body,
-                               headers={"Content-Type": "application/zip", **(headers or {})})
+                               headers={"Content-Type": "application/zip", **signed_in, **(headers or {})})
             response = connection.getresponse()
             text = response.read()
             return response.status, json.loads(text) if text else None
@@ -449,16 +505,22 @@ class UploadTest(AddonsTestCase):
         engine = self._server()
         with socket.create_connection(("127.0.0.1", engine.api.port), timeout=10) as connection:
             connection.sendall(b"POST " + self.ENDPOINT.encode() + b" HTTP/1.1\r\nHost: localhost\r\n"
-                               b"Content-Type: application/zip\r\nContent-Length: 1000\r\n\r\n" + b"x" * 10)
+                               b"Content-Type: application/zip\r\nContent-Length: 1000\r\n"
+                               + f"Authorization: Bearer {self.session}\r\n\r\n".encode() + b"x" * 10)
         deadline = time.monotonic() + 5
         while self._left(engine) and time.monotonic() < deadline:
             time.sleep(0.05)
         time.sleep(0.2)  # long enough for a file the server would still write
         self.assertEqual(self._left(engine), [])
 
+    def test_a_zip_sent_before_an_administrator_exists_is_refused(self):
+        engine = self._server(administrator=False)  # a local client is otherwise let through before setup
+        status, _ = self._post(engine, self._organizer())
+        self.assertEqual(status, 401)
+        self.assertEqual(self._left(engine), [])
+
     def test_a_device_credential_cannot_install(self):
         engine = self._server()
-        engine.auth.bootstrap("admin", "a very good password")
         token, _ = engine.auth.create_device("admin", "media.sync", "Phone")
         status, _ = self._post(engine, self._organizer(), headers={"Authorization": f"Bearer {token}"})
         self.assertEqual(status, 403)

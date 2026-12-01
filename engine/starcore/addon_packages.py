@@ -105,8 +105,18 @@ def inspect(zip_path: Path) -> PackageInfo:
             raise PackageError(f"the zip holds more than {MAX_ENTRIES} entries")
         if sum(entry.file_size for entry in entries) > MAX_UNPACKED:
             raise PackageError(f"the zip would take more than {MAX_UNPACKED // _MB} MB once unpacked")
-        manifests = [(name, entry) for entry in entries
-                     for name in [_entry_name(entry)] if name.rsplit("/", 1)[-1] == MANIFEST]
+        names = [_entry_name(entry) for entry in entries]
+        # two entries that differ only by case (or not at all) are one file on Windows: the one
+        # checked here would not be the one installed
+        seen = {}
+        for name in names:
+            if name.endswith("/"):
+                continue
+            if name.lower() in seen:
+                raise PackageError(f"the zip holds '{seen[name.lower()]}' and '{name}', which differ only by "
+                                   f"case: one file on Windows")
+            seen[name.lower()] = name
+        manifests = [(name, entry) for entry, name in zip(entries, names) if name.rsplit("/", 1)[-1] == MANIFEST]
         if not manifests:
             raise PackageError(f"the zip holds no {MANIFEST}")
         if len(manifests) > 1:
@@ -174,11 +184,11 @@ def unpack(zip_path: Path, info: PackageInfo, target: Path, staging: Path) -> No
     PackageError is raised. `target` must not be a link: the caller refuses that first."""
     if is_link(target):
         raise PackageError(f"{target} is a link, not an installed add-on: StarCore leaves it alone")
-    staging.mkdir(parents=True, exist_ok=True)
     token = secrets.token_hex(4)
     fresh = staging / f"{info.folder}-{token}"
     aside = staging / f"{info.folder}-{token}-old"
     try:
+        staging.mkdir(parents=True, exist_ok=True)
         fresh.mkdir()
         _extract(zip_path, info, fresh)
     except PackageError:

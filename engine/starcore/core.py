@@ -59,7 +59,7 @@ def _manifest_name(folder: Path):
     try:
         with open(folder / "satellite.toml", "rb") as file:
             name = tomllib.load(file).get("name")
-    except (OSError, tomllib.TOMLDecodeError):
+    except (OSError, ValueError):  # tomllib.TOMLDecodeError and UnicodeDecodeError are ValueErrors
         return None
     return name if isinstance(name, str) else None
 
@@ -352,7 +352,14 @@ class StarCore:
         if not self.addons_path.is_dir():
             return []
         found = [path for path in self.addons_path.iterdir() if path.is_file() and path.suffix.lower() == ".zip"]
-        return sorted(found, key=lambda path: (path.stat().st_mtime, path.name))
+
+        def modified(path):
+            try:
+                return path.stat().st_mtime
+            except OSError:  # gone since it was listed
+                return 0.0
+
+        return sorted(found, key=lambda path: (modified(path), path.name))
 
     def check_package(self, zip_path: Path) -> PackageInfo:
         """What the zip would install, or PackageError: a zip StarCore refuses, or
@@ -371,9 +378,13 @@ class StarCore:
                     continue  # its own folder, or the other type's, checked below
                 name = _manifest_name(candidate)
                 if name is not None and name.lower() == wanted:
-                    owner = ("an official Satellite" if origin == "official"
-                             else f"the add-on in addons/{satellite_type}/{candidate.name}")
-                    raise PackageConflict(f"'{info.name}' is already the name of {owner}")
+                    if origin == "official":
+                        raise PackageConflict(f"'{info.name}' is already the name of an official Satellite")
+                    raise PackageConflict(
+                        f"'{info.name}' is already the name of the add-on in addons/{satellite_type}/"
+                        f"{candidate.name}. To install it from this zip instead, remove that folder first; its "
+                        f"settings in addons/data/{candidate.name} are not carried over: move them to "
+                        f"addons/data/{info.folder}")
         holder = self.registry.get(info.name)
         if holder is not None and not (holder.origin == "addon" and holder.type == info.type
                                        and holder.path.name == info.folder):
@@ -381,7 +392,14 @@ class StarCore:
 
         if addon_packages.is_link(target) or (target.exists() and not addon_packages.is_packaged(target)):
             raise PackageConflict(f"addons/{info.type}/{info.folder} was not installed from a zip (it was "
-                                  f"copied or linked there by hand): remove it first")
+                                  f"copied or linked there by hand): remove it first. Its settings in "
+                                  f"addons/data/{info.folder} stay; move anything it keeps in its own folder "
+                                  f"there before removing it")
+        # two names can give one folder ("My-Addon", "my addon"): an update must be the same add-on
+        installed = _manifest_name(target) if target.exists() else None
+        if installed is not None and installed.lower() != wanted:
+            raise PackageConflict(f"addons/{info.type}/{info.folder} holds the add-on '{installed}', not "
+                                  f"'{info.name}': their names give the same folder")
         if other.exists() or addon_packages.is_link(other):
             raise PackageConflict(f"addons/{other.parent.name}/{info.folder} already uses the folder "
                                   f"name '{info.folder}'")
@@ -407,7 +425,8 @@ class StarCore:
                 info = self.check_package(zip_path)
                 addon_packages.unpack(zip_path, info, self.addons_path / info.type / info.folder,
                                       self.addons_path / ".staging")
-            except PackageError as error:
+            except (PackageError, OSError) as error:
+                # never stops the start, as an add-ons folder that cannot be made does not
                 print(f"[WARNING]: the add-on zip {zip_path.name} was not installed: {error}. It stays in "
                       f"{self.addons_path}.")
                 continue

@@ -521,6 +521,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         if length is None:
             return  # a clean error response was already sent
         raw = RawBody(self.rfile, length)
+        # an administrator's session only: before the first account exists the API lets a local
+        # client through, and a zip is code that would run at the next start
+        token = AuthStore.token_from_request(self.headers.get("Cookie", ""), self.headers.get("Authorization", ""))
+        if not engine.auth.validate_session(token):
+            self._drain_unread(raw)
+            self._send_json({"error": "sign in to install an add-on"}, status=401)
+            return
         if length > addon_packages.MAX_UPLOAD:
             self._drain_unread(raw)
             self._send_json({"error": f"the zip is larger than {addon_packages.MAX_UPLOAD // (1024 * 1024)} MB"},

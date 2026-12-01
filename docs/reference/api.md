@@ -145,8 +145,9 @@ installed from a zip; a zip StarCore refuses is under `errors`, its `folder` the
 ```
 
 `POST /api/catalog/addons` takes an add-on's zip as the raw body (any `Content-Type` but
-JSON; `?name=` the file's name, only for messages). It needs an administrator's session; a
-device credential gets 403. The zip is checked at once and left in the add-ons folder, to be
+JSON; `?name=` the file's name, only for messages). It needs an administrator's session,
+also before the first account exists (401, where other endpoints let a local client through);
+a device credential gets 403. The zip is checked at once and left in the add-ons folder, to be
 installed at the next start:
 
 ```json

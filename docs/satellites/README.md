@@ -437,7 +437,15 @@ zip as pending (`"update": true` when it replaces an add-on installed from a zip
   drive, a `..` part, a name Windows reserves (`CON`, `NUL`...) or a link; more than 10,000
   entries or 500 MB once unpacked; a sent zip over 200 MB; no `satellite.toml`, more than one,
   or no valid `type`; a name taken by an official Satellite or another add-on; a folder that
-  is already there but was not installed from a zip (copied or linked by hand): remove it first.
+  is already there but was not installed from a zip (copied or linked by hand): remove it first;
+  a zip of another add-on whose name gives the same folder (`My-Addon` and `my addon`); two
+  entries that differ only by case (one file on Windows).
+- **Moving a hand-installed add-on to a zip.** Its settings live in `addons/data/<its folder>/`.
+  If the zip's folder (from the Satellite's name) is the same, they stay where they are: remove
+  the hand-installed folder, after moving anything it keeps in its own folder into its data
+  folder. If it differs (`music_organizer` by hand, `musicorganizer` from the zip), move the
+  contents of the old data folder to the new one too, before the restart. The refusal says
+  which folders.
 - **Removing one** is by hand: delete `addons/<type>/<folder>/`, its zip in `addons/packages/`
   and, if its settings and data should go too, `addons/data/<folder>/`; then restart.
 

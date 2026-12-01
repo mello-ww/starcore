@@ -99,7 +99,7 @@ class SatelliteLoader:
                 section_of=manifest_data.get("section_of") or None,
                 icon_name=manifest_data.get("icon_name") or None,
             )
-        except (tomllib.TOMLDecodeError, KeyError) as error:
+        except (tomllib.TOMLDecodeError, KeyError, UnicodeDecodeError) as error:
             raise SatelliteLoadError(f"satellite.toml for satellite in {satellite_dir} is invalid ({error})")
 
         manifest.icons, problems = icons.load_icons(satellite_dir, manifest_data.get("icons"))
@@ -130,7 +130,11 @@ class SatelliteLoader:
             # an add-on's settings live apart from its code, which an update replaces; one
             # left in its code folder (installed by hand before) is moved there once
             data_path = addon_data_path(satellite_dir)
-            data_path.mkdir(parents=True, exist_ok=True)
+            try:
+                data_path.mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                raise SatelliteLoadError(f"the data folder {data_path} of the add-on in {satellite_dir} "
+                                         f"could not be made ({error})") from error
             config_path = runtime_paths.migrate_legacy_file(config_path, data_path / "config.toml")
         if config_path.exists():
             with open(config_path, "rb") as file:
