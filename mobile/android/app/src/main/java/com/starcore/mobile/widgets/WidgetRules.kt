@@ -56,6 +56,14 @@ object WidgetRules {
 
     fun documentUrl(origin: String, satellite: String): String = "$origin/api/satellites/${SyncRules.encode(satellite)}/ui"
 
+    /**
+     * What is kept of a ui document: its `widgets` alone (an empty list when it has none, so an
+     * unchanged revision is not fetched again). Whole documents can be large and are read at
+     * every redraw.
+     */
+    fun trimDocument(document: JSONObject): JSONObject =
+        JSONObject().put("widgets", document.optJSONArray("widgets") ?: org.json.JSONArray())
+
     /** A refused session means signing in again; anything else that is not a success (redirects included) is "unreachable". */
     fun outcome(code: Int): Fetch = when (code) {
         in 200..299 -> Fetch.OK

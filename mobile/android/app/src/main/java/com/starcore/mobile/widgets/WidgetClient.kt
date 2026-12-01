@@ -27,7 +27,11 @@ class WidgetClient(private val origin: String, private val token: String) {
             } else {
                 try {
                     val (status, body) = get(WidgetRules.documentUrl(origin, name))
-                    if (WidgetRules.outcome(status) == Fetch.OK) body?.optJSONObject("document") else kept
+                    if (WidgetRules.outcome(status) == Fetch.OK) {
+                        body?.optJSONObject("document")?.let(WidgetRules::trimDocument) ?: kept
+                    } else {
+                        kept
+                    }
                 } catch (_: Exception) {
                     kept
                 }

@@ -42,6 +42,23 @@ class WidgetRulesTest {
     }
 
     @Test
+    fun onlyTheWidgetsOfADocumentAreKept() {
+        val document = JSONObject(
+            """{"title": "Big", "pages": [{"id": "overview", "blocks": []}], "icons": {"logo": {}},
+                "widgets": [{"id": "health", "blocks": []}]}""",
+        )
+        val kept = WidgetRules.trimDocument(document)
+        assertEquals(listOf("widgets"), kept.keys().asSequence().toList())
+        assertEquals("health", kept.getJSONArray("widgets").getJSONObject(0).getString("id"))
+    }
+
+    @Test
+    fun aDocumentWithoutWidgetsIsKeptEmptySoItIsNotFetchedAgain() {
+        val kept = WidgetRules.trimDocument(JSONObject("""{"pages": []}"""))
+        assertEquals(0, kept.getJSONArray("widgets").length())
+    }
+
+    @Test
     fun anAnswerCodeGivesHowTheRefreshWent() {
         assertEquals(Fetch.OK, WidgetRules.outcome(200))
         assertEquals(Fetch.SIGNED_OUT, WidgetRules.outcome(401))

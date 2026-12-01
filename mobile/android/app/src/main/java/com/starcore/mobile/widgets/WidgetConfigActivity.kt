@@ -2,6 +2,7 @@ package com.starcore.mobile.widgets
 
 import android.app.Activity
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -35,7 +36,11 @@ class WidgetConfigActivity : Activity() {
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
         // leaving without a choice removes the widget the launcher was placing
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
-        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+        // the activity is exported for the launcher: only one of this app's own widgets is configured
+        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)?.provider
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID ||
+            provider != ComponentName(this, StarCoreWidgetProvider::class.java)
+        ) {
             finish()
             return
         }
