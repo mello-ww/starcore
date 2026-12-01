@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">StarCore</string>
+    <string name="widget_description">A summary one of your Satellites declares, in StarCore\'s style</string>
+</resources>

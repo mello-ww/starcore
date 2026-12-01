@@ -43,6 +43,9 @@ class WidgetStore(context: Context) {
 
     fun accent(): Int = prefs.getInt(ACCENT, DEFAULT_ACCENT)
 
+    /** Whether the app has handed over a server, without opening its credential. */
+    fun hasServer(): Boolean = prefs.contains(ORIGIN) && prefs.contains(TOKEN)
+
     /** Signing out: the server, its credential and everything read from it. Each widget's choice stays. */
     fun forget() {
         prefs.edit().remove(ORIGIN).remove(TOKEN).remove(SNAPSHOT).putString(FETCH, Fetch.SIGNED_OUT.name).apply()

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/row_label"
+    android:layout_width="match_parent"
+    android:layout_height="22dp"
+    android:ellipsize="end"
+    android:fontFamily="@font/space_grotesk_regular"
+    android:gravity="center_vertical"
+    android:maxLines="1"
+    android:textColor="#A6A8B1"
+    android:textSize="13sp" />
