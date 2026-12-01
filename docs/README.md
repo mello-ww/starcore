@@ -46,6 +46,7 @@ The contracts every client and Satellite is written against.
 | [API](reference/api.md) | The Engine's HTTP API, authentication and HTTPS |
 | [UI contract](reference/ui-contract.md) | How a Satellite describes its interface (`ui.json`) for every client |
 | [Audio playback](reference/media-audio.md) | The shared audio host and the `audio.library` and `audio.session` capabilities |
+| [Home screen widget](reference/android-widgets.md) | The Android widget that shows the summary a Satellite declares |
 
 ## Project
 

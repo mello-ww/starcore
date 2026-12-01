@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, {createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState} from 'react';
+import {setWidgetsAccent} from '../widgets/handover';
+import {nativeWidgets} from '../widgets/native';
 import {AccentName, DEFAULT_ACCENT, accentColor, isAccentName, normalizeHex, onAccentFor} from './tokens';
 
 export const ACCENT_STORAGE_KEY = 'starcore.accent';
@@ -50,6 +52,11 @@ export function AccentProvider({children}: {children: ReactNode}) {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    // the home screen widget draws with the app's accent
+    setWidgetsAccent(nativeWidgets(), state.color);
+  }, [state.color]);
 
   const setAccent = useCallback((value: string) => {
     const parsed = parse(value);

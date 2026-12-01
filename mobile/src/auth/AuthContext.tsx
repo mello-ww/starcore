@@ -10,6 +10,8 @@ import {AppLock, UnlockResult} from './appLock';
 import {forgetOfflineServer} from '../satellites/ui/offline';
 import {nativeSync} from '../sync/native';
 import {forgetSync} from '../sync/setup';
+import {forgetWidgets, handOverToWidgets} from '../widgets/handover';
+import {nativeWidgets} from '../widgets/native';
 import {
   BIOMETRIC_ENABLED_KEY,
   BiometricDisableResult,
@@ -157,6 +159,17 @@ export function AuthProvider({
     return () => subscription.remove();
   }, [signedIn, serverId]);
 
+  useEffect(() => {
+    // the home screen widget reads the active server on its own, with this session
+    if (!signedIn) {
+      return;
+    }
+    secureStorage
+      .getItem(tokenKey)
+      .then(token => handOverToWidgets(nativeWidgets(), baseUrl, token))
+      .catch(() => undefined);
+  }, [signedIn, baseUrl, tokenKey]);
+
   const login = useCallback(
     async (username: string, password: string) => {
       setLoginError(null);
@@ -180,6 +193,8 @@ export function AuthProvider({
     // the phone's backup goes with the session: its credential is revoked while this session
     // still can, and what it kept for this server is removed
     await forgetSync(nativeSync(), serverId, client);
+    // the home screen widget forgets the server, its session and what it read
+    await forgetWidgets(nativeWidgets());
     // the stored preference is kept (see SessionManager.logout); only the
     // in-memory flag is reset until the next sign-in re-reads it
     await sessionManager.logout();

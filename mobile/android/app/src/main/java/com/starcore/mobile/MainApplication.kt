@@ -17,6 +17,7 @@ import com.starcore.mobile.privacy.PrivacyPackage
 import com.starcore.mobile.buildinfo.BuildInfoPackage
 import com.starcore.mobile.sync.SyncPackage
 import com.starcore.mobile.sync.SyncScheduler
+import com.starcore.mobile.widgets.StarCoreWidgetsPackage
 
 /**
  * Standard React Native application bootstrap - autolinking (via
@@ -28,13 +29,14 @@ import com.starcore.mobile.sync.SyncScheduler
  * and the Privacy package (FLAG_SECURE and image-cache eviction for private
  * content), BuildInfo (Settings > About), and StarCoreFiles (the shared
  * interface's download and share actions, src/files/), Sync (the background backup of the
- * phone's media, src/sync/) and Glyph (a Satellite's own icons, src/components/Glyph.tsx).
+ * phone's media, src/sync/), Glyph (a Satellite's own icons, src/components/Glyph.tsx) and
+ * StarCoreWidgets (the home screen widget's hand-over, src/widgets/).
  */
 class MainApplication : Application(), ReactApplication {
 
     override val reactNativeHost: ReactNativeHost =
         object : DefaultReactNativeHost(this) {
-            override fun getPackages(): List<ReactPackage> = PackageList(this).packages + MediaPackage() + PrivacyPackage() + BuildInfoPackage() + StarCoreFilesPackage() + SyncPackage() + GlyphPackage()
+            override fun getPackages(): List<ReactPackage> = PackageList(this).packages + MediaPackage() + PrivacyPackage() + BuildInfoPackage() + StarCoreFilesPackage() + SyncPackage() + GlyphPackage() + StarCoreWidgetsPackage()
 
             override fun getJSMainModuleName(): String = "index"
 
