@@ -184,6 +184,56 @@ class DiscoveryTest(AddonsTestCase):
 
 
 
+class DataTest(AddonsTestCase):
+    """An add-on's settings and data live in addons/data/<folder>, apart from its code, which an
+    update replaces; an official Satellite keeps both in its own folder."""
+
+    def test_an_official_satellites_data_path_is_its_folder(self):
+        engine, _ = self._engine(official=[("native", "notes", "Notes", {})])
+        satellite = engine.registry.get("Notes")
+        self.assertEqual(satellite.data_path, satellite.path)
+
+    def test_an_addons_data_path_is_its_own_data_folder(self):
+        engine, _ = self._engine(addons=[("link", "organizer", "Organizer", {})])
+        data_path = engine.registry.get("Organizer").data_path
+        self.assertEqual(data_path, engine.addons_path / "data" / "organizer")
+        self.assertTrue(data_path.is_dir())
+
+    def test_an_addons_config_lives_in_its_data_folder(self):
+        engine, _ = self._engine(addons=[("link", "organizer", "Organizer",
+                                          {"config.default.toml": "answer = 1\n"})])
+        satellite = engine.registry.get("Organizer")
+        self.assertEqual(satellite.config.path, satellite.data_path / "config.toml")
+        self.assertEqual(satellite.config.get("answer"), 1)
+        self.assertFalse((satellite.path / "config.toml").exists())
+
+    def test_a_config_in_an_addons_code_folder_is_moved_once(self):
+        engine, _ = self._engine(addons=[("link", "organizer", "Organizer", {"config.toml": "answer = 2\n"})])
+        satellite = engine.registry.get("Organizer")
+        self.assertEqual(satellite.config.get("answer"), 2)
+        self.assertTrue((satellite.data_path / "config.toml").is_file())
+        self.assertFalse((satellite.path / "config.toml").exists())
+
+    def test_disabling_an_addon_is_kept_in_its_data_folder(self):
+        engine, _ = self._engine(addons=[("link", "organizer", "Organizer", {})])
+        with redirect_stdout(io.StringIO()):
+            engine.set_satellite_enabled("Organizer", False)
+        data_path = engine.registry.get("Organizer").data_path
+        self.assertIn("enabled = false", (data_path / "config.toml").read_text(encoding="utf-8"))
+
+    def test_a_reloaded_addon_keeps_its_data_path(self):
+        engine, _ = self._engine(addons=[("link", "organizer", "Organizer", {})])
+        with redirect_stdout(io.StringIO()):
+            engine.reload_satellite("Organizer")
+        self.assertEqual(engine.registry.get("Organizer").data_path,
+                         engine.addons_path / "data" / "organizer")
+
+    def test_an_addon_folder_name_used_by_the_other_type_is_skipped(self):
+        engine, output = self._engine(addons=[("native", "notes", "A", {}), ("link", "notes", "B", {})])
+        self.assertEqual([satellite.manifest.name for satellite in engine.registry.all()], ["A"])
+        self.assertIn("[WARNING]", output)
+
+
 class CatalogTest(AddonsTestCase):
     def test_the_catalog_entry_says_where_a_satellite_comes_from(self):
         engine, _ = self._engine(official=[("native", "notes", "Notes", {})],

@@ -11,10 +11,17 @@ def package_name(origin: str, satellite_type: str, folder: str) -> str:
     return f"{root}.{satellite_type}.{folder}"
 
 
+def addon_data_path(satellite_dir: Path) -> Path:
+    """Where an add-on keeps its config.toml and whatever it stores: addons/data/<folder>,
+    beside addons/native and addons/link, so replacing its code (an update) never touches
+    them. An official Satellite keeps both in its own folder."""
+    return satellite_dir.parent.parent / "data" / satellite_dir.name
+
+
 class Satellite:
     def __init__(self, manifest: SatelliteManifest, config: SatelliteConfig, satellite_type: str, path: Path,
                  state_provider=None, routes: dict = None, page: dict = None, lifecycle: dict = None,
-                 ui=None, origin: str = "official"):
+                 ui=None, origin: str = "official", data_path: Path = None):
         self.manifest = manifest
         self.config = config
         self.type = satellite_type
@@ -22,6 +29,9 @@ class Satellite:
         # elsewhere into the data dir's addons/ folder, its code not verified by StarCore)
         self.origin = origin
         self.path = path
+        # where it keeps its settings and data, and resolves relative storage paths: its own
+        # folder for an official Satellite, addons/data/<folder> for an add-on
+        self.data_path = data_path if data_path is not None else path
         self.state_provider = state_provider
         self.routes = routes or {}
         self.page = page

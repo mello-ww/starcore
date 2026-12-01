@@ -1,12 +1,12 @@
 from pathlib import Path
 import tomllib
 
-from .satellite import Satellite, package_name
+from .satellite import Satellite, addon_data_path, package_name
 from .satellite_registry import SatelliteRegistry
 from .manifest import SatelliteManifest
 from .satellite_config import SatelliteConfig
 from .module_loader import load_module_from_file, register_package
-from . import icons, ui_contract
+from . import icons, runtime_paths, ui_contract
 
 
 class SatelliteLoadError(Exception):
@@ -51,6 +51,12 @@ class SatelliteLoader:
                 if self.registry.get(manifest.name) is not None:
                     print(f"[WARNING]: the Satellite in {satellite_dir} is named '{manifest.name}', "
                           f"like one already loaded. Skipping.")
+                    continue
+                # add-ons' data folders are keyed by folder name alone (satellite.addon_data_path)
+                if origin == "addon" and any(other.origin == "addon" and other.path.name == satellite_dir.name
+                                             for other in self.registry.all()):
+                    print(f"[WARNING]: the add-on in {satellite_dir} has the folder name of another add-on, "
+                          f"whose data folder it would share. Skipping.")
                     continue
                 satellite = self._build_satellite(satellite_dir, satellite_type, origin, manifest)
             except SatelliteLoadError as error:
@@ -117,8 +123,15 @@ class SatelliteLoader:
         if manifest is None:
             manifest = self.read_manifest(satellite_dir)
 
-        config_path = satellite_dir / "config.toml"
         defaults_path = satellite_dir / "config.default.toml"
+        data_path = satellite_dir
+        config_path = satellite_dir / "config.toml"
+        if origin == "addon":
+            # an add-on's settings live apart from its code, which an update replaces; one
+            # left in its code folder (installed by hand before) is moved there once
+            data_path = addon_data_path(satellite_dir)
+            data_path.mkdir(parents=True, exist_ok=True)
+            config_path = runtime_paths.migrate_legacy_file(config_path, data_path / "config.toml")
         if config_path.exists():
             with open(config_path, "rb") as file:
                 config_data = tomllib.load(file)
@@ -143,7 +156,7 @@ class SatelliteLoader:
         lifecycle = self._load_lifecycle(satellite_dir, package, manifest.name)
         ui = ui_contract.load_definition(satellite_dir, manifest.name, manifest.provides, manifest.icons)
         return Satellite(manifest, config, satellite_type, satellite_dir, state_provider, routes, page, lifecycle, ui,
-                         origin=origin)
+                         origin=origin, data_path=data_path)
 
     def _load_state_provider(self, satellite_dir: Path, package: str, satellite_name: str):
         state_path = satellite_dir / "state.py"
