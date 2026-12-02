@@ -200,7 +200,9 @@ at `starcore://app/`, arguments match a fixed shape, strings are capped and show
   commands of the notification area icon (toggle, next, previous).
 - **Transfers**: the page subscribes to the progress of an upload it started, by its id.
 
-One more, for the shell's own interface: **show the servers page**.
+Two more, for the shell's own interface: **show the servers page**, and **open the active
+server in the system's browser** at one of Mission Control's routes (the notice's button below;
+the page gives a route, never an address).
 
 Mission Control's additions, all generic and inert in a browser:
 
