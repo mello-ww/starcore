@@ -1,6 +1,6 @@
 # Android home screen widgets - design
 
-Status: approved, 2026-12-02 (home screen only). Branch `widgets/android-host`, on top of its first slice (the
+Status: implemented, 2026-12-02 (home screen only). Reference: `docs/reference/android-widgets.md`. Branch `widgets/android-host`, on top of its first slice (the
 generic widget host, `docs/reference/android-widgets.md`).
 
 ## Why

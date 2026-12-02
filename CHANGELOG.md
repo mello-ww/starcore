@@ -7,6 +7,18 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
 ### Added
 
+- **Home screen widgets on Android, a file of a Satellite's own.** A Satellite declares the
+  widgets the phone's home screen offers in `android_widgets.json`, beside its `ui.json`: the
+  contract's blocks (or a `ui.json` widget by `from`), a form - a card with metrics side by side
+  or one per line, a round widget with a ring or a disc, a one-row pill - and a `dots` block for
+  a contribution grid. The Engine checks it at load with the UI contract's own rules and serves
+  it on `GET /api/android-widgets`. The app's "StarCore" widget reads it with a device
+  credential of its own (`android-widgets`: that endpoint and the widgets' declared sources,
+  GET only), asked for at sign-in and revoked at sign-out, so it no longer holds the app's
+  session nor stops after 7 days without the app. Its text is drawn by the app in StarCore's
+  fonts, which a launcher never loads in a widget. Status offers its server card
+  (`docs/reference/android-widgets.md`, `docs/project/android-widgets-design.md`). Needs a new APK.
+
 - **Add-on Satellites, in a folder of their own.** A Satellite installed from elsewhere goes in
   the data dir's `addons/native/` or `addons/link/`, outside the Git checkout, which StarCore
   creates at start; it loads after the repository's own, and one named like a Satellite already

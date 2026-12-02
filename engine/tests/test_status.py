@@ -726,5 +726,21 @@ console.log("ok");
         self.assertIn("ok", result.stdout)
 
 
+class HomeScreenWidgetTest(unittest.TestCase):
+    """Status's android_widgets.json: its server card on the phone's home screen."""
+
+    def test_status_declares_its_home_screen_widget(self):
+        from pathlib import Path
+        from starcore import android_widgets, ui_contract
+        directory = Path(__file__).resolve().parents[2] / "satellites" / "native" / "status"
+        ui = ui_contract.load_definition(directory, "Status")
+        widgets = android_widgets.load(directory, "Status", ui)
+        self.assertIsNotNone(widgets)
+        self.assertIsNone(widgets.error)
+        self.assertEqual(widgets.widgets[0]["id"], "health")
+        self.assertEqual(widgets.widgets[0]["layout"], "card")
+        self.assertEqual(widgets.widgets[0]["blocks"], ui.document["widgets"][0]["blocks"])
+
+
 if __name__ == "__main__":
     unittest.main()

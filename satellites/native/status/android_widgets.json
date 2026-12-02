@@ -1,0 +1,7 @@
+{
+  "contract": "starcore.android-widgets/1",
+  "_note": "The phone's home screen: the same summary as Home's widget, drawn as the server card.",
+  "widgets": [
+    {"id": "health", "from": "health", "title": "Server"}
+  ]
+}

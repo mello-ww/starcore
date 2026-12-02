@@ -253,6 +253,7 @@ Python dependencies (`cryptography` is an optional extra, for Locked Folder encr
 - [ ] Light theme (after the stable release)
 - [x] Icons instead of text glyphs for the remaining Music controls
 - [ ] Audio playback validated on a real device (release 1)
+- [x] Home screen widgets: a Satellite's `android_widgets.json`, the mockups' forms, a credential limited to them (`docs/reference/android-widgets.md`); seen on a physical phone in its first form, the forms not yet
 
 ## Native Satellites
 

@@ -178,6 +178,14 @@ rediscovery can refresh it while StarCore runs. Its actions are ordinary request
 Satellite's own routes, relative to `/api/satellites/<name>/`: a document can never reach
 another Satellite or a Core endpoint, and a route keeps every check of its own.
 
+### Home screen widgets on Android
+
+A Satellite can also offer widgets for the phone's home screen with an `android_widgets.json`
+beside its `ui.json`: the contract's blocks (or one of its `ui.json` widgets, by `from`), a
+form (`card`, `round` or `pill`) and a `dots` block of its own, read by the app's "StarCore"
+widget with a credential limited to them. They are not part of the UI contract: Mission
+Control and the app's pages never read them. See [Home screen widgets](../reference/android-widgets.md).
+
 ## Providing a capability
 
 A Satellite can provide a service that other Satellites' interfaces use without knowing it:
