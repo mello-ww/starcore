@@ -2,4 +2,6 @@
     <!-- Mirrors colors.void in src/theme/colors.ts - see that file's own
          comment on why this is a hand-kept second copy, not generated. -->
     <color name="app_background">#04060d</color>
+    <!-- the launcher icon: the mark in white on true black -->
+    <color name="ic_launcher_background">#000000</color>
 </resources>

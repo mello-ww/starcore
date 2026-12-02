@@ -76,6 +76,12 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   Without FFmpeg nothing changes. Needs a new APK; the versions of an existing library are
   made over the hours after the update.
 
+### Changed
+
+- **The Android app's icon is black and white.** StarCore's mark, the ringed planet and its
+  satellite, in white on true black, as an adaptive icon: it takes the launcher's shape, and
+  its themed (monochrome) form where the launcher offers one (needs a new APK).
+
 ### Fixed
 
 - **Connect on Android no longer abandons every quiet poll.** The app gave up on any request

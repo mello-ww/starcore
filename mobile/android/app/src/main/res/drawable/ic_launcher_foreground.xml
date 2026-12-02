@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- StarCore's mark, white: a ringed planet and its satellite, inside the central 66 of the
+     adaptive icon's 108. Also the themed (monochrome) layer, which a launcher tints. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M66.16,59.85 A13.5,13.5 0 0 1 49.32,66.66 M43.18,62.07 A13.5,13.5 0 1 1 67.39,52.28"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.6" />
+    <path
+        android:pathData="M66.4,42.52 A27,7.4 -22 0 1 56.77,60.86 A27,7.4 -22 0 1 37.1,54.35"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M72,32.6 a2.6,2.6 0 1 0 5.2,0 a2.6,2.6 0 1 0 -5.2,0 Z" />
+</vector>
