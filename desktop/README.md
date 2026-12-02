@@ -28,6 +28,24 @@ Run them in `desktop/`.
 | The rules' tests (no Electron needed) | `npm test` |
 | The shell against a stand-in server | `npm run e2e` |
 | Start the app | `npm start` |
+| Build the Windows installer | `npm run dist` (see below) |
 
 Start the app against an isolated Engine with its own data directory and a test account, and
 give the app a profile of its own: `npm start -- --user-data-dir=<a temp folder>`.
+
+## The installer
+
+`electron-builder.yml` describes it: installed for the signed-in user without elevation,
+Mission Control's files shipped beside the app as the copy a load falls back to, and
+Electron's fuses closed (no running as plain Node, no Node options or inspector, only the
+app's own archive, checked). Developer tools open in an installed app only when it is
+started with `--devtools`.
+
+The builder is not in `devDependencies` yet: its download (the builder and the tools it
+fetches) waits for the owner's approval. Once approved:
+`npm install --save-dev --save-exact electron-builder`, then `npm run dist`. The
+installer lands in `dist/`.
+
+The icons come from `assets/mark.svg` (the paths of the Android app's icon):
+`npx electron scripts/icons.mjs` writes `assets/icon.ico`, `icon.png`, `tray.ico`,
+`tray.png` and `tray@2x.png`.

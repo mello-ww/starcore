@@ -30,6 +30,9 @@ Run the ones that match what you changed. CI runs all of them on every pull requ
 | UI contract and Mission Control | `node --test contracts/ui/tests/web.test.mjs mission_control/tests/*.test.mjs` |
 | Android app | `cd mobile && npm test && npm run typecheck && npm run lint` |
 | Android release build | `cd mobile/android && ./gradlew assembleRelease` (JDK 17) |
+| Desktop app | `node --test desktop/tests/*.test.mjs` |
+| Desktop app, against a stand-in server | `cd desktop && npm run e2e` |
+| Desktop installer (Windows) | `cd desktop && npm run dist` |
 
 A documentation change needs none of them.
 

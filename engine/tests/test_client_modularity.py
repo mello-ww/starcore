@@ -11,7 +11,7 @@ The same applies between Satellites: one Satellite's code naming another is
 listed too, so that list can only shrink as well.
 
 Comments in shared code (the Engine, Mission Control, the app outside its
-Satellite-specific folders, its Kotlin and manifest) name no Satellite at all,
+Satellite-specific folders, its Kotlin and manifest, the desktop app) name no Satellite at all,
 with no exception list: they describe contracts and capabilities.
 """
 
@@ -59,7 +59,9 @@ def references(path: Path, names: list) -> list:
 
 def generic_client_files() -> list:
     files = [*REPO.glob("mission_control/*.js"), *REPO.glob("mission_control/ui/*.js"),
-             *REPO.glob("mission_control/media/*.js")]
+             *REPO.glob("mission_control/media/*.js"),
+             # the desktop app's shell, its bridges and its own pages
+             *REPO.glob("desktop/src/**/*.js"), *REPO.glob("desktop/src/**/*.cjs")]
     for path in [*REPO.glob("mobile/src/**/*.ts"), *REPO.glob("mobile/src/**/*.tsx")]:
         relative = path.relative_to(REPO).as_posix()
         if not relative.startswith(SATELLITE_SPECIFIC):
@@ -74,6 +76,7 @@ def shared_files() -> list:
     files = [*generic_client_files(),
              *REPO.glob("mission_control/*.css"), *REPO.glob("mission_control/*.html"),
              *REPO.glob("mission_control/ui/*.css"), *REPO.glob("mission_control/media/*.css"),
+             *REPO.glob("desktop/src/**/*.html"), *REPO.glob("desktop/src/**/*.css"),
              *REPO.glob("engine/starcore/**/*.py"),
              *android.glob("java/**/*.kt"), android / "AndroidManifest.xml"]
     return sorted(set(files))

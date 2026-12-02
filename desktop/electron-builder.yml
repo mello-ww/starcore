@@ -1,0 +1,48 @@
+# The desktop app's Windows installer (docs/project/desktop-design.md, "Electron's settings").
+# Built with `npm run dist` in desktop/.
+
+appId: app.starcore.desktop
+productName: StarCore
+directories:
+  output: dist
+
+# the shell itself, in the app's archive
+files:
+  - src/**
+  - assets/**
+  - package.json
+asar: true
+
+# Mission Control, shipped beside the archive: the copy a page load falls back to when the
+# server does not answer (src/main/main.js, shippedRoot)
+extraResources:
+  - from: ../mission_control
+    to: mission_control
+    filter:
+      - "**/*"
+      - "!tests/**"
+
+win:
+  icon: assets/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+# installed for the signed-in user only, never asking for elevation
+nsis:
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  artifactName: "StarCore Setup ${version}.${ext}"
+
+# The executable runs the app and nothing else: never plain Node, never with Node's options
+# or an inspector, and only the archive it was built with, checked.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
