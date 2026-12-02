@@ -14,6 +14,28 @@ export const TOKEN = "e2e-token";
 const PAGE_ROOT = fileURLToPath(new URL("./page/", import.meta.url));
 // the web client's own shared modules, served as a server serves them, for the checks that use them
 const UI_ROOT = fileURLToPath(new URL("../../../mission_control/ui/", import.meta.url));
+const WEB_ROOT = fileURLToPath(new URL("../../../mission_control/", import.meta.url));
+const TYPES_MORE = { ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json" };
+
+// In its web client form, the stand-in serves the web client itself and the least of the API
+// it needs to start: one Satellite, which has a page of its own and no shared interface.
+const OWN_PAGE_SATELLITE = {
+    name: "Own", version: "1.0.0", author: "", description: "A test Satellite with a page of its own.",
+    section_of: null, type: "native", origin: "official", enabled: true, status: "running", commands: [],
+    state: {}, page: { module: "page.js" }, configurable: false, icon_name: null, icon: null, icons: {},
+    provides: [], ui: null,
+};
+const WEB_CLIENT_API = {
+    "/api/auth/status": { bootstrapped: true, authenticated: true, username: "tester" },
+    "/api/status": {
+        engine: "StarCore", running: true, uptime_seconds: 5, commands: 0,
+        satellites: { total: 1, native: 1, link: 0, addons: 0 },
+        build: { version: "0.2.0", channel: "dev" }, updates: null,
+        mission_control: { enabled: true, running: true, url: null },
+    },
+    "/api/satellites": { satellites: [OWN_PAGE_SATELLITE], catalog_revision: "1" },
+    "/api/commands": { commands: [] },
+};
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
 
 // Two minutes of silence: 44.1 kHz, 16 bits, two channels. Its bytes are a header then zeros,
@@ -67,7 +89,7 @@ function zeros(res, total, onClose) {
     write();
 }
 
-export function startStandIn({ token = TOKEN } = {}) {
+export function startStandIn({ token = TOKEN, webClient = false } = {}) {
     const record = { requests: [], signIns: [], openStreams: 0, uploadsCutShort: 0, cutAt: 0, cookiesSeen: 0 };
 
     function handle(req, res) {
@@ -76,6 +98,7 @@ export function startStandIn({ token = TOKEN } = {}) {
         if (req.headers.cookie !== undefined) record.cookiesSeen += 1;
         record.requests.push({ method: req.method, path: url.pathname, authorization, headers: { ...req.headers } });
 
+        if (webClient) return webClientAnswer(req, res, url);
         if (!url.pathname.startsWith("/api/")) return staticFile(req, res, url);
 
         if (url.pathname === "/api/auth/login" && req.method === "POST") {
@@ -131,6 +154,28 @@ export function startStandIn({ token = TOKEN } = {}) {
         if (url.pathname === "/api/media.wav") return media(req, res);
         if (url.pathname === "/api/upload" && req.method === "POST") return upload(req, res, url.searchParams.has("slow"));
         return json(res, 404, { error: "No such route." });
+    }
+
+    function webClientAnswer(req, res, url) {
+        if (url.pathname === "/api/satellites/Own/assets/page.js") {
+            res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+            return res.end("window.ownPageRan = true; export function mount() { return () => {}; }");
+        }
+        if (url.pathname.startsWith("/api/")) {
+            req.resume();
+            const known = WEB_CLIENT_API[url.pathname];
+            return known ? json(res, 200, known) : json(res, 404, { error: "No such route." });
+        }
+        const name = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.slice(1));
+        const file = path.resolve(WEB_ROOT, name);
+        if (!file.startsWith(WEB_ROOT) || name.includes("..") || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+            res.writeHead(404, { "Content-Type": "text/plain" });
+            return res.end("Not found.");
+        }
+        const body = fs.readFileSync(file);
+        const type = TYPES[path.extname(file)] ?? TYPES_MORE[path.extname(file)] ?? "application/octet-stream";
+        res.writeHead(200, { "Content-Type": type, "Content-Length": body.length, "Cache-Control": "no-cache" });
+        return res.end(req.method === "HEAD" ? undefined : body);
     }
 
     function staticFile(req, res, url) {

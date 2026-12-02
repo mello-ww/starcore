@@ -501,6 +501,28 @@ h3 {
     color: var(--azure);
 }
 
+/* in a host (the desktop app), what shows in place of a Satellite's own page (app.js, inHost) */
+.host-notice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sc-space-3);
+    max-width: 560px;
+    padding: 20px 22px;
+    border-radius: var(--sc-radius-card);
+    background: var(--sc-card);
+}
+
+.host-notice h2 {
+    margin: 0;
+    color: var(--sc-text);
+    font: 600 18px/1.2 var(--sc-font-display);
+}
+
+.host-notice p {
+    margin: 0;
+}
+
 /* ---------- panels, tiles, facts ---------- */
 
 .panel {

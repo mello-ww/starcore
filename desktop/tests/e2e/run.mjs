@@ -605,6 +605,64 @@ async function run() {
         }
     });
 
+    await check("18b. in the app a Satellite's own page is a notice, its button opens the browser, the top bar opens the servers page", async () => {
+        const web = startStandIn({ webClient: true });
+        const webOrigin = await web.start();
+        const firstWindow = win;
+        let added = null;
+        try {
+            openServersWindow();
+            let page = await serversWindow();
+            added = await js(`window.starcoreShell.add('Web client', '${webOrigin}')`, page);
+            equal(added.ok, true, "adding the web client's server");
+            js(`window.starcoreShell.open('${added.id}')`, page).catch(() => {});
+            win = await until("the web client's window", () => windows().find((window) => window !== firstWindow && loaded(window)), 15000);
+            await until("the web client to start", () => js("document.querySelectorAll('#satellite-nav [data-satellite]').length > 0").catch(() => false), 15000);
+            await js("location.hash = '#/satellite/Own'; null");
+            await until("the notice", () => js("Boolean(document.querySelector('.host-notice'))"), 10000);
+            equal(await js("[...document.querySelectorAll('.host-notice h2, .host-notice p, .host-notice button')].map((node) => node.textContent)"),
+                ["Not available in the desktop app",
+                    "This Satellite brings its own page, which the desktop app does not run. Open StarCore in your browser to use it.",
+                    "Open in browser"], "the notice");
+            await sleep(500);
+            equal(await js("typeof window.ownPageRan"), "undefined", "the Satellite's own module ran");
+            equal(web.record.requests.filter((request) => request.path.includes("/assets/")).length, 0, "requests for the Satellite's own files");
+            equal(await js("document.getElementById('satellite-classic-button').hidden"), true, "the developer toggle");
+
+            external.length = 0;
+            await js("document.querySelector('.host-notice button').click(); null");
+            await until("the system's browser", () => external.length === 1, 3000);
+            equal(external[0], `${webOrigin}/#/satellite/Own`, "the address handed to the browser");
+            await sleep(2100);
+            await js("window.starcoreHost.openInBrowser('https://elsewhere.test'); null");
+            await sleep(400);
+            equal(external.length, 1, "an address given instead of a route");
+
+            const servers = await js("[...document.querySelectorAll('#topbar-extras button')].filter((button) => button.title === 'Servers').length");
+            equal(servers, 1, "the top bar's servers button");
+            await js("[...document.querySelectorAll('#topbar-extras button')].find((button) => button.title === 'Servers').click(); null");
+            page = await serversWindow();
+            const webWindow = win;
+            js(`window.starcoreShell.open('${first}')`, page).catch(() => {});
+            win = await until("the first server's window again", () => windows().find((window) => window !== webWindow && loaded(window)), 15000);
+            await until("the servers window to close", () => page.isDestroyed(), 3000);
+            equal(await js("window.standIn"), true, "back on the first server");
+        } finally {
+            if (added?.ok) {
+                openServersWindow();
+                const page = await serversWindow();
+                await js(`window.starcoreShell.remove('${added.id}')`, page);
+                if (win.isDestroyed()) {
+                    // the check stopped on the removed server's window: back to the first server
+                    js(`window.starcoreShell.open('${first}')`, page).catch(() => {});
+                    win = await until("the first server's window", () => windows().find(loaded), 15000);
+                }
+                if (!page.isDestroyed()) page.destroy();
+            }
+            await web.stop().catch(() => {});
+        }
+    });
+
     await check("18. sign-out forgets the token", async () => {
         equal(await js("fetch('/api/auth/logout', { method: 'POST' }).then((r) => r.status)"), 200, "sign-out");
         equal(await js("fetch('/api/ping').then((r) => r.status)"), 401, "ping after sign-out");

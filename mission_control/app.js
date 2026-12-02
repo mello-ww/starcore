@@ -169,8 +169,61 @@ function switched(satellite) {
     return developerMode && storedNames(switchKey(satellite)).has(satellite.name);
 }
 
+// Inside a host (the desktop app, which shows Mission Control and announces itself as
+// window.starcoreHost; the modules read it through ui/host.js), a Satellite's own page never
+// runs: its code would run with the app's reach. One that has only its own page shows a
+// notice in its place, with a button that opens this server in the system's browser.
+function inHost() {
+    const found = window.starcoreHost;
+    return found !== null && typeof found === "object" && typeof found.kind === "string" && found.kind !== "";
+}
+
+function hostNotice() {
+    const notice = document.createElement("section");
+    notice.className = "host-notice";
+    const title = document.createElement("h2");
+    title.textContent = "Not available in the desktop app";
+    const text = document.createElement("p");
+    text.className = "muted";
+    text.textContent = "This Satellite brings its own page, which the desktop app does not run. "
+        + "Open StarCore in your browser to use it.";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sc-button sc-button-accent";
+    button.textContent = "Open in browser";
+    button.addEventListener("click", () => {
+        if (typeof window.starcoreHost.openInBrowser === "function") {
+            window.starcoreHost.openInBrowser(location.hash);
+        }
+    });
+    notice.append(title, text, button);
+    return notice;
+}
+
+// The host's list of servers, from the top bar's shared slot.
+function mountServersButton() {
+    const slot = document.getElementById("topbar-extras");
+    if (!inHost() || !slot || slot.querySelector(".host-servers-button")) {
+        return;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sc-icon-button host-servers-button";
+    button.title = "Servers";
+    button.setAttribute("aria-label", "Servers");
+    button.innerHTML = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" '
+        + 'stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="12" height="5" rx="1.6"/>'
+        + '<rect x="3" y="10" width="12" height="5" rx="1.6"/><path d="M6 5.5h.01M6 12.5h.01"/></svg>';
+    button.addEventListener("click", () => {
+        if (typeof window.starcoreHost.showServers === "function") {
+            window.starcoreHost.showServers();
+        }
+    });
+    slot.appendChild(button);
+}
+
 function usesOwnPage(satellite) {
-    if (!satellite.page) {
+    if (!satellite.page || inHost()) {
         return false;
     }
     if (!hasUiDocument(satellite) || visitsOwnPage(satellite)) {
@@ -1332,6 +1385,11 @@ async function mountSatellitePage(routed) {
     mounted = { name: satellite.name, section, revision, cleanup: null };
     container.replaceChildren();
 
+    if (inHost() && !hasUiDocument(satellite)) {
+        container.appendChild(hostNotice());
+        return;
+    }
+
     const ownPage = usesOwnPage(satellite);
     if (ownPage && satellite.page.stylesheet) {
         loadStylesheet(satelliteUrl(satellite.name, `/assets/${satellite.page.stylesheet}`));
@@ -1356,7 +1414,7 @@ async function mountSatellitePage(routed) {
             // the hash of one of its sections: #/satellite/<host>/<hosted>/<section> for a hosted one
             hash: (inner) => (inner ? `${satelliteHash(satellite)}/${inner}` : satelliteHash(satellite)),
             // the shared interface's own action (1.2): this Satellite's page.js, at a section
-            own: satellite.page && !ownPage && !hosted ? { open: (inner) => openOwnPage(satellite, inner) } : null,
+            own: satellite.page && !ownPage && !hosted && !inHost() ? { open: (inner) => openOwnPage(satellite, inner) } : null,
             // the section action (1.2): a Satellite this one hosts (section_of), whichever
             // interface draws it
             sections: {
@@ -1997,7 +2055,7 @@ function updateSatelliteOwnPageButton() {
     const button = document.getElementById("satellite-classic-button");
     const routed = route.name === "satellite" ? findSatellite(route.satellite) : null;
     const satellite = routed ? hostedSection(routed, route.section) || routed : null;
-    if (!satellite || !satellite.page || !hasUiDocument(satellite)) {
+    if (!satellite || !satellite.page || !hasUiDocument(satellite) || inHost()) {
         button.hidden = true;
         button.onclick = null;
         return;
@@ -2647,6 +2705,7 @@ function startApp() {
     refresh();
     pollTimer = setInterval(refresh, REFRESH_MS);
     startAudioHost();
+    mountServersButton();
 }
 
 // the shared audio player (media/host.js, docs/reference/media-audio.md): on every page from sign-in on,
