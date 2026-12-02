@@ -3,7 +3,11 @@
 All notable changes to StarCore. Versions follow [semver](https://semver.org/); the version
 itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
-## Unreleased
+## 0.2.0 - 2026-12-02
+
+Add-on Satellites installed from a zip, home screen widgets on Android, Photos in justified rows
+with a date bar, and lighter versions of its videos. The Android app needs the new APK; the
+server updates with `install.sh --update`. See `docs/releases/v0.2.0.md`.
 
 ### Added
 

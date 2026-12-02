@@ -26,7 +26,7 @@ each step until then are in this file's history (`git log -p docs/project/roadma
   both clients, installed or updated from a `.zip` (dropped there, or sent from the Satellites
   page by the administrator) at the next start, its settings and data apart from its code
   (`docs/satellites/README.md`, "Add-ons"; the design: `docs/project/addons-design.md`).
-- 0.1.0 was released after the pre-release audit (below). What is still open is in
+- 0.2.0 was released after its own pre-release audit (2026-12-02, below), as 0.1.0 was. What is still open is in
   `docs/project/remaining-work.md` and the sections below: verification on a physical phone and on
   Linux.
 
@@ -125,7 +125,7 @@ Potential risks, as they stand after the audit below:
 
 ### Pre-release audit (2026-12-02)
 
-Before the release after 0.1.1: the home screen widgets' security review, the dependencies, and
+Before 0.2.0: the home screen widgets' security review, the dependencies, and
 what changed on the server since 0.1.1 that no review had read.
 
 - **Home screen widgets (four defects fixed).** A widgets file, or a `ui.json`, with a list or
