@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { test } from "node:test";
+
+import {
+    LENGTH_HEADER,
+    SESSION_COOKIE,
+    SMALL_BODY_LIMIT,
+    TRANSFER_HEADER,
+    bodyPlan,
+    classify,
+    incomingHeaders,
+    outgoingHeaders,
+    redirectAllowed,
+    sessionChange,
+    shippedFile,
+    withDeviceName,
+} from "../src/core/relay-rules.js";
+
+const page = [["Cookie", "a=b"], ["Origin", "starcore://app"], ["Referer", "starcore://app/"], ["Authorization", "Bearer page"],
+    ["X-StarCore-Body-Length", "5"], ["X-StarCore-Transfer", "abcdefgh"], ["Range", "bytes=0-9"], ["Content-Type", "application/json"]];
+
+const lower = (headers) => Object.fromEntries(headers.map(([name, value]) => [name.toLowerCase(), value]));
+
+test("the names the shell and the page agree on", () => {
+    assert.equal(SESSION_COOKIE, "starcore_session");
+    assert.equal(LENGTH_HEADER, "x-starcore-body-length");
+    assert.equal(TRANSFER_HEADER, "x-starcore-transfer");
+    assert.equal(SMALL_BODY_LIMIT, 1048576);
+});
+
+test("paths under /api/ are relayed, the rest are static and read-only", () => {
+    assert.deepEqual(classify("POST", "/api/x"), { kind: "api" });
+    assert.deepEqual(classify("GET", "/ui/renderer.js"), { kind: "static" });
+    assert.deepEqual(classify("HEAD", "/"), { kind: "static" });
+    assert.deepEqual(classify("POST", "/ui/renderer.js"), { kind: "refused", status: 405 });
+    assert.deepEqual(classify("GET", "/apiary"), { kind: "static" });
+    assert.deepEqual(classify("get", "/api/x"), { kind: "api" });
+});
+
+test("a method the server has no use for is refused", () => {
+    for (const method of ["CONNECT", "TRACE", "OPTIONS", "PROPFIND", ""]) {
+        assert.deepEqual(classify(method, "/api/x"), { kind: "refused", status: 405 }, method);
+    }
+});
+
+test("going out: the page's credentials and the shell's headers are dropped, the token added", () => {
+    const out = Object.fromEntries(outgoingHeaders(page, { kind: "api", pathname: "/api/x", token: "t0k" }));
+    assert.deepEqual(out, { range: "bytes=0-9", "content-type": "application/json", authorization: "Bearer t0k" });
+});
+
+test("going out: what belongs to one connection is not passed on", () => {
+    const hop = [["Host", "app"], ["Connection", "keep-alive"], ["Content-Length", "5"], ["Transfer-Encoding", "chunked"],
+        ["Accept-Encoding", "gzip, br"], ["Expect", "100-continue"], ["Upgrade", "websocket"], ["Accept", "application/json"]];
+    assert.deepEqual(Object.fromEntries(outgoingHeaders(hop, { kind: "api", pathname: "/api/x", token: null })),
+        { accept: "application/json" });
+});
+
+test("no token on static files, on sign-in or on first setup", () => {
+    for (const [kind, pathname] of [["static", "/app.js"], ["api", "/api/auth/login"], ["api", "/api/auth/setup"]]) {
+        assert.equal(Object.fromEntries(outgoingHeaders(page, { kind, pathname, token: "t0k" })).authorization, undefined);
+    }
+});
+
+test("coming back: Set-Cookie never reaches the page", () => {
+    const back = incomingHeaders([["Set-Cookie", "starcore_session=t; HttpOnly"], ["Content-Type", "application/json"], ["ETag", "\"1\""]], { kind: "api" });
+    assert.deepEqual(back.map(([name]) => name.toLowerCase()), ["content-type", "etag", "x-content-type-options"]);
+    const page = incomingHeaders([["set-cookie", "starcore_session=t"], ["Cache-Control", "no-cache"]], { kind: "static" });
+    assert.deepEqual(page, [["Cache-Control", "no-cache"]]);
+});
+
+test("code under /api/ comes back as plain text, active documents sandboxed", () => {
+    const type = (value) => Object.fromEntries(incomingHeaders([["Content-Type", value]], { kind: "api" }).map(([n, v]) => [n.toLowerCase(), v]));
+    for (const code of ["text/javascript", "application/javascript; charset=utf-8", "text/css", "application/ecmascript",
+        "Text/JavaScript", "application/x-javascript", "text/css;charset=utf-8"]) {
+        assert.equal(type(code)["content-type"], "text/plain; charset=utf-8", code);
+        assert.equal(type(code)["x-content-type-options"], "nosniff");
+    }
+    for (const active of ["text/html", "image/svg+xml", "application/xhtml+xml", "text/xml", "application/rss+xml",
+        "TEXT/HTML; charset=utf-8", "application/xml"]) {
+        assert.equal(type(active)["content-security-policy"], "sandbox", active);
+    }
+    assert.equal(type("image/jpeg")["content-security-policy"], undefined);
+    assert.equal(type("image/jpeg")["content-type"], "image/jpeg");
+    assert.equal(type("application/pdf")["content-security-policy"], undefined);
+    assert.equal(Object.fromEntries(incomingHeaders([["Content-Type", "text/javascript"]], { kind: "static" }))["Content-Type"], "text/javascript");
+});
+
+test("nothing under /api/ is ever guessed to be a script or a page", () => {
+    assert.equal(lower(incomingHeaders([["Content-Type", "application/json"]], { kind: "api" }))["x-content-type-options"], "nosniff");
+    const untyped = lower(incomingHeaders([["Content-Length", "3"]], { kind: "api" }));
+    assert.equal(untyped["x-content-type-options"], "nosniff");
+    assert.equal(untyped["content-security-policy"], "sandbox");
+    const twice = incomingHeaders([["Content-Type", "text/javascript"], ["X-Content-Type-Options", "nosniff"]], { kind: "api" });
+    assert.equal(twice.filter(([name]) => name.toLowerCase() === "x-content-type-options").length, 1);
+    assert.equal(twice.filter(([name]) => name.toLowerCase() === "content-type").length, 1);
+});
+
+test("a body the engine below already decoded loses the headers of its packed form", () => {
+    const back = lower(incomingHeaders([["Content-Encoding", "gzip"], ["Content-Length", "120"], ["Content-Type", "text/css"]], { kind: "static" }));
+    assert.deepEqual(back, { "content-type": "text/css" });
+    const plain = lower(incomingHeaders([["Content-Encoding", "identity"], ["Content-Length", "120"]], { kind: "static" }));
+    assert.equal(plain["content-length"], "120");
+    const hop = lower(incomingHeaders([["Connection", "close"], ["Transfer-Encoding", "chunked"], ["Keep-Alive", "timeout=5"], ["ETag", "\"1\""]], { kind: "static" }));
+    assert.deepEqual(hop, { etag: "\"1\"" });
+});
+
+test("the session is taken at sign-in and dropped at sign-out", () => {
+    assert.deepEqual(sessionChange("POST", "/api/auth/login", 200, ["starcore_session=abc123; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"]), { token: "abc123" });
+    assert.deepEqual(sessionChange("POST", "/api/auth/logout", 200, []), { clear: true });
+    assert.deepEqual(sessionChange("GET", "/api/x", 200, ["starcore_session=; Max-Age=0"]), { clear: true });
+    assert.equal(sessionChange("GET", "/api/x", 401, []), null);
+    assert.equal(sessionChange("GET", "/api/x", 200, ["other=1"]), null);
+});
+
+test("a session is only taken from the server's own sign-in routes, on success", () => {
+    const cookie = ["starcore_session=abc123; Path=/"];
+    assert.deepEqual(sessionChange("POST", "/api/auth/setup", 201, cookie), { token: "abc123" });
+    assert.equal(sessionChange("GET", "/api/satellites/any/route", 200, cookie), null);
+    assert.equal(sessionChange("GET", "/index.html", 200, cookie), null);
+    assert.equal(sessionChange("POST", "/api/auth/login", 401, cookie), null);
+    assert.equal(sessionChange("POST", "/api/auth/logout", 500, []), null);
+    assert.deepEqual(sessionChange("POST", "/api/auth/login", 200, ["other=1", "starcore_session=\"q1\"; HttpOnly"]), { token: "q1" });
+    assert.equal(sessionChange("POST", "/api/auth/login", 200, ["starcore_session=a b"]), null);
+    assert.equal(sessionChange("POST", "/api/auth/login", 200, ["xstarcore_session=abc123"]), null);
+    assert.equal(sessionChange("POST", "/api/auth/login", 200, undefined), null);
+});
+
+test("a body is declared, small, or refused", () => {
+    assert.deepEqual(bodyPlan("GET", []), { kind: "none" });
+    assert.deepEqual(bodyPlan("HEAD", page), { kind: "none" });
+    assert.deepEqual(bodyPlan("POST", [["X-StarCore-Body-Length", "0"]]), { kind: "declared", length: 0, transfer: null });
+    assert.deepEqual(bodyPlan("POST", page), { kind: "declared", length: 5, transfer: "abcdefgh" });
+    assert.deepEqual(bodyPlan("POST", [["Content-Type", "application/json"]]), { kind: "buffer", limit: 1048576 });
+    for (const bad of ["-1", "1.5", "abc", "9007199254740993", "", " 5", "5 ", "0x10", "1e3"]) {
+        const plan = bodyPlan("POST", [["X-StarCore-Body-Length", bad]]);
+        assert.equal(plan.kind, "refused", bad);
+        assert.equal(plan.status, 400, bad);
+        assert.equal(typeof plan.error, "string", bad);
+    }
+    assert.equal(bodyPlan("POST", [["X-StarCore-Body-Length", "5"], ["X-StarCore-Transfer", "no spaces!"]]).transfer, null);
+    assert.equal(bodyPlan("POST", [["X-StarCore-Body-Length", "5"], ["X-StarCore-Transfer", "short"]]).transfer, null);
+    assert.equal(bodyPlan("PUT", [["x-starcore-body-length", "2147483648"]]).length, 2147483648);
+});
+
+test("the sign-in request gains a device name, nothing else changes", () => {
+    assert.deepEqual(JSON.parse(withDeviceName("/api/auth/login", "{\"username\":\"u\",\"password\":\"p\"}", "Desktop app")),
+        { username: "u", password: "p", device_name: "Desktop app" });
+    assert.equal(withDeviceName("/api/auth/login", "not json", "Desktop app"), "not json");
+    assert.equal(withDeviceName("/api/auth/login", "[1]", "Desktop app"), "[1]");
+    assert.equal(withDeviceName("/api/auth/login", "null", "Desktop app"), "null");
+    assert.equal(withDeviceName("/api/other", "{}", "Desktop app"), "{}");
+});
+
+test("only a redirect that stays on the server is followed", () => {
+    assert.equal(redirectAllowed("/api/y", "http://server.test:8090"), true);
+    assert.equal(redirectAllowed("http://server.test:8090/z", "http://server.test:8090"), true);
+    assert.equal(redirectAllowed("https://elsewhere.test/", "http://server.test:8090"), false);
+    assert.equal(redirectAllowed("//elsewhere.test/", "http://server.test:8090"), false);
+    assert.equal(redirectAllowed("https://server.test:8090/z", "http://server.test:8090"), false);
+    assert.equal(redirectAllowed("http://server.test/z", "http://server.test:8090"), false);
+    assert.equal(redirectAllowed("javascript:alert(1)", "http://server.test:8090"), false);
+    assert.equal(redirectAllowed("", "http://server.test:8090"), false);
+    assert.equal(redirectAllowed(null, "http://server.test:8090"), false);
+});
+
+test("a shipped file never leaves its folder", () => {
+    const root = path.resolve("shipped");
+    assert.equal(shippedFile(root, "/"), path.join(root, "index.html"));
+    assert.equal(shippedFile(root, "/ui/renderer.js"), path.join(root, "ui", "renderer.js"));
+    assert.equal(shippedFile(root, "/a%20b.css"), path.join(root, "a b.css"));
+    for (const bad of ["/../secret", "/%2e%2e/secret", "/ui/..%5c..%5csecret", "/\0", "/%00", "/ui/%zz", "/c:/secret",
+        "/ui/file.js:stream", "ui/renderer.js", "", "/ui/"]) {
+        assert.equal(shippedFile(root, bad), null, bad);
+    }
+});

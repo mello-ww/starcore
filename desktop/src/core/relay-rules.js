@@ -1,0 +1,190 @@
+// The relay's rules: what the page may ask the server, what goes out with a request, what
+// comes back to the page, and when the session changes. Plain functions over plain values, so
+// each rule is tested without the shell. `headers` is always an array of [name, value].
+
+import path from "node:path";
+
+export const SESSION_COOKIE = "starcore_session";
+export const LENGTH_HEADER = "x-starcore-body-length";
+export const TRANSFER_HEADER = "x-starcore-transfer";
+export const SMALL_BODY_LIMIT = 1048576;
+
+const API_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
+const STATIC_METHODS = new Set(["GET", "HEAD"]);
+
+// The two requests that open a session: a token left from a session that died elsewhere must
+// not ride along with them.
+const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/setup"]);
+const SIGN_OUT_PATH = "/api/auth/logout";
+const AUTH_PREFIX = "/api/auth/";
+
+// Never passed to the server: the page's own credentials and where it says it comes from (the
+// shell holds the session, and the page's origin means nothing to a server), the shell's two
+// headers, and what describes one connection rather than the request.
+const NOT_SENT = new Set([
+    "cookie", "origin", "referer", "authorization", LENGTH_HEADER, TRANSFER_HEADER,
+    "host", "connection", "content-length", "transfer-encoding", "accept-encoding",
+    "keep-alive", "proxy-authorization", "proxy-connection", "te", "trailer", "upgrade", "expect",
+]);
+
+// Never passed to the page: the session, and what describes the connection to the server.
+const NOT_RETURNED = new Set([
+    "set-cookie", "set-cookie2", "connection", "keep-alive", "transfer-encoding",
+    "proxy-authenticate", "proxy-connection", "trailer", "upgrade",
+]);
+
+const TRANSFER_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const DECLARED_LENGTH = /^\d{1,16}$/;
+const TOKEN = /^[\x21\x23-\x2b\x2d-\x3a\x3c-\x7e]{1,4096}$/;
+
+function header(headers, name) {
+    const found = headers.find(([key]) => key.toLowerCase() === name);
+    return found ? found[1] : undefined;
+}
+
+export function classify(method, pathname) {
+    const verb = String(method).toUpperCase();
+    if (pathname.startsWith("/api/")) {
+        return API_METHODS.has(verb) ? { kind: "api" } : { kind: "refused", status: 405 };
+    }
+    return STATIC_METHODS.has(verb) ? { kind: "static" } : { kind: "refused", status: 405 };
+}
+
+export function outgoingHeaders(headers, { kind, pathname, token }) {
+    const out = [];
+    for (const [name, value] of headers) {
+        const key = name.toLowerCase();
+        if (!NOT_SENT.has(key)) out.push([key, value]);
+    }
+    if (kind === "api" && token && !SIGN_IN_PATHS.has(pathname)) {
+        out.push(["authorization", `Bearer ${token}`]);
+    }
+    return out;
+}
+
+function essence(contentType) {
+    return String(contentType ?? "").split(";")[0].trim().toLowerCase();
+}
+
+// A type the page would run as a script or apply as a style sheet.
+function isCode(type) {
+    return type.includes("javascript") || type.includes("ecmascript") || type === "text/css";
+}
+
+// A type that opens as a document able to run script in the page's origin.
+function isActiveDocument(type) {
+    return type === "text/html" || type === "application/xhtml+xml" || type === "image/svg+xml"
+        || type.endsWith("/xml") || type.endsWith("+xml");
+}
+
+// Headers of a server's answer, as the page gets them. Under /api/ a Satellite's files are
+// served beside its data, so nothing there may run with the page's reach: code comes back as
+// plain text (a download still saves it, a script tag or an import refuses it), an active
+// document is sandboxed, and no type is ever guessed.
+export function incomingHeaders(headers, { kind }) {
+    const encoding = essence(header(headers, "content-encoding"));
+    const decoded = encoding !== "" && encoding !== "identity";
+    const api = kind === "api";
+    const type = essence(header(headers, "content-type"));
+    const back = [];
+    for (const [name, value] of headers) {
+        const key = name.toLowerCase();
+        if (NOT_RETURNED.has(key)) continue;
+        // the body reaches the page unpacked, so its packed form's length would cut it short
+        if (decoded && (key === "content-encoding" || key === "content-length")) continue;
+        if (api && key === "x-content-type-options") continue;
+        if (api && key === "content-type" && isCode(type)) continue;
+        back.push([name, value]);
+    }
+    if (api) {
+        if (isCode(type)) back.push(["content-type", "text/plain; charset=utf-8"]);
+        back.push(["x-content-type-options", "nosniff"]);
+        if (type === "" || isActiveDocument(type)) back.push(["content-security-policy", "sandbox"]);
+    }
+    return back;
+}
+
+function sessionCookie(setCookies) {
+    for (const line of Array.isArray(setCookies) ? setCookies : []) {
+        const [pair, ...attributes] = String(line).split(";");
+        const equals = pair.indexOf("=");
+        if (equals < 0 || pair.slice(0, equals).trim() !== SESSION_COOKIE) continue;
+        let value = pair.slice(equals + 1).trim();
+        if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) value = value.slice(1, -1);
+        const expired = attributes.some((attribute) => /^\s*max-age\s*=\s*-?0*\s*$/i.test(attribute));
+        return { value, expired };
+    }
+    return null;
+}
+
+// What an answer does to the session the shell holds. A token is only ever taken from the
+// server's own sign-in routes, so no other route can swap the session for one of its choosing;
+// a cleared cookie ends it wherever it comes from.
+export function sessionChange(method, pathname, status, setCookies) {
+    const ok = status >= 200 && status < 300;
+    const cookie = sessionCookie(setCookies);
+    if (cookie && (cookie.value === "" || cookie.expired)) return { clear: true };
+    if (cookie && ok && pathname.startsWith(AUTH_PREFIX)) {
+        return TOKEN.test(cookie.value) ? { token: cookie.value } : null;
+    }
+    if (ok && String(method).toUpperCase() === "POST" && pathname === SIGN_OUT_PATH) return { clear: true };
+    return null;
+}
+
+// How a request's body goes out. The server reads a body by its Content-Length, and the page
+// cannot set that header itself: it declares the length in the shell's header (a file), or the
+// shell reads a small body whole to learn it.
+export function bodyPlan(method, headers) {
+    const verb = String(method).toUpperCase();
+    if (verb === "GET" || verb === "HEAD") return { kind: "none" };
+    const declared = header(headers, LENGTH_HEADER);
+    if (declared === undefined) return { kind: "buffer", limit: SMALL_BODY_LIMIT };
+    const length = DECLARED_LENGTH.test(declared) ? Number(declared) : NaN;
+    if (!Number.isSafeInteger(length)) {
+        return { kind: "refused", status: 400, error: "The declared body length is not a whole number of bytes." };
+    }
+    const transfer = header(headers, TRANSFER_HEADER);
+    return { kind: "declared", length, transfer: typeof transfer === "string" && TRANSFER_ID.test(transfer) ? transfer : null };
+}
+
+// The sign-in request says which kind of device asks, so the session shows under that name in
+// the server's list of sessions. Anything that is not the expected JSON object passes as is.
+export function withDeviceName(pathname, bodyText, deviceName) {
+    if (pathname !== "/api/auth/login") return bodyText;
+    let body;
+    try {
+        body = JSON.parse(bodyText);
+    } catch {
+        return bodyText;
+    }
+    if (body === null || typeof body !== "object" || Array.isArray(body)) return bodyText;
+    return JSON.stringify({ ...body, device_name: deviceName });
+}
+
+export function redirectAllowed(location, serverOrigin) {
+    if (typeof location !== "string" || location === "") return false;
+    try {
+        return new URL(location, `${serverOrigin}/`).origin === serverOrigin;
+    } catch {
+        return false;
+    }
+}
+
+// The file of the copy shipped in the app that answers a path, or null. The path is decoded
+// once and refused if it then holds anything that could step out of the folder, before it is
+// resolved: the same answer on every system.
+export function shippedFile(root, pathname) {
+    if (typeof pathname !== "string" || !pathname.startsWith("/")) return null;
+    let decoded;
+    try {
+        decoded = decodeURIComponent(pathname);
+    } catch {
+        return null;
+    }
+    if (/[\\\0:]/.test(decoded)) return null;
+    if (decoded === "/") return path.join(root, "index.html");
+    const segments = decoded.slice(1).split("/");
+    if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) return null;
+    const file = path.resolve(root, ...segments);
+    return file.startsWith(root + path.sep) ? file : null;
+}
