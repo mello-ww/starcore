@@ -6,6 +6,7 @@ from unittest import mock
 import json
 import shutil
 import tempfile
+import time
 import unittest
 
 from starcore import android_widgets, ui_contract
@@ -136,6 +137,21 @@ class AndroidWidgetsFileTest(unittest.TestCase):
     def test_invalid_json_is_refused(self):
         self.assertIn("JSON", self.refused("{not json"))
 
+    def test_a_value_of_the_wrong_kind_is_refused_not_raised(self):
+        # a list or an object where a name is expected: a refusal with its place, never an error
+        # that would stop the Satellite, or the Engine, from loading
+        for widget in ({"id": [], "blocks": []}, {"id": {}, "blocks": []},
+                       self.own(icon=[]), self.own(icon={}),
+                       self.own(blocks=[{"type": []}]), self.own(blocks=[{"type": {}}]),
+                       {"id": "health", "from": []}, self.own(layout={})):
+            self.assertIn("widgets[0]", self.refused(self.file(widget)), widget)
+
+    def test_a_file_that_cannot_be_checked_is_refused(self):
+        with mock.patch.object(android_widgets, "validate", side_effect=RuntimeError("boom")):
+            error = self.refused(self.file(self.own()))
+        self.assertIn("could not be checked", error)
+        self.assertNotIn("boom", error)
+
     def test_route_matches(self):
         self.assertTrue(android_widgets.route_matches("timers/{$.id}", ["timers", "7"]))
         self.assertFalse(android_widgets.route_matches("timers/{$.id}", ["timers", "7", "x"]))
@@ -159,6 +175,35 @@ class AndroidWidgetsFileTest(unittest.TestCase):
         self.assertFalse(matches("entries", ["entries"], "path=/etc"))
         self.assertTrue(matches("items/{$.id}?n={$.n}", ["items", "7"], "n=3"))
         self.assertFalse(matches("items/{$.id}?n={$.n}", ["items", "7"], "n=3&x=1"))
+
+    def test_bindings_in_one_segment_or_one_parameter(self):
+        route, matches = android_widgets.route_matches, android_widgets.request_matches
+        self.assertTrue(route("{$.a}{$.b}", ["xy"]))
+        self.assertFalse(route("{$.a}{$.b}", ["x"]))  # each binding stands for at least one character
+        self.assertTrue(route("a-{$.a}-b-{$.b}-c", ["a-1-b-2-c"]))
+        self.assertFalse(route("a-{$.a}-b-{$.b}-c", ["a--b-2-c"]))
+        self.assertFalse(route("a-{$.a}-b", ["a-1-b-b-"]))
+        self.assertTrue(route("a-{$.a}-b", ["a-1-b-b"]))
+        # a value never holds the separator: an encoded '/' in a segment, an '&' in the query
+        self.assertFalse(route("timers/{$.id}", ["timers", "7/x"]))
+        self.assertTrue(matches("q?a={$.a}&b=2", ["q"], "a=1&b=2"))
+        self.assertFalse(matches("q?a={$.a}&b=2", ["q"], "a=1&b=2&b=3"))
+        self.assertFalse(matches("q?a={$.a}&b=2", ["q"], "a=1&c=3&b=2"))
+        self.assertFalse(matches("q?a={$.a}", ["q"], "a="))
+        self.assertTrue(matches("q?a={$.a}-{$.b}", ["q"], "a=1-2"))
+        self.assertFalse(matches("q?a={$.a}-{$.b}", ["q"], "a=1-"))
+        # a binding's own text may hold a separator: it is not one of the template's
+        self.assertTrue(matches("q?a={$.x&y}", ["q"], "a=1"))
+        self.assertTrue(route("items/{$.a/b}", ["items", "7"]))
+
+    def test_matching_a_long_request_stays_fast(self):
+        # several bindings in one parameter or segment made the comparison's time grow with a
+        # power of the request's length: a request line of 64 KB kept a thread busy for hours
+        started = time.perf_counter()
+        self.assertFalse(android_widgets.request_matches("q?a={$.a}-{$.b}-{$.c}", ["q"], "a=" + "-" * 3000 + "&"))
+        self.assertFalse(android_widgets.route_matches("{$.a}{$.b}{$.c}{$.d}{$.e}x", ["y" * 400]))
+        self.assertFalse(android_widgets.request_matches("q?a={$.a}-{$.b}-{$.c}", ["q"], "a=" + "-" * 60000 + "&"))
+        self.assertLess(time.perf_counter() - started, 1.0)
 
 
 class EngineTestCase(unittest.TestCase):
@@ -339,6 +384,18 @@ class WidgetCredentialTest(EngineTestCase):
         token, _ = self.widget_token()
         self.assertEqual(self.request("/api/satellites/status/metrics", token=token)[0], 200)
         self.assertEqual(self.request("/api/satellites/status/metrics?path=/etc", token=token)[0], 403)
+
+    def test_a_binding_never_stands_for_a_core_segment(self):
+        # a route that is all binding matches any one segment: never the Core's own below a
+        # Satellite (its ui document, its assets, its lifecycle controls)
+        self.status.android_widgets = AndroidWidgets(widgets=[
+            {**self.WIDGETS[0], "source": {"route": "{$.route}"}},
+            {**self.WIDGETS[0], "id": "two", "source": {"route": "{$.route}/{$.file}"}}])
+        token, _ = self.widget_token()
+        self.assertEqual(self.request("/api/satellites/status/metrics", token=token)[0], 200)
+        for path in ("/api/satellites/status/ui", "/api/satellites/status/assets/page.js",
+                     "/api/satellites/status/enable", "/api/satellites/status/reload"):
+            self.assertEqual(self.request(path, token=token)[0], 403, path)
 
     def test_widget_credential_is_get_only(self):
         token, _ = self.widget_token()

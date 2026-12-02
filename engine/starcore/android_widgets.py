@@ -50,11 +50,20 @@ def load(satellite_dir: Path, satellite_name: str, ui, own_icons=()):
         if errors:
             more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
             raise ValueError(f"is invalid: {errors[0]}{more}")
+        widgets = resolve(document, _ui_document(ui))
     except ValueError as error:
-        message = f"{FILENAME} {error}"
-        print(f"[WARNING]: {message} (satellite '{satellite_name}'). Its home screen widgets are not offered.")
-        return AndroidWidgets(error=message)
-    return AndroidWidgets(widgets=resolve(document, _ui_document(ui)))
+        return _refused(f"{FILENAME} {error}", satellite_name)
+    except Exception as error:
+        # a file is never a reason for its Satellite, or the Engine, not to load
+        print(f"[WARNING]: {FILENAME} of satellite '{satellite_name}' could not be checked: {error!r}")
+        return _refused(f"{FILENAME} could not be checked: a value in it is not of the kind its place takes",
+                        satellite_name)
+    return AndroidWidgets(widgets=widgets)
+
+
+def _refused(message: str, satellite_name: str):
+    print(f"[WARNING]: {message} (satellite '{satellite_name}'). Its home screen widgets are not offered.")
+    return AndroidWidgets(error=message)
 
 
 def _read(path: Path):
@@ -109,7 +118,8 @@ def validate(document, ui_document=None, own_icons=()) -> list:
             errors.append(f"{where}: needs an 'id' (lower case letters, digits, '-' or '_')")
         elif widget_id in ids:
             errors.append(f"{where}: duplicate id {widget_id!r}")
-        ids.add(widget_id)
+        else:
+            ids.add(widget_id)
         if "title" in widget and (not isinstance(widget["title"], str) or not widget["title"].strip()):
             errors.append(f"{where}.title: must be text")
         if "layout" in widget and widget["layout"] not in LAYOUTS:
@@ -118,7 +128,7 @@ def validate(document, ui_document=None, own_icons=()) -> list:
             errors += _check_from(where, widget, ui_document)
             continue
         errors += _unknown_keys(where, widget, WIDGET_KEYS - {"from"})
-        if "icon" in widget and widget["icon"] not in icons:
+        if "icon" in widget and (not isinstance(widget["icon"], str) or widget["icon"] not in icons):
             errors.append(f"{where}.icon: unknown icon {widget['icon']!r}")
         errors += _check_blocks(where, widget, own_icons)
     return errors
@@ -141,7 +151,8 @@ def _check_blocks(where: str, widget: dict, own_icons) -> list:
     refused = [f"{where}.blocks[{index}]: a home screen widget draws {', '.join(sorted(BLOCK_TYPES))}, "
                f"not {block.get('type')!r}"
                for index, block in enumerate(blocks)
-               if isinstance(block, dict) and block.get("type") not in BLOCK_TYPES]
+               if isinstance(block, dict)
+               and (not isinstance(block.get("type"), str) or block["type"] not in BLOCK_TYPES)]
     if refused:
         return refused
     scoped = {key: widget[key] for key in ("source", "blocks") if key in widget}
@@ -203,28 +214,56 @@ def source_routes(widgets) -> list:
 def request_matches(template: str, segments: list, query: str) -> bool:
     """Whether a request (its path segments below the Satellite and its raw query string) is the
     one a source's route template names: the path as route_matches says, and exactly the
-    template's query - none when it has none - each `{binding}` standing for one value."""
+    template's query - none when it has none - with as many parameters, in its order, each
+    `{binding}` standing for one or more characters other than '&'."""
     path, _, template_query = template.partition("?")
     if not route_matches(path, segments):
         return False
     if not template_query:
         return query == ""
-    pattern = "[^&]+".join(re.escape(literal) for literal in BINDING_SEGMENT.split(template_query))
-    return re.fullmatch(pattern, query) is not None
+    parts, sent = _parts(template_query, "&"), query.split("&")
+    return len(parts) == len(sent) and all(_fits(literals, text) for literals, text in zip(parts, sent))
 
 
 def route_matches(template: str, segments: list) -> bool:
     """Whether a request's path segments (below the Satellite) are those of a route template:
     as many segments, each `{binding}` standing for one or more characters other than '/'."""
-    parts = template.split("/")
-    if len(parts) != len(segments):
+    parts = _parts(template, "/")
+    return len(parts) == len(segments) and all(
+        "/" not in segment and _fits(literals, segment) for literals, segment in zip(parts, segments))
+
+
+def _parts(template: str, separator: str) -> list:
+    """A template cut at each `separator` outside a binding: for each part, the texts written
+    around its bindings, in order (one more than it has bindings)."""
+    parts, index = [[""]], 0
+
+    def written(text: str):
+        first, *others = text.split(separator)
+        parts[-1][-1] += first
+        parts.extend([other] for other in others)
+
+    for binding in BINDING_SEGMENT.finditer(template):
+        written(template[index:binding.start()])
+        parts[-1].append("")
+        index = binding.end()
+    written(template[index:])
+    return parts
+
+
+def _fits(literals: list, text: str) -> bool:
+    """Whether `text` is those literals with one or more characters between each two. Every
+    literal is looked for once, at its first place after the one before it: the time taken
+    grows with the text's length, never with a power of it, whatever a request sends."""
+    first, last = literals[0], literals[-1]
+    if len(literals) == 1:
+        return text == first
+    if len(text) < len(first) + len(last) or not text.startswith(first) or not text.endswith(last):
         return False
-    for part, segment in zip(parts, segments):
-        if "{" not in part:
-            if part != segment:
-                return False
-            continue
-        pattern = "[^/]+".join(re.escape(literal) for literal in BINDING_SEGMENT.split(part))
-        if not re.fullmatch(pattern, segment):
+    position, end = len(first), len(text) - len(last)
+    for literal in literals[1:-1]:
+        found = text.find(literal, position + 1, end)
+        if found < 0:
             return False
-    return True
+        position = found + len(literal)
+    return position < end

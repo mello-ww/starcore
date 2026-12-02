@@ -367,6 +367,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         segments = [unquote(segment) for segment in path[len(SATELLITE_PREFIX):].split("/") if segment]
         if len(segments) < 2:
             return False
+        # what the Core itself answers below a Satellite is no route of the Satellite's: a
+        # binding in a declared route never stands for one of these
+        if segments[1] in (ASSETS_SEGMENT, UI_SEGMENT, RELOAD_SEGMENT, *LIFECYCLE_ACTIONS):
+            return False
         satellite = self.server.engine.registry.get(segments[0])
         if satellite is None or not bool(satellite.config.get("enabled", True)):
             return False

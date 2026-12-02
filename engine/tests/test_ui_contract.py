@@ -75,6 +75,32 @@ class ValidateWidgetTest(unittest.TestCase):
         self.assertEqual(ui_contract.validate_widget(widget, "w", own_icons={"logo"}), [])
 
 
+class LoadDefinitionTest(unittest.TestCase):
+    """A ui.json is never a reason for its Satellite, or the Engine, not to load."""
+
+    def setUp(self):
+        self.directory = Path(tempfile.mkdtemp(prefix="starcore-ui-definition-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def definition(self, document):
+        (self.directory / ui_contract.UI_FILENAME).write_text(json.dumps(document), encoding="utf-8")
+        return ui_contract.load_definition(self.directory, "Sample")
+
+    def test_a_value_of_the_wrong_kind_refuses_the_document(self):
+        # a list or an object where a name is expected made the check itself fail, and with it
+        # the Engine's start
+        page = lambda **extra: {"contract": "starcore.ui/1.2",
+                                "pages": {"a": {"title": "A", "blocks": [], **extra}}}
+        for document in (page(blocks=[{"type": []}]), page(blocks=[{"type": {}}]), page(template=[]),
+                         page(blocks=[{"type": "field", "label": "x", "value": "y", "format": {}}]),
+                         {**page(), "widgets": [{"id": [], "title": "x", "blocks": []}]}):
+            definition = self.definition(document)
+            self.assertIsNone(definition.document, document)
+            self.assertTrue(definition.error.startswith(ui_contract.UI_FILENAME), definition.error)
+
+
 class VocabularyTest(unittest.TestCase):
     """The Engine's built-in copy of the vocabulary is the shared one."""
 

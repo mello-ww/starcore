@@ -2203,8 +2203,14 @@ def load_definition(satellite_dir: Path, satellite_name: str, provides=None, ico
         return UiDefinition(load(path, provides, icons))
     except UiDocumentError as error:
         message = f"{UI_FILENAME} {error}"
-        print(f"[WARNING]: {message} (satellite '{satellite_name}'). Its interface is not offered to clients.")
-        return UiDefinition(error=message)
+    except Exception as error:
+        # a document the check itself fails on (a list or an object where a name is expected)
+        # is refused like any other: a file is never a reason for its Satellite, or the
+        # Engine, not to load
+        print(f"[WARNING]: {UI_FILENAME} of satellite '{satellite_name}' could not be checked: {error!r}")
+        message = f"{UI_FILENAME} could not be checked: a value in it is not of the kind its place takes"
+    print(f"[WARNING]: {message} (satellite '{satellite_name}'). Its interface is not offered to clients.")
+    return UiDefinition(error=message)
 
 
 # ---------- formats ----------
