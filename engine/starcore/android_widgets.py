@@ -190,14 +190,27 @@ def resolve(document: dict, ui_document=None) -> list:
 
 
 def source_routes(widgets) -> list:
-    """The route of each widget's own source, its path only (what a request's path is matched
-    against), for a Satellite's AndroidWidgets or None."""
+    """The route template of each widget's own source, query included, for a Satellite's
+    AndroidWidgets or None."""
     routes = []
     for widget in (widgets.widgets if widgets is not None and widgets.widgets else []):
         source = widget.get("source")
         if isinstance(source, dict) and isinstance(source.get("route"), str):
-            routes.append(source["route"].split("?", 1)[0])
+            routes.append(source["route"])
     return routes
+
+
+def request_matches(template: str, segments: list, query: str) -> bool:
+    """Whether a request (its path segments below the Satellite and its raw query string) is the
+    one a source's route template names: the path as route_matches says, and exactly the
+    template's query - none when it has none - each `{binding}` standing for one value."""
+    path, _, template_query = template.partition("?")
+    if not route_matches(path, segments):
+        return False
+    if not template_query:
+        return query == ""
+    pattern = "[^&]+".join(re.escape(literal) for literal in BINDING_SEGMENT.split(template_query))
+    return re.fullmatch(pattern, query) is not None
 
 
 def route_matches(template: str, segments: list) -> bool:

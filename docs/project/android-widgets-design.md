@@ -131,7 +131,8 @@ session, which ends after 7 days without the app).
   capabilities, `android-widgets`, from a full session only. Such a credential reaches only:
   - `GET /api/android-widgets`;
   - `GET` of a declared widget's `source` route (its template: a `{binding}` segment matches
-    exactly one path segment, the others match as written).
+    exactly one path segment, the others match as written; the query must be exactly the
+    template's, none when it has none, so a source can't be turned into another listing).
 
   Each request is checked against the declarations of that moment and the Satellite being
   enabled. Like the backup's, it never expires, is listed with the sessions and revoked there,

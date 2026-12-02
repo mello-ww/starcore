@@ -356,8 +356,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def _widget_device_may_reach(self, path: str) -> bool:
         """A device credential for the home screen widgets reads, with GET only, their endpoint
-        and the route each declared widget names as its source, of an enabled Satellite -
-        checked against the declarations of this moment. Nothing else."""
+        and the route each declared widget names as its source - its path and exactly its query -
+        of an enabled Satellite, checked against the declarations of this moment. Nothing else."""
         if self.command != "GET":
             return False
         if path == ANDROID_WIDGETS_ENDPOINT:
@@ -370,7 +370,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         satellite = self.server.engine.registry.get(segments[0])
         if satellite is None or not bool(satellite.config.get("enabled", True)):
             return False
-        return any(android_widgets.route_matches(route, segments[1:])
+        query = urlparse(self.path).query
+        return any(android_widgets.request_matches(route, segments[1:], query)
                    for route in android_widgets.source_routes(satellite.android_widgets))
 
     def _proxied(self) -> bool:

@@ -104,9 +104,9 @@ The widget reads it with a **device credential of its own**: signed in, the app 
 only) when the widget holds none for this server, or the one it held was refused, and hands it
 over with the server's origin; the widget keeps it sealed with a key in the Android Keystore,
 as the background backup keeps its own. That credential reaches, with GET only, this endpoint
-and the `source` route of each declared widget of an enabled Satellite (a `{binding}` segment
-of the route stands for one path segment), checked against the declarations of the moment, and
-nothing else. It never expires; it is listed with the sessions, and revoked there or when
+and the `source` route of each declared widget of an enabled Satellite - its path and exactly
+its query, none when it declares none (a `{binding}` stands for one path segment or one query
+value) - checked against the declarations of the moment, and nothing else. It never expires; it is listed with the sessions, and revoked there or when
 signing out, when the widget forgets the server, the credential and everything it read.
 
 A WorkManager job reads the endpoint, then the `source` of each placed widget that has one,

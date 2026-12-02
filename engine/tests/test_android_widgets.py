@@ -144,11 +144,21 @@ class AndroidWidgetsFileTest(unittest.TestCase):
         self.assertTrue(android_widgets.route_matches("usage", ["usage"]))
         self.assertFalse(android_widgets.route_matches("usage", ["usage2"]))
 
-    def test_source_routes_drop_the_query(self):
+    def test_source_routes_keep_their_query(self):
         result = self.load(self.file(self.own(source={"route": "contributions?days=30"}),
                                      {"id": "health", "from": "health"}))
-        self.assertEqual(android_widgets.source_routes(result), ["contributions"])
+        self.assertEqual(android_widgets.source_routes(result), ["contributions?days=30"])
         self.assertEqual(android_widgets.source_routes(None), [])
+
+    def test_request_matches_path_and_query(self):
+        matches = android_widgets.request_matches
+        self.assertTrue(matches("contributions?days=30", ["contributions"], "days=30"))
+        self.assertFalse(matches("contributions?days=30", ["contributions"], ""))
+        self.assertFalse(matches("contributions?days=30", ["contributions"], "days=30&path=/"))
+        self.assertTrue(matches("entries", ["entries"], ""))
+        self.assertFalse(matches("entries", ["entries"], "path=/etc"))
+        self.assertTrue(matches("items/{$.id}?n={$.n}", ["items", "7"], "n=3"))
+        self.assertFalse(matches("items/{$.id}?n={$.n}", ["items", "7"], "n=3&x=1"))
 
 
 class EngineTestCase(unittest.TestCase):
@@ -281,21 +291,33 @@ class WidgetCredentialTest(EngineTestCase):
 
     def test_widget_credential_reaches_only_declared_sources(self):
         token, _ = self.widget_token()
-        self.assertEqual(self.request("/api/satellites/status/metrics", token=token)[0], 200)
-        self.assertEqual(self.request("/api/satellites/status/metrics?y=2", token=token)[0], 200)
+        self.assertEqual(self.request("/api/satellites/status/metrics?x=1", token=token)[0], 200)
         for path in ("/api/satellites/status/history", "/api/satellites/status/metrics/extra",
                      "/api/satellites/status", "/api/satellites/status/ui", "/api/satellites",
                      "/api/status", "/api/catalog", "/api/auth/sessions", "/api/configuration"):
             self.assertEqual(self.request(path, token=token)[0], 403, path)
 
+    def test_widget_credential_needs_the_declared_query(self):
+        token, _ = self.widget_token()
+        self.assertEqual(self.request("/api/satellites/status/metrics?x=1", token=token)[0], 200)
+        for path in ("/api/satellites/status/metrics", "/api/satellites/status/metrics?x=2",
+                     "/api/satellites/status/metrics?x=1&path=/etc", "/api/satellites/status/metrics?path=/etc"):
+            self.assertEqual(self.request(path, token=token)[0], 403, path)
+
+    def test_a_source_without_a_query_takes_none(self):
+        self.status.android_widgets = AndroidWidgets(widgets=[{**self.WIDGETS[0], "source": {"route": "metrics"}}])
+        token, _ = self.widget_token()
+        self.assertEqual(self.request("/api/satellites/status/metrics", token=token)[0], 200)
+        self.assertEqual(self.request("/api/satellites/status/metrics?path=/etc", token=token)[0], 403)
+
     def test_widget_credential_is_get_only(self):
         token, _ = self.widget_token()
-        self.assertEqual(self.request("/api/satellites/status/metrics", "POST", {}, token=token)[0], 403)
+        self.assertEqual(self.request("/api/satellites/status/metrics?x=1", "POST", {}, token=token)[0], 403)
 
     def test_disabled_satellite_source_is_refused(self):
         token, _ = self.widget_token()
         self.status.config.data["enabled"] = False
-        self.assertEqual(self.request("/api/satellites/status/metrics", token=token)[0], 403)
+        self.assertEqual(self.request("/api/satellites/status/metrics?x=1", token=token)[0], 403)
 
     def test_revoked_widget_credential_is_refused(self):
         token, session_id = self.widget_token()
