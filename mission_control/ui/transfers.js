@@ -7,6 +7,7 @@
 // browser. It knows the contract, never a Satellite.
 
 import { formatValue } from "./contract.js";
+import { host, newTransferId, onTransferProgress, uploadHeaders } from "./host.js";
 import { icon } from "./icons.js";
 
 const FINISHED = new Set(["done", "failed", "cancelled", "skipped"]);
@@ -263,15 +264,32 @@ export function transferFraction(item) {
 }
 
 /** One file to `url` as the raw body of a POST, with this session, its progress reported and
- * stoppable: `control` is a queued transfer's. Resolves `{status, payload}` for any answer. */
-export function sendTracked(url, file, control) {
+ * stoppable: `control` is a queued transfer's. Resolves `{status, payload}` for any answer.
+ * Inside a host the request declares its length and an id, and its progress comes from the
+ * host, which sends the body on (the request's own progress events do not fire there). */
+export function sendTracked(url, file, control, { win = globalThis, Request = win.XMLHttpRequest } = {}) {
     return new Promise((resolve, reject) => {
-        const request = new XMLHttpRequest();
+        const request = new Request();
+        const hosted = host(win) !== null;
+        const id = hosted ? newTransferId() : null;
+        let stopListening = () => {};
+        const finish = () => {
+            stopListening();
+            stopListening = () => {};
+        };
         request.open("POST", url);
         request.setRequestHeader("Content-Type", "application/octet-stream");
         request.setRequestHeader("Accept", "application/json");
-        request.upload.onprogress = (event) => control.progress(event.loaded, event.lengthComputable ? event.total : file.size);
+        if (hosted) {
+            for (const [name, value] of Object.entries(uploadHeaders(file, id, win))) {
+                request.setRequestHeader(name, value);
+            }
+            stopListening = onTransferProgress(id, ({ sent, total }) => control.progress(sent, total), win);
+        } else {
+            request.upload.onprogress = (event) => control.progress(event.loaded, event.lengthComputable ? event.total : file.size);
+        }
         request.onload = () => {
+            finish();
             let payload = null;
             try {
                 payload = JSON.parse(request.responseText);
@@ -280,8 +298,14 @@ export function sendTracked(url, file, control) {
             }
             resolve({ status: request.status, payload });
         };
-        request.onerror = () => reject(new Error("the upload failed"));
-        request.onabort = () => reject(new Error("cancelled"));
+        request.onerror = () => {
+            finish();
+            reject(new Error("the upload failed"));
+        };
+        request.onabort = () => {
+            finish();
+            reject(new Error("cancelled"));
+        };
         control.onCancel(() => request.abort());
         request.send(file);
     });

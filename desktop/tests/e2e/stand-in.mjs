@@ -12,6 +12,8 @@ import zlib from "node:zlib";
 
 export const TOKEN = "e2e-token";
 const PAGE_ROOT = fileURLToPath(new URL("./page/", import.meta.url));
+// the web client's own shared modules, served as a server serves them, for the checks that use them
+const UI_ROOT = fileURLToPath(new URL("../../../mission_control/ui/", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
 
 // Two minutes of silence: 44.1 kHz, 16 bits, two channels. Its bytes are a header then zeros,
@@ -66,7 +68,7 @@ function zeros(res, total, onClose) {
 }
 
 export function startStandIn({ token = TOKEN } = {}) {
-    const record = { requests: [], signIns: [], openStreams: 0, uploadsCutShort: 0, cookiesSeen: 0 };
+    const record = { requests: [], signIns: [], openStreams: 0, uploadsCutShort: 0, cutAt: 0, cookiesSeen: 0 };
 
     function handle(req, res) {
         const url = new URL(req.url, "http://stand-in");
@@ -132,8 +134,9 @@ export function startStandIn({ token = TOKEN } = {}) {
     }
 
     function staticFile(req, res, url) {
-        const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-        const file = path.join(PAGE_ROOT, name);
+        const shared = url.pathname.startsWith("/ui/");
+        const name = url.pathname === "/" ? "index.html" : url.pathname.slice(shared ? 4 : 1);
+        const file = path.join(shared ? UI_ROOT : PAGE_ROOT, name);
         if (name.includes("/") || name.includes("\\") || name.includes("..") || !fs.existsSync(file)) {
             res.writeHead(404, { "Content-Type": "text/plain" });
             return res.end("Not found.");
@@ -181,7 +184,11 @@ export function startStandIn({ token = TOKEN } = {}) {
             });
             req.on("end", () => json(res, 200, { bytes, sha256: hash.digest("hex"), contentType: req.headers["content-type"] ?? null }));
         };
-        req.on("close", () => { if (!req.complete) record.uploadsCutShort += 1; });
+        req.on("close", () => {
+            if (req.complete) return;
+            record.uploadsCutShort += 1;
+            record.cutAt = Date.now();
+        });
         read();
         return undefined;
     }

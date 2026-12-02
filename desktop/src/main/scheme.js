@@ -11,6 +11,7 @@ import { Readable } from "node:stream";
 import { protocol } from "electron";
 
 import { LoadSource } from "../core/load-source.js";
+import { progressGate } from "../core/progress.js";
 import {
     REQUEST_HEADER,
     bodyPlan,
@@ -27,6 +28,7 @@ import { forward, refusal } from "./upstream.js";
 
 const SCHEME = "starcore";
 const SIGN_IN_PATH = "/api/auth/login";
+const PROGRESS_INTERVAL_MS = 100;
 
 const TYPES = new Map([
     [".css", "text/css; charset=utf-8"],
@@ -103,6 +105,8 @@ export function handleFor(ses, { server = null, store = null, shippedRoot = null
     // upload, a media element that seeks, a window that closes); the session's request
     // events are, and that is where the server's side of it gets abandoned too.
     const running = new Map();
+    // ... and which page made each one, so an upload's progress goes back to that page only.
+    const owners = new Map();
 
     function ownAddress(address) {
         try {
@@ -125,15 +129,18 @@ export function handleFor(ses, { server = null, store = null, shippedRoot = null
                 if (name.toLowerCase() !== REQUEST_HEADER) requestHeaders[name] = value;
             }
             requestHeaders[REQUEST_HEADER] = String(details.id);
+            if (Number.isInteger(details.webContentsId)) owners.set(String(details.id), details.webContentsId);
             return callback({ requestHeaders });
         });
         ses.webRequest.onCompleted((details) => {
             running.delete(String(details.id));
+            owners.delete(String(details.id));
         });
         ses.webRequest.onErrorOccurred((details) => {
             const mark = String(details.id);
             running.get(mark)?.abort();
             running.delete(mark);
+            owners.delete(mark);
         });
     }
 
@@ -147,18 +154,24 @@ export function handleFor(ses, { server = null, store = null, shippedRoot = null
         return returned(upstream, "static");
     }
 
-    async function api(request, url, signal) {
+    async function api(request, url, signal, mark) {
         const asked = [...request.headers];
         const plan = bodyPlan(request.method, asked);
         if (plan.kind === "refused") return refusal(plan.status, plan.error);
         const pathname = url.pathname;
         const headers = outgoingHeaders(asked, { kind: "api", pathname, token: store.token(server.id) });
+        const owner = owners.get(mark);
+        let onSent;
+        if (plan.kind === "declared" && plan.transfer && onProgress && owner !== undefined) {
+            const gate = progressGate(PROGRESS_INTERVAL_MS);
+            onSent = (sent) => {
+                if (gate(sent, plan.length)) onProgress({ contentsId: owner, transfer: plan.transfer, sent, total: plan.length });
+            };
+        }
         const upstream = await forward({
             ses, server, method: request.method, pathname, search: url.search, headers, body: request.body, plan, signal,
             rewrite: pathname === SIGN_IN_PATH ? (text) => withDeviceName(pathname, text, deviceName()) : null,
-            onSent: plan.kind === "declared" && plan.transfer && onProgress
-                ? (sent) => onProgress({ transfer: plan.transfer, sent, total: plan.length })
-                : undefined,
+            onSent,
         });
         const change = sessionChange(request.method, pathname, upstream.status, upstream.headers.getSetCookie());
         if (change?.token) store.setToken(server.id, change.token);
@@ -174,7 +187,7 @@ export function handleFor(ses, { server = null, store = null, shippedRoot = null
             const control = new AbortController();
             const mark = request.headers.get(REQUEST_HEADER);
             if (mark) running.set(mark, control);
-            return route.kind === "api" ? api(request, url, control.signal) : staticFile(request, url, control.signal);
+            return route.kind === "api" ? api(request, url, control.signal, mark) : staticFile(request, url, control.signal);
         }
         if (!server && url.host === "shell") {
             if (request.method !== "GET" && request.method !== "HEAD") return refusal(405, "This request is not allowed here.");

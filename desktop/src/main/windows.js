@@ -6,14 +6,17 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BrowserWindow, app, dialog, session, shell } from "electron";
+import { BrowserWindow, app, dialog, session, shell, webContents } from "electron";
 
 import { partitionFor } from "../core/servers.js";
 import { APP_URL, SERVERS_URL, mayNavigate, openDecision, permissionAllowed } from "../core/window-policy.js";
+import { serveBridge } from "./bridge.js";
 import { handleFor } from "./scheme.js";
 
 const SHELL_PARTITION = "shell";
-const SHELL_PRELOAD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../preload/shell.cjs");
+const PRELOADS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../preload");
+const SHELL_PRELOAD = path.join(PRELOADS, "shell.cjs");
+const APP_PRELOAD = path.join(PRELOADS, "app.cjs");
 const RETURN_CHECK_MS = 5000;
 const BACKGROUND = "#101114";
 
@@ -117,7 +120,7 @@ function prepare(ses) {
     });
 }
 
-function create(kind, { ses, width, height, minWidth, minHeight, title, preload = null }) {
+function create(kind, { ses, width, height, minWidth, minHeight, title, preload = null, additionalArguments = [] }) {
     creating = kind;
     let window;
     try {
@@ -126,7 +129,7 @@ function create(kind, { ses, width, height, minWidth, minHeight, title, preload 
             show: false,
             backgroundColor: BACKGROUND,
             autoHideMenuBar: true,
-            webPreferences: { ...SECURE, session: ses, devTools: devToolsAllowed(), ...(preload ? { preload } : {}) },
+            webPreferences: { ...SECURE, session: ses, devTools: devToolsAllowed(), additionalArguments, ...(preload ? { preload } : {}) },
         });
     } finally {
         creating = null;
@@ -141,8 +144,21 @@ function reveal(window) {
     window.focus();
 }
 
-export function setup({ store, shippedRoot, pagesRoot }) {
+// An upload's progress, to the app window that sent it and to no other.
+function sendProgress({ contentsId, transfer, sent, total }) {
+    const contents = webContents.fromId(contentsId);
+    if (!contents || contents.isDestroyed() || kinds.get(contents) !== "app") return;
+    contents.send("host:transfer-progress", { id: transfer, sent, total });
+}
+
+// The server an app window shows.
+export function serverOf(contents) {
+    return appWindow && !appWindow.isDestroyed() && appWindow.webContents === contents ? appServer : null;
+}
+
+export function setup({ store, shippedRoot, pagesRoot, onPlayback = () => {} }) {
     deps = { store, shippedRoot, pagesRoot };
+    serveBridge({ kindOf: (contents) => kinds.get(contents), serverOf, onPlayback, showServers: () => openServersWindow() });
     app.on("web-contents-created", guard);
     app.on("window-all-closed", () => {
         if (!switching) app.quit();
@@ -171,7 +187,7 @@ function serverPartition(server) {
     if (!context) {
         const ses = session.fromPartition(name);
         prepare(ses);
-        context = { ses, ...handleFor(ses, { server, store: deps.store, shippedRoot: deps.shippedRoot }) };
+        context = { ses, ...handleFor(ses, { server, store: deps.store, shippedRoot: deps.shippedRoot, onProgress: sendProgress }) };
         partitions.set(name, context);
     }
     return context;
@@ -197,7 +213,8 @@ export function openAppWindow(server) {
     }
 
     const context = serverPartition(server);
-    const window = create("app", { ses: context.ses, width: 1280, height: 820, minWidth: 380, minHeight: 480, title: "StarCore" });
+    const window = create("app", { ses: context.ses, width: 1280, height: 820, minWidth: 380, minHeight: 480, title: "StarCore",
+        preload: APP_PRELOAD, additionalArguments: [`--starcore-version=${app.getVersion()}`] });
     appWindow = window;
     appServer = server;
 

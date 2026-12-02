@@ -59,13 +59,15 @@ function truthy(value, what) {
     if (!value) throw new Error(what);
 }
 
-async function check(name, run) {
+async function check(name, run, limit = 90000) {
+    const started = Date.now();
+    const took = () => `${((Date.now() - started) / 1000).toFixed(1)} s`;
     try {
-        await Promise.race([run(), sleep(90000).then(() => { throw new Error("no result after 90 s"); })]);
-        console.log(`ok      ${name}`);
+        await Promise.race([run(), sleep(limit).then(() => { throw new Error(`no result after ${limit / 1000} s`); })]);
+        console.log(`ok      ${name} (${took()})`);
     } catch (error) {
         failures += 1;
-        console.log(`FAILED  ${name}: ${error?.message ?? error}`);
+        console.log(`FAILED  ${name}: ${error?.message ?? error} (${took()})`);
     }
 }
 
@@ -73,7 +75,12 @@ function finish() {
     finished = true;
     // the large files go now; the rest of the profile once the app has let go of it
     for (const name of fs.readdirSync(profile)) {
-        if (name.endsWith(".bin")) fs.rmSync(path.join(profile, name), { force: true });
+        if (!name.endsWith(".bin")) continue;
+        try {
+            fs.rmSync(path.join(profile, name), { force: true });
+        } catch {
+            // a file the page still holds (a file input): it goes with the profile below
+        }
     }
     process.on("exit", () => {
         try {
@@ -87,10 +94,10 @@ function finish() {
 }
 
 setTimeout(() => {
-    console.log("FAILED  the run did not finish in 5 minutes");
+    console.log("FAILED  the run did not finish in 10 minutes");
     failures += 1;
     finish();
-}, 300000).unref();
+}, 600000).unref();
 
 const APP_URL = "starcore://app/";
 const windows = () => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
@@ -157,14 +164,40 @@ async function run() {
     // body the engine below hands over piece by piece.
     const FILE_SIZE = 96 * 1024 * 1024;
     const filePath = path.join(profile, "upload.bin");
-    async function chooseFile() {
-        fs.writeFileSync(filePath, pattern(FILE_SIZE));
+    const bigPath = path.join(profile, "big.bin");
+    const emptyPath = path.join(profile, "empty.bin");
+    // A file of any size made of the same pattern, written piece by piece; returns its digest.
+    function writeFile(file, size) {
+        const block = pattern(251 * 4096);
+        const hash = createHash("sha256");
+        const handle = fs.openSync(file, "w");
+        try {
+            for (let written = 0; written < size;) {
+                const piece = block.subarray(0, Math.min(block.length, size - written));
+                fs.writeSync(handle, piece);
+                hash.update(piece);
+                written += piece.length;
+            }
+        } finally {
+            fs.closeSync(handle);
+        }
+        return hash.digest("hex");
+    }
+    function removeFile(file) {
+        try {
+            fs.rmSync(file, { force: true });
+        } catch {
+            // still held by the page's file input: removed with the profile
+        }
+    }
+    async function chooseFile(file = filePath) {
+        if (file === filePath) fs.writeFileSync(filePath, pattern(FILE_SIZE));
         const tools = win.webContents.debugger;
         tools.attach("1.3");
         try {
             const { root } = await tools.sendCommand("DOM.getDocument");
             const { nodeId } = await tools.sendCommand("DOM.querySelector", { nodeId: root.nodeId, selector: "#file" });
-            await tools.sendCommand("DOM.setFileInputFiles", { nodeId, files: [filePath] });
+            await tools.sendCommand("DOM.setFileInputFiles", { nodeId, files: [file] });
         } finally {
             tools.detach();
         }
@@ -321,7 +354,9 @@ async function run() {
             headers: { 'X-StarCore-Body-Length': '${size}' } }).then((r) => r.json())`),
         { bytes: size, sha256: sha(size), contentType: "application/x-test" }, "32 MB, declared");
         equal(await js(`fetch('/api/upload', { method: 'POST', body: new Blob([]), headers: { 'X-StarCore-Body-Length': '0' } }).then((r) => r.json()).then((r) => r.bytes)`), 0, "an empty file");
+        const cutBefore = record.uploadsCutShort;
         equal(await js(`fetch('/api/upload', { method: 'POST', body: 'five!', headers: { 'X-StarCore-Body-Length': '10' } }).then((r) => r.status)`), 502, "shorter than declared");
+        await until("the server's side of the short body to end", () => record.uploadsCutShort > cutBefore, 3000);
         equal(await js(`fetch('/api/upload', { method: 'POST', body: 'five!', headers: { 'X-StarCore-Body-Length': '2' } }).then((r) => r.status)`), 502, "longer than declared");
         equal(await js(`fetch('/api/upload', { method: 'POST', body: 'five!', headers: { 'X-StarCore-Body-Length': 'abc' } }).then((r) => r.status)`), 400, "a length that is no number");
         await chooseFile();
@@ -344,6 +379,91 @@ async function run() {
         await until("the server's upload to be cut short", () => record.uploadsCutShort > before, 5000);
         equal(await js(`(${SEND_FILE})('/api/upload?slow=1', 300)`), "aborted", "the page's request, a file from disk");
         await until("the server's second upload to be cut short", () => record.uploadsCutShort > before + 1, 5000);
+    });
+
+
+    await check("11a. the app page has the host's bridge, and nothing of the shell's", async () => {
+        const about = await js("[window.starcoreHost.kind, window.starcoreHost.platform, window.starcoreHost.version, Object.keys(window.starcoreHost).sort()]");
+        equal(about, ["desktop", process.platform, app.getVersion(),
+            ["kind", "onPlaybackCommand", "onTransferProgress", "openInBrowser", "platform", "reportPlayback", "showServers", "version"]], "the bridge");
+        equal(await js("[typeof window.require, typeof window.process, typeof window.starcoreShell]"), ["undefined", "undefined", "undefined"], "what the page reaches");
+        equal(await js("window.starcoreHost.onTransferProgress('no spaces!', () => {}) instanceof Function"), true, "a bad id answers a no-op");
+    });
+
+    // The upload helper of the web client itself, as Mission Control calls it.
+    const SEND_TRACKED = String.raw`(path, abortAt) => (async () => {
+        const { sendTracked } = await import('/ui/transfers.js');
+        const file = document.getElementById('file').files[0];
+        const progressed = [];
+        let cancel = null;
+        const control = {
+            progress: (sent, total) => {
+                progressed.push([sent, total]);
+                if (abortAt && sent >= total * abortAt && cancel) { const stop = cancel; cancel = null; stop(); }
+            },
+            onCancel: (fn) => { cancel = fn; },
+        };
+        try {
+            const outcome = await sendTracked(path, file, control);
+            return { outcome, progressed };
+        } catch (error) {
+            return { error: error.message, progressed };
+        }
+    })()`;
+
+    await check("11b. two gigabytes go out through the web client's upload helper, memory flat, progress to the end", async () => {
+        const size = 2147607105;
+        const digest = writeFile(bigPath, size);
+        await chooseFile(bigPath);
+        let peak = 0;
+        const sampler = setInterval(() => {
+            const main = app.getAppMetrics().find((metric) => metric.type === "Browser");
+            if (main) peak = Math.max(peak, main.memory.workingSetSize);
+        }, 250);
+        let result;
+        try {
+            result = await js(`(${SEND_TRACKED})('/api/upload')`);
+        } finally {
+            clearInterval(sampler);
+        }
+        equal([result.outcome?.status, result.outcome?.payload?.bytes, result.outcome?.payload?.sha256], [200, size, digest], "the server's copy");
+        truthy(peak > 0 && peak < 400 * 1024, `the main process's working set reached ${Math.round(peak / 1024)} MB`);
+        truthy(result.progressed.length >= 10, `only ${result.progressed.length} progress reports`);
+        equal(result.progressed.at(-1), [size, size], "the last progress report");
+        const rising = result.progressed.every(([sent], index) => index === 0 || sent >= result.progressed[index - 1][0]);
+        truthy(rising, "progress went backwards");
+        console.log(`        (peak working set ${Math.round(peak / 1024)} MB, ${result.progressed.length} progress reports)`);
+        removeFile(bigPath);
+    }, 240000);
+
+    await check("11c. an empty file goes out; one abandoned halfway ends on the server, and its progress with it", async () => {
+        fs.writeFileSync(emptyPath, "");
+        await chooseFile(emptyPath);
+        const empty = await js(`(${SEND_TRACKED})('/api/upload')`);
+        equal([empty.outcome?.status, empty.outcome?.payload?.bytes], [200, 0], "an empty file");
+
+        const size = 64 * 1024 * 1024;
+        writeFile(bigPath, size);
+        await chooseFile(bigPath);
+        const sends = [];
+        const send = win.webContents.send;
+        win.webContents.send = function (channel, ...values) {
+            if (channel === "host:transfer-progress") sends.push({ at: Date.now(), ...values[0] });
+            return send.call(this, channel, ...values);
+        };
+        const before = record.uploadsCutShort;
+        try {
+            const result = await js(`(${SEND_TRACKED})('/api/upload?slow=1', 0.5)`);
+            equal(result.error, "cancelled", "the helper's outcome");
+            await until("the server's upload to be cut short", () => record.uploadsCutShort > before, 5000);
+            await sleep(800);
+        } finally {
+            win.webContents.send = send;
+        }
+        truthy(sends.length > 0, "no progress was sent at all");
+        equal(sends.filter((sent) => sent.at > record.cutAt).length, 0, "progress sent after the server's side ended");
+        truthy(sends.every((sent) => sent.sent < size), "the progress of an abandoned upload reached its end");
+        removeFile(bigPath);
     });
 
     await check("12. the app window never leaves the app page", async () => {
