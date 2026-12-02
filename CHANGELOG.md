@@ -88,6 +88,12 @@ server updates with `install.sh --update`. See `docs/releases/v0.2.0.md`.
 
 ### Fixed
 
+- **A request refused for want of a session gets its answer.** A POST sent after a sign-in had
+  ended, or by a device credential outside its routes, was refused before its body was read,
+  and closing on those unread bytes could reset the connection: now and then the client saw a
+  network error instead of the refusal. The Engine reads and throws away such a body first, up
+  to 1 MB and for 5 seconds at most. Found by the Engine's own tests failing now and then on
+  Windows.
 - **Connect on Android no longer abandons every quiet poll.** The app gave up on any request
   after 20 s while the server holds Connect's long poll for up to 25 s, so each empty poll was
   cut off, the app waited longer after each failure (up to 30 s), and a command sent from another

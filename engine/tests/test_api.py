@@ -1,11 +1,16 @@
 from http.client import HTTPConnection
+from pathlib import Path
+from unittest import mock
 import contextlib
 import io
 import json
+import shutil
+import tempfile
 import time
 import unittest
 
 from starcore.api.response import RawBody
+from starcore.auth import AuthStore
 from tests.support import start_engine, stop_engine
 
 
@@ -233,6 +238,73 @@ class ClientLeftTest(unittest.TestCase):
         trace = self.report(handler, ConnectionResetError(104, "reset"))
         self.assertIn("failed unexpectedly", trace)
         self.assertEqual(handler.sent, [(500, {"error": "internal error"})])
+
+
+class RefusedBodyTest(unittest.TestCase):
+    """A request refused before its body was read still gets its answer: closing on bytes
+    nobody read resets the connection, and the client lost the refusal with it."""
+
+    def setUp(self):
+        self.engine = start_engine(mission_control=True)
+        if not self.engine.api.running:
+            stop_engine(self.engine)
+            raise unittest.SkipTest("Mission Control could not be started")
+        self.directory = Path(tempfile.mkdtemp(prefix="starcore-refused-"))
+        self.engine.auth = AuthStore(self.directory / "auth.json")
+        self.engine.auth.bootstrap("admin", "a very good password")
+
+    def tearDown(self):
+        stop_engine(self.engine)
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def test_a_post_without_a_session_gets_its_401_whatever_it_sent(self):
+        # about one answer in a hundred was lost at this size: a thousand tries, none lost
+        body = json.dumps({"command": "x" * 100_000}).encode("utf-8")
+        for _ in range(1000):
+            connection = HTTPConnection("127.0.0.1", self.engine.api.port, timeout=10)
+            try:
+                connection.request("POST", "/api/commands/execute", body=body,
+                                   headers={"Content-Type": "application/json", "Authorization": "Bearer not-a-token"})
+                self.assertEqual(connection.getresponse().status, 401)
+            finally:
+                connection.close()
+
+    def handler(self, body: bytes, length=None, expect=None):
+        from starcore.api.server import RequestHandler
+
+        handler = RequestHandler.__new__(RequestHandler)
+        handler.headers = {"Content-Length": str(len(body) if length is None else length)}
+        if expect:
+            handler.headers["Expect"] = expect
+        handler.rfile = io.BufferedReader(io.BytesIO(body))
+        handler.connection = mock.Mock()
+        return handler
+
+    def test_a_small_body_is_read_and_thrown_away(self):
+        handler = self.handler(b"x" * 200_000)
+        handler._discard_refused_body()
+        self.assertEqual(handler.rfile.read(), b"")
+        handler.connection.settimeout.assert_called_with(None)  # the timeout is taken off again
+
+    def test_a_large_body_is_left_unread(self):
+        from starcore.api import server
+
+        handler = self.handler(b"x" * (server.REFUSED_BODY_LIMIT + 1))
+        handler._discard_refused_body()
+        self.assertEqual(len(handler.rfile.read()), server.REFUSED_BODY_LIMIT + 1)
+
+    def test_a_client_waiting_for_100_continue_sent_nothing_to_read(self):
+        handler = self.handler(b"", length=1000, expect="100-continue")
+        handler._discard_refused_body()
+        handler.connection.settimeout.assert_not_called()
+
+    def test_a_body_that_never_comes_or_a_bad_length_is_given_up_on(self):
+        handler = self.handler(b"x" * 10, length=1000)  # the client stopped sending
+        handler._discard_refused_body()
+        for length in ("abc", "-5", "0"):
+            handler = self.handler(b"xyz", length=length)
+            handler._discard_refused_body()
+            self.assertEqual(handler.rfile.read(), b"xyz")
 
 
 class RawBodyTest(unittest.TestCase):

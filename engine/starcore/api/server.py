@@ -10,6 +10,7 @@ import json
 import secrets
 import ssl
 import sys
+import time
 import traceback
 
 from . import payloads
@@ -81,6 +82,11 @@ def _is_loopback(address: str) -> bool:
 # imported M3U playlist. File uploads are not JSON and are streamed instead.
 MAX_OPEN_JSON_BODY = 64 * 1024
 MAX_JSON_BODY = 16 * 1024 * 1024
+# a request refused before its body was read (no session, a device credential outside its
+# routes): what is read and thrown away of that body so the refusal reaches the client, and
+# for how long in all - small on purpose, the sender is not signed in
+REFUSED_BODY_LIMIT = 1024 * 1024
+REFUSED_BODY_SECONDS = 5
 
 CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
@@ -311,6 +317,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not engine.auth.is_bootstrapped:
             if self._direct_local():
                 return True
+            self._discard_refused_body()
             self._send_json({"error": "StarCore has no administrator account yet - create it first.",
                              "setup_required": True}, status=401)
             return False
@@ -325,12 +332,42 @@ class RequestHandler(BaseHTTPRequestHandler):
             if self._device_may_reach(path, device["capability"]):
                 self._session_token = token
                 return True
+            self._discard_refused_body()
             self._send_json({"error": "this device credential reaches only its own capability's routes"},
                             status=403)
             return False
 
+        self._discard_refused_body()
         self._send_json({"error": "authentication required"}, status=401)
         return False
+
+    def _discard_refused_body(self):
+        """A request refused before its body was read leaves that body unread, and closing a
+        connection on bytes nobody read resets it: the client, a browser, the app or a reverse
+        proxy, loses the refusal with it (a sign-in that ended shows as a network error). A body
+        of at most REFUSED_BODY_LIMIT is read and thrown away first, for REFUSED_BODY_SECONDS at
+        most in all; a larger one, one that stalls and one its client has not started (it waits
+        for `100 Continue`) are left, as before."""
+        try:
+            remaining = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            return
+        if remaining <= 0 or remaining > REFUSED_BODY_LIMIT:
+            return
+        if self.headers.get("Expect", "").strip().lower() == "100-continue":
+            return
+        deadline = time.monotonic() + REFUSED_BODY_SECONDS
+        self.connection.settimeout(REFUSED_BODY_SECONDS)
+        try:
+            while remaining and time.monotonic() < deadline:
+                chunk = self.rfile.read1(min(FILE_CHUNK, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass  # it stalled or left: nothing more to read, the answer is sent all the same
+        finally:
+            self.connection.settimeout(None)
 
     def _device_may_reach(self, path: str, capability: str) -> bool:
         """Whether a device credential limited to `capability` may make this request: only a
