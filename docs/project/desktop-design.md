@@ -173,8 +173,9 @@ counter, the installer.
   Engine's list of sessions.
 - Going out, the relay drops `Cookie`, `Origin`, `Referer`, any `Authorization` the page set
   and the shell's own headers. Coming back, it drops `Set-Cookie`.
-- Requests without a body go through Electron's `net.fetch`, so the system's proxy and
-  certificates apply, and are streamed.
+- Requests without a body go through the browser engine's network stack (`net.request`), so
+  the system's proxy and certificates apply, and are streamed. Electron's `fetch` was the first
+  choice; it cannot hand a redirect back to the shell, which must judge each one.
 - **A request with a body is never handed to `net.fetch`** (the spike's crash). It is streamed
   by a path that sends a `Content-Length`, which the Engine requires. The page declares the
   length in a header only the shell reads; a body with no declared length is read up to a small
@@ -183,12 +184,31 @@ counter, the installer.
   and tells the page through the bridge, since the page's own progress events do not fire on
   this scheme.
 - A response under `/api/` is never given to the page as a script or a stylesheet. This is what
-  keeps a Satellite's own page module out of the app, whatever Mission Control asks for.
+  keeps a Satellite's own page module out of the app, whatever Mission Control asks for. Two
+  measures, since the first alone proved not enough: code comes back as plain text, and the
+  partition refuses a request under `/api/` whose use is a script, a worker or a style sheet.
 - A document under `/api/` of a type that can run script (HTML, SVG, XML) always gets
   `Content-Security-Policy: sandbox` from the relay, whether or not its route sent it.
 - A redirect to another origin is not followed. A certificate error is an error, with no way
   round it. A plain `http://` server is allowed, as in the Android app.
-- When the page abandons a request, the relay abandons the server's.
+- When the page abandons a request, the relay abandons the server's. The scheme's handler is
+  never told; the partition's request events are, and the shell marks each request with a
+  number of its own to know which one they mean.
+- A redirect of a request that carries a body is an error: a body is sent once.
+
+### What building the shell found (D1)
+
+Measured on Electron 45.6 while building the first milestone; each changed how a rule above is
+kept, none changed a rule.
+
+| Found | Consequence |
+| --- | --- |
+| Electron's `fetch` rejects `redirect: "manual"` | requests without a body use `net.request`, which reports each redirect |
+| On this scheme a classic `<script src="/api/x.js">` runs even when served as `text/plain` with `nosniff` (off `http`, the engine trusts the `.js` ending); a module import is refused | requests under `/api/` are also filtered by resource type |
+| The handler's `request.signal` never aborts, and cancelling an answer's body does not end the request below | abandonment comes from the partition's request events |
+| A body made in the page's memory, and any body sent with `fetch`, reaches the shell as one block held in memory; only `XMLHttpRequest.send(file)` arrives in pieces | uploads go through Mission Control's upload helper (it uses `XMLHttpRequest`); the shell writes any body out in pieces of 256 KB |
+| An empty file's body cannot be read at all | a declared length of zero sends an empty body |
+| The Engine's first-setup route takes no device name | only a session opened by sign-in shows as "Desktop app" |
 
 ### The bridge
 
