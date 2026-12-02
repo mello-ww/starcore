@@ -2,15 +2,11 @@ package com.starcore.mobile.widgets
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
-import com.starcore.mobile.R
 import com.starcore.mobile.glyph.GlyphPaths
 import kotlin.math.max
 import kotlin.math.min
@@ -21,12 +17,6 @@ import kotlin.math.min
  */
 class ShapePainter(private val context: Context, private val text: TextPainter) {
     private val density = context.resources.displayMetrics.density
-
-    /** The glass's frost (res/drawable-nodpi/starcore_widget_grain_tile.png), tiled at the device's pixels. */
-    private val grain by lazy {
-        val tile = BitmapFactory.decodeResource(context.resources, R.drawable.starcore_widget_grain_tile)
-        BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-    }
 
     fun px(dp: Float): Int = (dp * density).toInt().coerceAtLeast(1)
 
@@ -58,7 +48,6 @@ class ShapePainter(private val context: Context, private val text: TextPainter) 
         canvas.drawCircle(center, center, center - 1f, fill)
         fill.color = GLASS_TINT
         canvas.drawCircle(center, center, center - 1f, fill)
-        canvas.drawCircle(center, center, center - 1f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = grain })
         val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = max(1f, density)
@@ -181,9 +170,9 @@ class ShapePainter(private val context: Context, private val text: TextPainter) 
 
     companion object {
         private const val BOX = 24f
-        // the glass of starcore_widget_glass.xml: black at 60% under white at 8%, a 13% edge, then the grain
+        // the glass of starcore_widget_glass.xml: black at 60% under white at 6%, a 13% edge
         private const val GLASS_DIM = 0x99000000.toInt()
-        private const val GLASS_TINT = 0x14FFFFFF
+        private const val GLASS_TINT = 0x0FFFFFFF
         private const val GLASS_EDGE = 0x21FFFFFF
         private const val TRACK = 0x29FFFFFF
     }

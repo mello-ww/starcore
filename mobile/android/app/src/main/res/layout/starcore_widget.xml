@@ -5,23 +5,11 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/starcore_widget_glass"
-    android:clipToOutline="true">
-
-    <!-- the frost, clipped to the glass's rounded outline; shown from Android 12 (WidgetRenderer) -->
-    <ImageView
-        android:id="@+id/widget_grain"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:importantForAccessibility="no"
-        android:scaleType="fitXY"
-        android:src="@drawable/starcore_widget_grain"
-        android:visibility="gone" />
-
+    android:padding="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_margin="16dp"
         android:orientation="vertical">
 
         <LinearLayout
