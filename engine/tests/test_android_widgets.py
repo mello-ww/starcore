@@ -214,7 +214,7 @@ class EngineTestCase(unittest.TestCase):
 class SatelliteFilesTest(unittest.TestCase):
     """Every android_widgets.json shipped in the repository is valid."""
 
-    EXPECTED = {"status": {"health"}, "music": {"tracks", "library"}, "photo": {"photos", "library"},
+    EXPECTED = {"status": {"health"}, "music": {"tracks", "tracks-pill", "library"}, "photo": {"photos", "library"},
                 "file_explorer": {"storage"}}
 
     def test_every_shipped_file_is_valid(self):

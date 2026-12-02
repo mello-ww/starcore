@@ -9,6 +9,12 @@
       ]
     },
     {
+      "id": "tracks-pill", "title": "Tracks, one row", "icon": "logo", "layout": "pill",
+      "blocks": [
+        {"type": "field", "label": "Tracks", "value": "$.tracks", "format": "integer"}
+      ]
+    },
+    {
       "id": "library", "title": "Library", "icon": "logo",
       "blocks": [
         {"type": "field", "label": "Albums", "value": "$.albums", "format": "integer"},
