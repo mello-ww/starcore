@@ -116,6 +116,13 @@ mobile/*.log
 mobile/.vscode/
 mobile/.idea/
 
+# ---------- desktop/ (the desktop app - see desktop/README.md) ----------
+
+# Electron and the builder's tools, and the installer they build - downloaded or
+# generated, never committed.
+desktop/node_modules/
+desktop/dist/
+
 # Graphify knowledge-graph output - generated locally, large, and never part of the
 # repository (see the local agent instructions, "Working rules").
 graphify-out/

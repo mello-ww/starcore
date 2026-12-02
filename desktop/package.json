@@ -1,0 +1,16 @@
+{
+  "name": "starcore-desktop",
+  "version": "0.2.0",
+  "description": "StarCore's desktop app: Mission Control in a native shell.",
+  "private": true,
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.mjs",
+    "e2e": "electron tests/e2e/run.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.6.0"
+  }
+}

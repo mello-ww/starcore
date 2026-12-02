@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test contracts/ui/tests/web.test.mjs mission_control/tests/*.test.mjs
+      - run: node --test contracts/ui/tests/web.test.mjs mission_control/tests/*.test.mjs desktop/tests/*.test.mjs
 
   android:
     name: Android app (tests, types, lint)
