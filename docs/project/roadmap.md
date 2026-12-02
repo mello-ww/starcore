@@ -123,6 +123,40 @@ Potential risks, as they stand after the audit below:
 - The Android app allows cleartext HTTP for any host (deliberate, for LAN servers), so
   without HTTPS the session token crosses the network in the clear.
 
+### Pre-release audit (2026-12-02)
+
+Before the release after 0.1.1: the home screen widgets' security review, the dependencies, and
+what changed on the server since 0.1.1 that no review had read.
+
+- **Home screen widgets (four defects fixed).** A widgets file, or a `ui.json`, with a list or
+  an object where a name is expected no longer stops the Engine from starting; comparing a
+  request with a declared source no longer takes a time that grows with a power of its length;
+  a binding in a declared route no longer stands for the Core's own segments; and a server
+  removed from the app is forgotten by the widget. What holds and what is accepted is in
+  `docs/project/android-widgets-design.md`, "Security review".
+- **Python: nothing.** OSV lists no advisory against the locked `pillow` 13.0.0,
+  `cryptography` 50.0.2, `cffi` 2.1.1 or `pycparser` 3.12.
+- **npm (Android project): 25 advisories, 22 after `npm audit fix`.** Three had appeared since
+  the last audit, in build tooling only, and are updated in the lock: `cross-spawn` (the one
+  rated critical: commands built for Windows batch files), `ws` (Metro's development server)
+  and `terser`. The 22 left are those of the last audit, unchanged: the React Native CLI,
+  Metro's `image-size`, `fast-xml-parser`, the TypeScript ESLint packages, and React
+  Navigation 6's `query-string`/`decode-uri-component`, which nothing outside the app reaches
+  (no deep link). `patch-package`, added since, runs at install on the project's own patch.
+- **Guava in the app (updated).** Guava 33.0.0 has an advisory rated high (reading a
+  serialized `CompactHashMap` allocates what the stream says); the app reads no serialized
+  Java objects, so nothing reached it, and it now builds with 33.7.2, which has the fix.
+  `org.json` 20240303, used by the JVM tests only and never in the APK, has one on huge
+  numbers in a body: the tests read the project's own fixtures.
+- **Since 0.1.1, on the server:** the page before and the timeline (change 20) only add a
+  third form of the cursor a signed-in session sends back, read as the others are; a photo's
+  `folder` is now its `origin` only when that is an absolute path, and its physical album is
+  an id. No new route outside the reviews already written: the lighter video versions
+  (`docs/project/video-versions-design.md`), add-ons (`docs/project/addons-design.md`) and
+  the widgets. The web's new code (the date bar, the versions' pill, Install add-on) writes
+  what the server sends as text, never as markup.
+- **Accepted, unchanged:** as on 2026-11-27, plus the widgets' three noted limits.
+
 ### Pre-release audit (2026-11-27)
 
 Dependencies, the risks accepted so far, and the server-side changes made since the last
@@ -313,6 +347,6 @@ Python dependencies (`cryptography` is an optional extra, for Locked Folder encr
 - [x] The auth store locked against concurrent writes (requests run on threads), and a "last
   used" kept for device credentials, so a stale one can be told apart
   (`photos-parity-audit.md`, "Security review of S1 to S4")
-- [ ] Periodic security audits, including dependency audits (the last: 2026-11-27, above)
+- [ ] Periodic security audits, including dependency audits (the last: 2026-12-02, above)
 - [x] Locked Folder encryption at rest (server-side; see its threat model)
 - [ ] End-to-end encryption for the Locked Folder (keys never on the server)

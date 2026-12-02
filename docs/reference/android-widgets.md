@@ -105,9 +105,13 @@ only) when the widget holds none for this server, or the one it held was refused
 over with the server's origin; the widget keeps it sealed with a key in the Android Keystore,
 as the background backup keeps its own. That credential reaches, with GET only, this endpoint
 and the `source` route of each declared widget of an enabled Satellite - its path and exactly
-its query, none when it declares none (a `{binding}` stands for one path segment or one query
-value) - checked against the declarations of the moment, and nothing else. It never expires; it is listed with the sessions, and revoked there or when
-signing out, when the widget forgets the server, the credential and everything it read.
+its query, none when it declares none (a `{binding}` stands for one or more characters of one
+path segment or one query value, never for a segment the Core itself answers: `ui`, `assets`,
+`enable`, `disable`, `reload`) - checked against the declarations of the moment, and nothing
+else. It never expires; it is listed with the sessions, and revoked there or when signing out,
+when the widget forgets the server, the credential and everything it read. Removing the server
+from the app makes the widget forget it too; its credential then stays in the server's list
+until it is revoked there.
 
 A WorkManager job reads the endpoint, then the `source` of each placed widget that has one,
 and redraws every widget: every 15 minutes at most (Android's floor for periodic work, on a
@@ -128,3 +132,12 @@ the app, not the home screen. The person chooses each widget and what it shows, 
 appears unasked; the widget is offered for the **home screen only**, never the lock screen,
 where anyone holding the phone would read it. Its credential reads only the home screen
 widgets' endpoint and their sources, never the app's pages, settings or files.
+
+What that is: the published state of every Satellite that declares widgets, and each declared
+source's answer; the phone keeps the last one in the app's private storage. So a `source`
+should name a route that answers what the widget shows, not more.
+
+**Known limits.** The widget follows the server the app has open: opening another replaces its
+credential, and the one on the server left behind stays in that server's device list, unused,
+until it is revoked there. Revoking the phone's session in the list does not revoke its widget
+credential, a line of its own. Security review: `docs/project/android-widgets-design.md`.

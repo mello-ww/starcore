@@ -105,6 +105,26 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   rotation; it is now read, and the library measures again, once at start, the videos already
   in it.
 
+### Security
+
+From the audit before this release (`docs/project/roadmap.md`, "Pre-release audit (2026-12-02)")
+and the home screen widgets' security review (`docs/project/android-widgets-design.md`):
+
+- **A `ui.json` or an `android_widgets.json` never stops StarCore from starting.** A list or an
+  object where a name is expected (a block's `type`, a widget's `id`) made the check itself
+  fail, and with it the start, or a rediscovery. Such a file is now refused like any other
+  and its Satellite loads without it.
+- **A widget credential's requests are compared in a time that grows with their length.** With
+  several bindings in one segment or one parameter of a declared source, a long request kept
+  the Engine busy for a time growing with a power of its length. A binding no longer stands
+  for a segment the Core itself answers (`ui`, `assets`, `enable`, `disable`, `reload`).
+- **A server removed from the app is forgotten by the home screen widget**, which went on
+  reading and showing it; signing out of one server never empties a widget that reads another
+  (needs a new APK).
+- **Dependencies.** The app builds with Guava 33.7.2; the Android project's build tooling is
+  updated where an update existed (`cross-spawn`, `ws`, `terser`). Nothing to update on the
+  server.
+
 ## 0.1.1 - 2026-11-29
 
 Phone backup keeps the capture date, pending transfers, and an update reminder. The Android app

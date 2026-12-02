@@ -137,8 +137,7 @@ session, which ends after 7 days without the app).
   Each request is checked against the declarations of that moment and the Satellite being
   enabled. Like the backup's, it never expires, is listed with the sessions and revoked there,
   and counts toward the server's devices.
-- **Security review** of the credential and the matching, after the Engine part (the owner's
-  table: Fable 5.2, high).
+- **Security review** of the credential and the matching: done, see "Security review" below.
 
 ## Android app
 
@@ -211,6 +210,75 @@ Not built in this round; recorded so the file's format leaves room for them.
   Jest: asking for, handing over and revoking the credential.
 - `test_client_modularity.py`, `npm test`, typecheck, lint, the release build, and the phone.
 - A builder check of this design was done by its author (no reviewer agent was asked for).
+
+## Security review (2026-12-02)
+
+Read: `engine/starcore/android_widgets.py`, the credential's checks in `api/server.py`
+(`_authorized`, `_device_may_reach`, `_widget_device_may_reach`, `POST /api/auth/devices`),
+`describe_android_widgets`, the device credentials in `auth.py`, the Kotlin widgets package
+(the store and its sealed credential, the client, the refresh job, the choice screen, the
+manifest), the app's hand-over (`mobile/src/widgets/`, `AuthContext`, `ServersContext`) and the
+four shipped `android_widgets.json`. Nothing let a widget credential read another Satellite's
+routes, the Core's API or a file; four defects were fixed, each with a test that failed first,
+and three limits are noted.
+
+**Found and fixed:**
+
+- **A file with a value of the wrong kind stopped the Engine from starting.** A list or an
+  object where a name is expected (`"id": []`, an `icon`, a block's `type`) made the check
+  itself fail, the error left the loader, and StarCore did not start; a rediscovery answered
+  `500`. The same held for a `ui.json`, since before this work. Both loaders now refuse such a
+  file like any other, and the Satellite loads without it. It matters more now that an add-on
+  brings both files from elsewhere.
+- **Comparing a request with a declared source could take hours.** The comparison was a
+  regular expression built from the route; with several bindings in one segment or one
+  parameter its time grew with a power of the request's length, so one request line of 64 KB
+  from a widget credential kept the Engine busy (no shipped widget declares such a route; an
+  add-on could). It is now done without one, each literal looked for once: the same answers,
+  in a time that grows with the length.
+- **A binding could stand for one of the Core's own segments.** A route that is all binding
+  (`{$.name}`) matched `ui` and `assets/<file>` below its Satellite, which the Core answers,
+  not the Satellite. Only that Satellite's own interface document and assets, which any
+  session reads; refused now, so the credential reaches the declared routes and nothing else.
+- **A server removed from the app stayed on the home screen.** Removing a server (rather than
+  signing out of it) left the widget with its credential, reading and showing it. The widget
+  now forgets a server removed from the app, and signing out of one server never empties a
+  widget that reads another. With no session left to revoke with, the credential stays in the
+  server's device list, as the backup's does.
+
+**What holds:**
+
+- **Asking for the credential.** Only a full session gets one; a device credential asking is
+  refused before the handler. It is stored as its SHA-256, counts toward the 32 devices, is
+  listed with the sessions and revoked there.
+- **What it reaches.** `GET` only; the endpoint by its exact path; below a Satellite, only a
+  route one of its widgets declares at that moment, with as many segments and exactly the
+  declared query, on an enabled Satellite. The request is cut into segments once, the same way
+  for the check and for the route, so nothing is read twice differently. A Satellite's
+  declarations open its own routes only, never another Satellite's or the Core's.
+- **The file.** JSON only, at most 64 KB, never run; a route is relative to the Satellite, as
+  the contract's are.
+- **On the phone.** The credential is sealed with a key in the Android Keystore; the app
+  allows no backup of its data. It goes only to the origin the app handed over (scheme, host,
+  port, nothing else), redirects are never followed, and nothing of it is logged. The tap
+  intents are immutable and name this app's own activities; the choice screen, exported for
+  launchers, configures only this app's own widgets; the widget is offered for the home screen
+  only.
+
+**Noted, accepted:**
+
+- **What the credential reads.** The whole published state of each Satellite that declares
+  widgets, not only the values its widgets bind, and each declared source's whole answer: for
+  File Explorer's storage ring, the top level of the browser, which names the server's drives
+  or mount points beside their sizes. The phone keeps the last answer in the app's private
+  storage. A route of its own answering only the totals would be tighter.
+- **Changing the active server.** The widget follows the server the app has open: going to
+  another replaces the credential, and the one left on the first server stays in its device
+  list, unused (its token is gone from the phone), until it is revoked there. Many changes can
+  reach the 32 devices; the widget then says so.
+- **Revoking the phone's session does not revoke its widget credential** (nor its backup's):
+  each is its own line in the list, by design. For a lost phone, revoke all of that phone's
+  lines.
 
 ## Left to the builder
 
