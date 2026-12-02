@@ -14,7 +14,7 @@ import traceback
 
 from . import payloads
 from .response import RawBody, Request, Response
-from .. import addon_packages, capabilities, ui_contract
+from .. import addon_packages, android_widgets, capabilities, ui_contract
 from ..auth import AuthError, AuthStore, LoginThrottle, SESSION_COOKIE, SESSION_TTL_SECONDS
 from ..cli import bridge
 from ..core import SatelliteError
@@ -336,6 +336,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         """Whether a device credential limited to `capability` may make this request: only a
         capability the vocabulary allows device credentials for, only its enabled provider, and
         only the routes its operations name (a route and what is below it)."""
+        if capability == android_widgets.DEVICE_KIND:
+            return self._widget_device_may_reach(path)
         known = ui_contract.SATELLITE_CAPABILITIES.get(capability)
         if not known or not known["device_credentials"] or not path.startswith(SATELLITE_PREFIX):
             return False
@@ -351,6 +353,25 @@ class RequestHandler(BaseHTTPRequestHandler):
             if rest[:len(parts)] == parts:
                 return True
         return False
+
+    def _widget_device_may_reach(self, path: str) -> bool:
+        """A device credential for the home screen widgets reads, with GET only, their endpoint
+        and the route each declared widget names as its source, of an enabled Satellite -
+        checked against the declarations of this moment. Nothing else."""
+        if self.command != "GET":
+            return False
+        if path == ANDROID_WIDGETS_ENDPOINT:
+            return True
+        if not path.startswith(SATELLITE_PREFIX):
+            return False
+        segments = [unquote(segment) for segment in path[len(SATELLITE_PREFIX):].split("/") if segment]
+        if len(segments) < 2:
+            return False
+        satellite = self.server.engine.registry.get(segments[0])
+        if satellite is None or not bool(satellite.config.get("enabled", True)):
+            return False
+        return any(android_widgets.route_matches(route, segments[1:])
+                   for route in android_widgets.source_routes(satellite.android_widgets))
 
     def _proxied(self) -> bool:
         """True if this request reached StarCore through a reverse proxy
@@ -869,6 +890,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         body = body if isinstance(body, dict) else {}
         capability = body.get("capability")
+        if capability == android_widgets.DEVICE_KIND:
+            # the phone's home screen widgets: no provider, only what device_may_reach allows
+            try:
+                device_token, device = engine.auth.create_device(engine.auth.session_username(token), capability,
+                                                                 body.get("device_name"))
+            except AuthError as error:
+                self._send_json({"error": str(error)}, status=409)
+                return
+            self._send_json({**device, "token": device_token})
+            return
         known = ui_contract.SATELLITE_CAPABILITIES.get(capability) if isinstance(capability, str) else None
         if not known or not known["device_credentials"]:
             self._send_json({"error": "no device credential can be issued for this capability"}, status=400)

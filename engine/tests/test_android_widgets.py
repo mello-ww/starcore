@@ -246,5 +246,71 @@ class AndroidWidgetsApiTest(EngineTestCase):
         self.assertIs(self.status.android_widgets, fresh)
 
 
+class WidgetCredentialTest(EngineTestCase):
+    WIDGETS = [{"id": "load", "layout": "card", "title": "Load", "source": {"route": "metrics?x=1"},
+                "blocks": [{"type": "text", "text": "$.cpu"}]}]
+
+    def credential(self, token=None, capability=android_widgets.DEVICE_KIND):
+        return self.request("/api/auth/devices", "POST", {"capability": capability, "device_name": "Phone"}, token)
+
+    def widget_token(self):
+        status, payload = self.credential()
+        self.assertEqual(status, 200, payload)
+        return payload["token"], payload["session_id"]
+
+    def test_a_session_gets_a_widget_credential(self):
+        status, payload = self.credential()
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["capability"], "android-widgets")
+        self.assertEqual(payload["kind"], "device")
+        self.assertIsNone(payload["expires"])
+        self.assertNotIn("provider", payload)
+        self.assertTrue(payload["token"])
+
+    def test_a_device_credential_cannot_ask_for_one(self):
+        token, _ = self.widget_token()
+        status, _ = self.credential(token=token)
+        # refused before the handler, as any device credential outside its routes
+        self.assertEqual(status, 403)
+
+    def test_widget_credential_reads_the_endpoint(self):
+        token, _ = self.widget_token()
+        status, payload = self.request("/api/android-widgets", token=token)
+        self.assertEqual(status, 200)
+        self.assertIn("Status", self.listed(payload))
+
+    def test_widget_credential_reaches_only_declared_sources(self):
+        token, _ = self.widget_token()
+        self.assertEqual(self.request("/api/satellites/status/metrics", token=token)[0], 200)
+        self.assertEqual(self.request("/api/satellites/status/metrics?y=2", token=token)[0], 200)
+        for path in ("/api/satellites/status/history", "/api/satellites/status/metrics/extra",
+                     "/api/satellites/status", "/api/satellites/status/ui", "/api/satellites",
+                     "/api/status", "/api/catalog", "/api/auth/sessions", "/api/configuration"):
+            self.assertEqual(self.request(path, token=token)[0], 403, path)
+
+    def test_widget_credential_is_get_only(self):
+        token, _ = self.widget_token()
+        self.assertEqual(self.request("/api/satellites/status/metrics", "POST", {}, token=token)[0], 403)
+
+    def test_disabled_satellite_source_is_refused(self):
+        token, _ = self.widget_token()
+        self.status.config.data["enabled"] = False
+        self.assertEqual(self.request("/api/satellites/status/metrics", token=token)[0], 403)
+
+    def test_revoked_widget_credential_is_refused(self):
+        token, session_id = self.widget_token()
+        status, _ = self.request("/api/auth/sessions/revoke", "POST", {"session_id": session_id})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.request("/api/android-widgets", token=token)[0], 401)
+
+    def test_backup_credential_still_works_as_before(self):
+        if self.engine.registry.get("Photo") is None:
+            self.skipTest("Photo did not load")
+        status, payload = self.credential(capability="media.sync")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["provider"], "Photo")
+        self.assertEqual(self.request("/api/android-widgets", token=payload["token"])[0], 403)
+
+
 if __name__ == "__main__":
     unittest.main()
