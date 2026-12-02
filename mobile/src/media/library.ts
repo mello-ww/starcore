@@ -1,5 +1,6 @@
 import type {StarCoreClient} from '../api/client';
 import {ApiError} from '../api/types';
+import {LONG_POLL_TIMEOUT_MS} from '../config';
 import type {ConnectDevice, ConnectEvent, Lyrics, PlaybackPreferences, PlaybackInfo, Quality, QueueState, Track} from './types';
 
 /**
@@ -118,8 +119,10 @@ export class AudioLibraryClient {
     return `${this.provider!.session.stream}/${enc(trackId)}?${query}`;
   }
 
-  private async get<T>(path: string, fallback: string): Promise<T> {
-    const {status, body} = await this.client.get(path);
+  private async get<T>(path: string, fallback: string, timeoutMs?: number): Promise<T> {
+    const {status, body} = await (timeoutMs === undefined
+      ? this.client.get(path)
+      : this.client.get(path, undefined, timeoutMs));
     if (status !== 200) {
       throw new ApiError(body?.error || fallback, status);
     }
@@ -224,6 +227,7 @@ export class AudioLibraryClient {
     return this.get<{events: ConnectEvent[]; cursor: number}>(
       this.route('session', 'connect', `/events?device=${enc(deviceId)}&since=${since}&timeout=${timeout}`),
       'Lost the connection to StarCore Connect.',
+      LONG_POLL_TIMEOUT_MS,
     );
   }
 }

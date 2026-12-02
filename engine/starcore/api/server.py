@@ -414,6 +414,10 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _internal_error(self):
         """An unexpected failure: the trace goes to the server's own output, the client gets
         a fixed message - an exception's text can name paths, settings or data."""
+        # a client that left while its answer was being sent (a phone that lost its signal, a
+        # tab that was closed) is not a fault: nothing to report, and nobody to answer
+        if self._responded and isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
         method = self.command or "?"
         path = urlparse(self.path or "").path
         print(f"[ERROR]: {method} {path} failed unexpectedly:", file=sys.stderr)

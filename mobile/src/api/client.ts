@@ -29,9 +29,14 @@ export class StarCoreClient {
 
   /** `headers` adds request headers, e.g. If-None-Match to revalidate a
    * cached UI document (satellites/ui/api.ts) - a 304 comes back as
-   * status 304 with an empty body. */
-  get(path: string, headers?: Record<string, string>): Promise<{status: number; body: any; finalUrl: string}> {
-    return this.request('GET', path, undefined, true, headers);
+   * status 304 with an empty body. `timeoutMs` replaces the usual timeout
+   * for a request the Engine holds open on purpose (a long poll). */
+  get(
+    path: string,
+    headers?: Record<string, string>,
+    timeoutMs: number = REQUEST_TIMEOUT_MS,
+  ): Promise<{status: number; body: any; finalUrl: string}> {
+    return this.request('GET', path, undefined, true, headers, timeoutMs);
   }
 
   post(
@@ -48,9 +53,10 @@ export class StarCoreClient {
     body: unknown,
     authenticate: boolean,
     extraHeaders?: Record<string, string>,
+    timeoutMs: number = REQUEST_TIMEOUT_MS,
   ) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const headers: Record<string, string> = {...extraHeaders};

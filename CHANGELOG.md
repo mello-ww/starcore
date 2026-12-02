@@ -78,6 +78,11 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
 ### Fixed
 
+- **Connect on Android no longer abandons every quiet poll.** The app gave up on any request
+  after 20 s while the server holds Connect's long poll for up to 25 s, so each empty poll was
+  cut off, the app waited longer after each failure (up to 30 s), and a command sent from another
+  device could arrive that much late. A long poll now waits 35 s (needs a new APK). The server
+  no longer logs an error and a trace when a client leaves while its answer is being sent.
 - **On the web, a portrait video ran off the screen in the viewer.** It kept its natural
   height instead of the viewer's; it now fits, as a landscape one does.
 - **On Android, a large photo grid lost the item at the top on a pinch.** The page put a space

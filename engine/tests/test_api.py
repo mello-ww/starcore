@@ -198,6 +198,43 @@ class ApiTest(unittest.TestCase):
         self.assertIn("C:/secret/path", trace.getvalue())  # the owner still sees what happened
 
 
+class ClientLeftTest(unittest.TestCase):
+    """A client that goes away while its answer is sent is not a failure of the server."""
+
+    def handler(self, responded: bool):
+        from starcore.api.server import RequestHandler
+
+        handler = RequestHandler.__new__(RequestHandler)
+        handler.command = "GET"
+        handler.path = "/api/satellites/Music/connect/events?device=x"
+        handler._responded = responded
+        handler.sent = []
+        handler._send_json = lambda payload, status=200, **_: handler.sent.append((status, payload))
+        return handler
+
+    def report(self, handler, error):
+        trace = io.StringIO()
+        with contextlib.redirect_stderr(trace):
+            try:
+                raise error
+            except Exception:
+                handler._internal_error()
+        return trace.getvalue()
+
+    def test_a_broken_pipe_while_answering_is_not_reported(self):
+        for error in (BrokenPipeError(32, "Broken pipe"), ConnectionResetError(104, "reset"), ConnectionAbortedError()):
+            handler = self.handler(responded=True)
+            self.assertEqual(self.report(handler, error), "")
+            self.assertEqual(handler.sent, [])
+
+    def test_a_lost_connection_before_any_answer_is_still_reported(self):
+        # the Satellite's own outbound call failed: that is the server's to look at
+        handler = self.handler(responded=False)
+        trace = self.report(handler, ConnectionResetError(104, "reset"))
+        self.assertIn("failed unexpectedly", trace)
+        self.assertEqual(handler.sent, [(500, {"error": "internal error"})])
+
+
 class RawBodyTest(unittest.TestCase):
     """What the server reads of a streamed body a route answered before reading."""
 

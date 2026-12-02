@@ -3,7 +3,7 @@
  * REQUEST_TIMEOUT_MS, and its timer never outlives the request.
  */
 import {StarCoreClient} from '../src/api/client';
-import {REQUEST_TIMEOUT_MS} from '../src/config';
+import {LONG_POLL_TIMEOUT_MS, REQUEST_TIMEOUT_MS} from '../src/config';
 
 const originalFetch = globalThis.fetch;
 let signals: AbortSignal[];
@@ -56,6 +56,26 @@ describe('ordinary requests', () => {
     await jest.advanceTimersByTimeAsync(1);
     expect(signals[0].aborted).toBe(true);
     await outcome;
+  });
+
+  it('wait longer when the caller asks for a long poll', async () => {
+    installHangingFetch();
+    const client = new StarCoreClient('http://starcore.test');
+
+    const request = client.get('/api/x/events?timeout=25', undefined, LONG_POLL_TIMEOUT_MS);
+    const outcome = expect(request).rejects.toMatchObject({status: 0});
+
+    await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 5_000);
+    expect(signals[0].aborted).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(LONG_POLL_TIMEOUT_MS - REQUEST_TIMEOUT_MS - 5_000);
+    expect(signals[0].aborted).toBe(true);
+    await outcome;
+  });
+
+  it('keep a long poll longer than the longest wait the server grants', () => {
+    // the Engine answers a long poll after at most 30 s (WAIT_LIMIT)
+    expect(LONG_POLL_TIMEOUT_MS).toBeGreaterThan(30_000);
   });
 
   it('clear their timer once answered', async () => {

@@ -20,3 +20,8 @@ export const SESSION_KIND = 'mobile' as const;
  * large folder listing, a library scan) can legitimately take a while on
  * a modest home server. */
 export const REQUEST_TIMEOUT_MS = 20_000;
+
+/** Timeout for a long poll, a request the Engine holds open on purpose (it answers after
+ * up to 30 s with nothing to report). It must outlast that wait, or the app abandons every
+ * quiet poll itself and the Engine finds nobody left to answer. */
+export const LONG_POLL_TIMEOUT_MS = 35_000;
