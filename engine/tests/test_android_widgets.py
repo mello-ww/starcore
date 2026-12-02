@@ -1,6 +1,8 @@
 """A Satellite's home screen widgets: android_widgets.json, its endpoint and its device credential."""
 
+from http.client import HTTPConnection
 from pathlib import Path
+from unittest import mock
 import json
 import shutil
 import tempfile
@@ -8,6 +10,8 @@ import unittest
 
 from starcore import android_widgets, ui_contract
 from starcore.android_widgets import CONTRACT, AndroidWidgets
+from starcore.auth import AuthStore
+from tests.support import start_engine, stop_engine
 
 UI_WIDGET = {
     "id": "health", "title": "Status", "icon": "activity",
@@ -145,6 +149,101 @@ class AndroidWidgetsFileTest(unittest.TestCase):
                                      {"id": "health", "from": "health"}))
         self.assertEqual(android_widgets.source_routes(result), ["contributions"])
         self.assertEqual(android_widgets.source_routes(None), [])
+
+
+class EngineTestCase(unittest.TestCase):
+    """A running Engine with a signed-in administrator, and Status given home screen widgets."""
+
+    WIDGETS = [{"id": "health", "layout": "card", "title": "Status",
+                "blocks": [{"type": "status", "label": "$.health_label", "tone": "$.health_tone"}]}]
+
+    def setUp(self):
+        self.engine = start_engine(mission_control=True)
+        if not self.engine.api.running:
+            stop_engine(self.engine)
+            raise unittest.SkipTest("Mission Control could not be started")
+        self.status = self.engine.registry.get("Status")
+        if self.status is None:
+            stop_engine(self.engine)
+            raise unittest.SkipTest("Status did not load")
+        self.directory = Path(tempfile.mkdtemp(prefix="starcore-widgets-"))
+        self.engine.auth = AuthStore(self.directory / "auth.json")
+        self.token = self.engine.auth.bootstrap("admin", "a very good password")
+        self.status.android_widgets = AndroidWidgets(widgets=json.loads(json.dumps(self.WIDGETS)))
+
+    def tearDown(self):
+        self.status.config.data.pop("enabled", None)
+        stop_engine(self.engine)
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def request(self, path, method="GET", payload=None, token=None):
+        connection = HTTPConnection("127.0.0.1", self.engine.api.port, timeout=30)
+        headers = {}
+        body = None
+        if payload is not None:
+            body = json.dumps(payload).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        token = self.token if token is None else token
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            connection.request(method, path, body=body, headers=headers)
+            response = connection.getresponse()
+            raw = response.read()
+        finally:
+            connection.close()
+        try:
+            return response.status, json.loads(raw) if raw else {}
+        except ValueError:
+            return response.status, {}
+
+    def listed(self, payload):
+        return {entry["name"]: entry for entry in payload.get("satellites", [])}
+
+
+class AndroidWidgetsApiTest(EngineTestCase):
+    def test_status_serves_its_home_screen_widget(self):
+        status, payload = self.request("/api/android-widgets")
+        self.assertEqual(status, 200)
+        entry = self.listed(payload)["Status"]
+        self.assertEqual(entry["widgets"], self.WIDGETS)
+        self.assertEqual(entry["title"], "Status")
+        self.assertIn("icon_name", entry)
+        self.assertIn("icons", entry)
+        _, listing = self.request("/api/satellites")
+        state = {item["name"]: item for item in listing["satellites"]}["Status"]["state"]
+        self.assertEqual(entry["state"].keys(), state.keys())
+
+    def test_only_satellites_with_widgets_are_listed(self):
+        _, payload = self.request("/api/android-widgets")
+        self.assertEqual(set(self.listed(payload)), {"Status"})
+        self.assertEqual(payload["refused"], [])
+
+    def test_disabled_satellite_is_left_out(self):
+        self.status.config.data["enabled"] = False
+        _, payload = self.request("/api/android-widgets")
+        self.assertNotIn("Status", self.listed(payload))
+
+    def test_a_refused_file_is_listed_with_its_reason(self):
+        self.status.android_widgets = AndroidWidgets(error="android_widgets.json is invalid: x")
+        _, payload = self.request("/api/android-widgets")
+        self.assertNotIn("Status", self.listed(payload))
+        self.assertEqual(payload["refused"], [{"name": "Status", "error": "android_widgets.json is invalid: x"}])
+
+    def test_a_session_reads_it_and_no_session_does_not(self):
+        status, _ = self.request("/api/android-widgets", token="")
+        self.assertEqual(status, 401)
+
+    def test_rediscovery_reads_it_again(self):
+        fresh = AndroidWidgets(widgets=[])
+        with mock.patch("starcore.android_widgets.load", return_value=fresh) as load:
+            self.engine.rediscover()
+        names = [call.args[1] for call in load.call_args_list]
+        self.assertIn("Status", names)
+        self.assertEqual(len(names), len(set(names)))
+        status_call = next(call for call in load.call_args_list if call.args[1] == "Status")
+        self.assertIs(status_call.args[2], self.status.ui)
+        self.assertIs(self.status.android_widgets, fresh)
 
 
 if __name__ == "__main__":

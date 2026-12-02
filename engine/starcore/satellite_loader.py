@@ -6,7 +6,7 @@ from .satellite_registry import SatelliteRegistry
 from .manifest import SatelliteManifest
 from .satellite_config import SatelliteConfig
 from .module_loader import load_module_from_file, register_package
-from . import icons, runtime_paths, ui_contract
+from . import android_widgets, icons, runtime_paths, ui_contract
 
 
 class SatelliteLoadError(Exception):
@@ -159,8 +159,10 @@ class SatelliteLoader:
         page = self._load_page(satellite_dir)
         lifecycle = self._load_lifecycle(satellite_dir, package, manifest.name)
         ui = ui_contract.load_definition(satellite_dir, manifest.name, manifest.provides, manifest.icons)
-        return Satellite(manifest, config, satellite_type, satellite_dir, state_provider, routes, page, lifecycle, ui,
-                         origin=origin, data_path=data_path)
+        satellite = Satellite(manifest, config, satellite_type, satellite_dir, state_provider, routes, page, lifecycle,
+                              ui, origin=origin, data_path=data_path)
+        satellite.android_widgets = android_widgets.load(satellite_dir, manifest.name, ui, manifest.icons)
+        return satellite
 
     def _load_state_provider(self, satellite_dir: Path, package: str, satellite_name: str):
         state_path = satellite_dir / "state.py"

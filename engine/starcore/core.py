@@ -37,7 +37,7 @@ class SatelliteError(Exception):
     """
 
 
-from . import addon_packages, build_info, runtime_paths
+from . import addon_packages, android_widgets, build_info, runtime_paths
 from .addon_packages import PackageConflict, PackageError, PackageInfo
 from .updates import UpdateChecker
 from .auth import AuthStore
@@ -507,6 +507,7 @@ class StarCore:
             satellite.manifest.icons = manifest.icons
             satellite.manifest.provides = manifest.provides
             satellite.ui = ui
+            satellite.android_widgets = android_widgets.load(satellite.path, name, ui, manifest.icons)
             after = (manifest.icon, manifest.icon_name, manifest.icons, manifest.provides,
                      ui.revision if ui else None, ui.error if ui else None)
             if before != after:

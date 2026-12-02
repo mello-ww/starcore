@@ -127,6 +127,30 @@ def describe_satellites(engine) -> list:
     return [describe_satellite(engine, satellite) for satellite in engine.registry.all()]
 
 
+def describe_android_widgets(engine) -> dict:
+    """GET /api/android-widgets - the phone's home screen widgets: for every enabled Satellite
+    with a valid android_widgets.json, its widgets (`from` resolved) and its published state;
+    and the files refused, with their reason, for their authors. Nothing else."""
+    satellites, refused = [], []
+    for satellite in engine.registry.all():
+        widgets = satellite.android_widgets
+        if widgets is None or not bool(satellite.config.get("enabled", True)):
+            continue
+        if widgets.error:
+            refused.append({"name": satellite.manifest.name, "error": widgets.error})
+            continue
+        satellites.append({
+            "name": satellite.manifest.name,
+            "title": satellite.manifest.name,
+            "icon_name": satellite.manifest.icon_name,
+            "icon": satellite.manifest.icon,
+            "icons": satellite.manifest.icons,
+            "widgets": widgets.widgets,
+            "state": satellite.state(engine),
+        })
+    return {"satellites": satellites, "refused": refused}
+
+
 def describe_satellite_list(engine) -> dict:
     """GET /api/satellites - every Satellite, plus the catalog revision so a
     client knows when to revalidate what it cached (see describe_catalog)."""

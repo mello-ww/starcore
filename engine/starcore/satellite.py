@@ -39,6 +39,9 @@ class Satellite:
         # its ui.json (ui_contract.UiDefinition), or None - metadata only, so
         # StarCore.rediscover() can refresh it without touching any code
         self.ui = ui
+        # its android_widgets.json (android_widgets.AndroidWidgets), or None - read beside the
+        # ui.json, at loading and at each rediscovery, for the phone's home screen widget
+        self.android_widgets = None
         # None until a start/stop hook has actually run once - a satellite with
         # no background service (see has_service) never gets a True/False value
         # and is simply "running" whenever it's enabled, since there's nothing

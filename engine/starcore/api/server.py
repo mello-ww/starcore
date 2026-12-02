@@ -33,6 +33,8 @@ ADDONS_ENDPOINT = "/api/catalog/addons"
 # said when a zip cannot be stored, with no path of the server in it
 ADDONS_UNWRITABLE = "StarCore could not store the zip in its add-ons folder; check that its account can write there"
 DEVICES_ENDPOINT = "/api/auth/devices"
+# the phone's home screen widgets (engine/starcore/android_widgets.py)
+ANDROID_WIDGETS_ENDPOINT = "/api/android-widgets"
 WRITE_ENDPOINTS = ("/api/commands/execute", "/api/shutdown", "/api/restart", REDISCOVER_ENDPOINT, ADDONS_ENDPOINT,
                    "/api/auth/setup", "/api/auth/login", "/api/auth/logout", "/api/auth/sessions/revoke",
                    DEVICES_ENDPOINT)
@@ -408,6 +410,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._send_json(engine.status())
         elif path == "/api/satellites":
             self._send_json(payloads.describe_satellite_list(engine))
+        elif path == ANDROID_WIDGETS_ENDPOINT:
+            self._send_json(payloads.describe_android_widgets(engine))
         elif path == CATALOG_ENDPOINT:
             payload = payloads.describe_catalog(engine)
             self._send_revalidatable_json(payload, _etag(payload))
