@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- the home screen widget's glass: black at 60% under white at 6% with a 13% edge. On a true
+<!-- the home screen widget's glass: black at 60% under white at 8% with a 13% edge. On a true
      black wallpaper it reads as the plain glass; over a wallpaper's decor it dims what shows
      through, so the text stays legible -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
@@ -11,7 +11,7 @@
     </item>
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#0FFFFFFF" />
+            <solid android:color="#14FFFFFF" />
             <stroke android:width="1dp" android:color="#21FFFFFF" />
             <corners android:radius="28dp" />
         </shape>

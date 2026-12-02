@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
 import com.starcore.mobile.MainActivity
@@ -60,7 +61,13 @@ object WidgetRenderer {
 
         fun px(dp: Int): Int = (dp * density).toInt()
 
+        /** The glass's grain: shown only where the layout's clipToOutline keeps it inside the rounded corners (Android 12+). */
+        private fun frost(views: RemoteViews, id: Int) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) views.setViewVisibility(id, View.VISIBLE)
+        }
+
         fun message(message: String): RemoteViews = RemoteViews(context.packageName, R.layout.starcore_widget).apply {
+            frost(this, R.id.widget_grain)
             setInt(R.id.widget_accent, "setColorFilter", accent)
             setText(this, R.id.widget_title, context.getString(R.string.widget_label), WidgetText.TITLE, content - px(DOT_DP))
             setViewVisibility(R.id.widget_rows, View.GONE)
@@ -69,6 +76,7 @@ object WidgetRenderer {
         }
 
         fun card(form: Form.Card, stale: String?): RemoteViews = RemoteViews(context.packageName, R.layout.starcore_widget).apply {
+            frost(this, R.id.widget_grain)
             removeAllViews(R.id.widget_rows)
             setViewVisibility(R.id.widget_message, View.GONE)
             val header = form.header
@@ -158,6 +166,7 @@ object WidgetRenderer {
         }
 
         fun pill(form: Form.Pill, icon: OwnIcon?): RemoteViews = RemoteViews(context.packageName, R.layout.starcore_widget_pill).apply {
+            frost(this, R.id.pill_grain)
             val inner = widthPx - px(12) - px(36)
             val glyph = icon?.let { shapes.icon(it, px(16), accent) }
             when {

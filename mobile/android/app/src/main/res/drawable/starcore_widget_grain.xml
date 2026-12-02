@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the glass's frost: a fine grain of white and black specks, tiled, at the device's own pixels -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/starcore_widget_grain_tile"
+    android:tileMode="repeat" />
