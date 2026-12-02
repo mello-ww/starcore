@@ -52,6 +52,29 @@ def request(engine, path, method="GET", payload=None, headers=None, bearer=None)
         connection.close()
 
 
+class ValidateWidgetTest(unittest.TestCase):
+    """A widget checked outside a document (a Satellite's home screen widgets file)."""
+
+    def test_a_widget_is_checked_as_a_contract_widget(self):
+        errors = ui_contract.validate_widget({"blocks": [{"type": "metric", "label": "CPU"}]}, "widgets[0]")
+        self.assertTrue(any(error.startswith("widgets[0].blocks[0]") and "'value'" in error for error in errors),
+                        errors)
+
+    def test_an_extra_block_type_is_checked_by_its_own_function(self):
+        errors = ui_contract.validate_widget({"blocks": [{"type": "dots"}]}, "w",
+                                             extra_blocks={"dots": lambda where, block: [f"{where}: seen"]})
+        self.assertEqual(errors, ["w.blocks[0]: seen"])
+
+    def test_an_unknown_block_type_is_still_refused(self):
+        errors = ui_contract.validate_widget({"blocks": [{"type": "dots"}]}, "w")
+        self.assertTrue(any("unknown block type 'dots'" in error for error in errors), errors)
+
+    def test_own_icons_are_known(self):
+        widget = {"blocks": [{"type": "list", "items": "$.x", "item": {"title": "$.t", "icon": "logo"}}]}
+        self.assertTrue(ui_contract.validate_widget(widget, "w"))
+        self.assertEqual(ui_contract.validate_widget(widget, "w", own_icons={"logo"}), [])
+
+
 class VocabularyTest(unittest.TestCase):
     """The Engine's built-in copy of the vocabulary is the shared one."""
 

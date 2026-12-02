@@ -275,6 +275,18 @@ def validate(document, provides=None) -> list:
     return _Validator(document, provides).run()
 
 
+def validate_widget(widget: dict, where: str, own_icons=(), extra_blocks: dict = None) -> list:
+    """Every problem with a widget checked outside a document (a Satellite's home screen widgets
+    file): its source and blocks get a contract widget's checks, with the shared icons and
+    `own_icons`; a block type the contract doesn't know but `extra_blocks` names is checked by
+    that function, (where, block) -> [errors], instead of being refused."""
+    validator = _Validator({"contract": f"{CONTRACT_NAME}/{MAJOR}.{MINOR}"})
+    validator.icons = ICONS | set(own_icons)
+    validator.extra_blocks = dict(extra_blocks or {})
+    validator.check_scoped_blocks(where, widget)
+    return validator.errors
+
+
 class _Validator:
     def __init__(self, document, provides=None):
         self.document = document
@@ -289,6 +301,8 @@ class _Validator:
         self.in_selection = False  # a selection's actions: no play there
         self.in_row = False  # a row's or a tile's quick and menu entries: `then: update` there
         self.in_audio = False  # the document's `audio` section: no page, only the playing track
+        # block types a caller outside a document checks itself (validate_widget)
+        self.extra_blocks = {}
         self.errors = []
         self.lenient = False  # a newer minor: unknown blocks and keys are skipped by clients
         self.minor = MINOR
@@ -779,6 +793,9 @@ class _Validator:
             self.error(where, "must be an object")
             return
         kind = block.get("type")
+        if kind not in BLOCKS and kind in self.extra_blocks:
+            self.errors.extend(self.extra_blocks[kind](where, block))
+            return
         if kind not in BLOCKS:
             if not self.lenient:
                 self.error(where, f"unknown block type {kind!r}")
