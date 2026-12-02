@@ -13,44 +13,52 @@ import android.widget.RemoteViews
 import com.starcore.mobile.MainActivity
 import com.starcore.mobile.R
 
-/** Draws one home screen widget from what WidgetRules decides it shows. */
+/**
+ * Draws one home screen widget from what WidgetRules decides it shows. Its text is drawn into
+ * images by TextPainter, fitted into the width the launcher gives the widget.
+ */
 object WidgetRenderer {
-    fun render(context: Context, appWidgetId: Int, store: WidgetStore, heightDp: Int): RemoteViews {
+    private const val GAP_DP = 8
+    private const val DOT_DP = 16 // a header or status dot and its margin
+    private const val ITEM_DOT_DP = 14
+
+    fun render(context: Context, appWidgetId: Int, store: WidgetStore, heightDp: Int, widthDp: Int): RemoteViews {
         val config = store.instance(appWidgetId)
         val last = if (store.hasServer()) store.lastFetch() else Fetch.SIGNED_OUT
         val view = WidgetRules.view(config, store.snapshot(), last)
         val mono = config?.mono ?: false
         val views = RemoteViews(context.packageName, R.layout.starcore_widget)
+        val text = Text(context, WidgetText.contentWidthDp(widthDp))
 
         views.setInt(R.id.widget_accent, "setColorFilter", WidgetLayout.accentColor(store.accent(), mono))
-        views.setTextViewText(R.id.widget_title, (view as? ViewState.Ready)?.model?.title ?: context.getString(R.string.widget_label))
         views.removeAllViews(R.id.widget_rows)
+
+        val stale = (view as? ViewState.Ready)?.let { WidgetLayout.staleLabel(it) }
+        val staleWidth = text.set(views, R.id.widget_stale, stale, WidgetText.STALE, text.content / 2)
+        val title = (view as? ViewState.Ready)?.model?.title ?: context.getString(R.string.widget_label)
+        text.set(views, R.id.widget_title, title, WidgetText.TITLE, text.content - text.px(DOT_DP) - staleWidth - text.px(GAP_DP))
 
         val message = WidgetLayout.message(view)
         views.setViewVisibility(R.id.widget_message, if (message != null) View.VISIBLE else View.GONE)
         views.setViewVisibility(R.id.widget_rows, if (message != null) View.GONE else View.VISIBLE)
-        views.setTextViewText(R.id.widget_message, message ?: "")
-
-        val stale = (view as? ViewState.Ready)?.let { WidgetLayout.staleLabel(it) }
-        views.setViewVisibility(R.id.widget_stale, if (stale != null) View.VISIBLE else View.GONE)
-        views.setTextViewText(R.id.widget_stale, stale ?: "")
+        text.set(views, R.id.widget_message_text, message, WidgetText.MESSAGE, text.content)
 
         if (view is ViewState.Ready) {
-            for (row in WidgetLayout.fit(view.model.rows, heightDp)) views.addView(R.id.widget_rows, row(context, row, mono))
+            val textScale = context.resources.configuration.fontScale
+            for (row in WidgetLayout.fit(view.model.rows, heightDp, textScale)) views.addView(R.id.widget_rows, row(context, text, row, mono))
         }
         views.setOnClickPendingIntent(R.id.widget_root, tap(context, appWidgetId, view))
         return views
     }
 
-    private fun row(context: Context, row: Row, mono: Boolean): RemoteViews = when (row) {
+    private fun row(context: Context, text: Text, row: Row, mono: Boolean): RemoteViews = when (row) {
         is Row.Status -> RemoteViews(context.packageName, R.layout.starcore_widget_row_status).apply {
             setInt(R.id.row_dot, "setColorFilter", WidgetLayout.dotColor(row.tone, mono))
-            setTextViewText(R.id.row_label, row.label)
-            setTextViewText(R.id.row_detail, row.detail ?: "")
+            val detail = text.set(this, R.id.row_detail, row.detail, WidgetText.STATUS_DETAIL, text.content / 2)
+            text.set(this, R.id.row_label, row.label, WidgetText.STATUS_LABEL, text.content - text.px(DOT_DP) - detail - text.px(GAP_DP))
         }
         is Row.Metric -> RemoteViews(context.packageName, R.layout.starcore_widget_row_metric).apply {
-            setTextViewText(R.id.row_label, row.label)
-            setTextViewText(R.id.row_value, row.text)
+            labelAndValue(this, text, row.label, row.text, WidgetText.METRIC_VALUE)
             if (row.fraction != null) {
                 setImageViewBitmap(R.id.row_bar, bar(WidgetLayout.segments(row.fraction), WidgetLayout.barColor(row.tone)))
             } else {
@@ -58,15 +66,44 @@ object WidgetRenderer {
             }
         }
         is Row.Field -> RemoteViews(context.packageName, R.layout.starcore_widget_row_field).apply {
-            setTextViewText(R.id.row_label, row.label)
-            setTextViewText(R.id.row_value, row.text)
+            labelAndValue(this, text, row.label, row.text, WidgetText.FIELD_VALUE)
         }
         is Row.Text -> RemoteViews(context.packageName, R.layout.starcore_widget_row_text).apply {
-            setTextViewText(R.id.row_label, row.text)
+            text.set(this, R.id.row_label, row.text, WidgetText.TEXT, text.content)
         }
         is Row.Item -> RemoteViews(context.packageName, R.layout.starcore_widget_row_item).apply {
             setInt(R.id.row_dot, "setColorFilter", WidgetLayout.dotColor(row.tone, mono))
-            setTextViewText(R.id.row_label, row.title)
+            text.set(this, R.id.row_label, row.title, WidgetText.ITEM, text.content - text.px(ITEM_DOT_DP))
+        }
+    }
+
+    /** A label on the left and its value on the right: the value first, the label in what is left. */
+    private fun labelAndValue(views: RemoteViews, text: Text, label: String, value: String, valueStyle: TextStyle) {
+        val valueWidth = text.set(views, R.id.row_value, value, valueStyle, text.content / 2)
+        val labelWidth = WidgetText.labelWidth(text.content, valueWidth, text.px(GAP_DP))
+        text.set(views, R.id.row_label, label, WidgetText.LABEL, labelWidth)
+    }
+
+    /** Puts a text's image into an ImageView, in its colour, read aloud as the text itself. */
+    private class Text(context: Context, contentDp: Int) {
+        private val painter = TextPainter(context)
+        private val density = context.resources.displayMetrics.density
+        val content = px(contentDp)
+
+        fun px(dp: Int): Int = (dp * density).toInt()
+
+        /** The width drawn, in px: 0 when the text is empty and its view hidden. */
+        fun set(views: RemoteViews, id: Int, value: String?, style: TextStyle, maxWidthPx: Int): Int {
+            val bitmap = value?.let { painter.draw(it, style, maxWidthPx) }
+            if (bitmap == null) {
+                views.setViewVisibility(id, View.GONE)
+                return 0
+            }
+            views.setViewVisibility(id, View.VISIBLE)
+            views.setImageViewBitmap(id, bitmap)
+            views.setInt(id, "setColorFilter", style.color)
+            views.setContentDescription(id, value)
+            return bitmap.width
         }
     }
 

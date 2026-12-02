@@ -31,7 +31,12 @@ three under the SIL Open Font License, texts in `mobile/android/app/src/main/ass
 | `list` | one row per item, with its `tone` as a dot |
 
 Any other block is left out. Rows that do not fit the widget's height are left out from the
-bottom. Values are formatted and bindings resolved exactly as on the other clients: the Kotlin
+bottom.
+
+The text is drawn by the app into images: a launcher inflates a widget in a restricted context,
+where a `TextView` never loads an app's own fonts and shows the system's instead. Sizes are in
+`sp`, so the text follows the phone's text size, and each image is read aloud as its text. A
+change of text or display size shows at the widget's next refresh. Values are formatted and bindings resolved exactly as on the other clients: the Kotlin
 code is tested against `contracts/ui/fixtures/formats.json` and `bindings.json`.
 
 In black and white, `warn` and `danger` keep their colour: they mean something. A widget with

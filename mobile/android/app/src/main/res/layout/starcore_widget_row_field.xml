@@ -1,29 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="22dp"
+    android:layout_height="wrap_content"
     android:gravity="center_vertical"
+    android:minHeight="22dp"
     android:orientation="horizontal">
 
-    <TextView
+    <ImageView
         android:id="@+id/row_label"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:ellipsize="end"
-        android:fontFamily="@font/space_mono_regular"
-        android:letterSpacing="0.12"
-        android:maxLines="1"
-        android:textAllCaps="true"
-        android:textColor="#A6A8B1"
-        android:textSize="10sp" />
+        android:scaleType="fitStart" />
 
-    <TextView
+    <ImageView
         android:id="@+id/row_value"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:fontFamily="@font/space_mono_regular"
-        android:maxLines="1"
-        android:textColor="#FFFFFF"
-        android:textSize="12sp" />
+        android:layout_height="wrap_content" />
 </LinearLayout>

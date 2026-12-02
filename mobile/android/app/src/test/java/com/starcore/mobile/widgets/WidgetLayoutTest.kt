@@ -21,6 +21,16 @@ class WidgetLayoutTest {
     }
 
     @Test
+    fun largerTextLeavesRoomForFewerRows() {
+        assertEquals(rows.take(2), WidgetLayout.fit(rows, heightDp = 160, textScale = 1.5f))
+    }
+
+    @Test
+    fun smallerTextNeverFitsMoreRowsThanTheirLayoutsAllow() {
+        assertEquals(WidgetLayout.fit(rows, heightDp = 160), WidgetLayout.fit(rows, heightDp = 160, textScale = 0.85f))
+    }
+
+    @Test
     fun evenTheSmallestWidgetShowsOneRow() {
         assertEquals(rows.take(1), WidgetLayout.fit(rows, heightDp = 10))
     }

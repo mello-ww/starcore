@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- every text is an image drawn by the app in its own fonts (WidgetRenderer, TextPainter) -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -25,27 +26,18 @@
                 android:importantForAccessibility="no"
                 android:src="@drawable/starcore_widget_dot" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_title"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:ellipsize="end"
-                android:fontFamily="@font/space_mono_regular"
-                android:letterSpacing="0.12"
-                android:maxLines="1"
-                android:textAllCaps="true"
-                android:textColor="#A6A8B1"
-                android:textSize="10sp" />
+                android:scaleType="fitStart" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_stale"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/space_mono_regular"
-                android:maxLines="1"
-                android:textColor="#F0B43C"
-                android:textSize="9sp"
+                android:layout_marginStart="8dp"
                 android:visibility="gone" />
         </LinearLayout>
 
@@ -57,15 +49,18 @@
             android:layout_weight="1"
             android:orientation="vertical" />
 
-        <TextView
+        <FrameLayout
             android:id="@+id/widget_message"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:fontFamily="@font/space_grotesk_regular"
-            android:gravity="center_vertical"
-            android:textColor="#A6A8B1"
-            android:textSize="13sp"
-            android:visibility="gone" />
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/widget_message_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical" />
+        </FrameLayout>
     </LinearLayout>
 </FrameLayout>

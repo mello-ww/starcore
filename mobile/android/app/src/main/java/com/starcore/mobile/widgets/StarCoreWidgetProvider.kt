@@ -43,10 +43,12 @@ class StarCoreWidgetProvider : AppWidgetProvider() {
         }
 
         fun draw(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
-            val height = manager.getAppWidgetOptions(appWidgetId)
-                .getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, DEFAULT_HEIGHT_DP)
+            val options = manager.getAppWidgetOptions(appWidgetId)
+            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, DEFAULT_HEIGHT_DP)
                 .takeIf { it > 0 } ?: DEFAULT_HEIGHT_DP
-            manager.updateAppWidget(appWidgetId, WidgetRenderer.render(context, appWidgetId, WidgetStore(context), height))
+            // the width in portrait, which the text is fitted into (0 when the launcher gives none)
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            manager.updateAppWidget(appWidgetId, WidgetRenderer.render(context, appWidgetId, WidgetStore(context), height, width))
         }
     }
 }

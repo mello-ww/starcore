@@ -25,12 +25,16 @@ object WidgetLayout {
         else -> 22
     }
 
-    /** The first rows that fit in `heightDp`, never fewer than one. */
-    fun fit(rows: List<Row>, heightDp: Int): List<Row> {
-        var left = heightDp - CHROME_DP
+    /**
+     * The first rows that fit in `heightDp`, never fewer than one. Rows grow with the phone's
+     * text size (`textScale`) and never shrink below their layout's height.
+     */
+    fun fit(rows: List<Row>, heightDp: Int, textScale: Float = 1f): List<Row> {
+        val scale = textScale.coerceAtLeast(1f)
+        var left = (heightDp - CHROME_DP).toFloat()
         val kept = rows.takeWhile { row ->
-            left -= heightOf(row)
-            left >= 0
+            left -= heightOf(row) * scale
+            left >= 0f
         }
         return if (kept.isEmpty()) rows.take(1) else kept
     }
