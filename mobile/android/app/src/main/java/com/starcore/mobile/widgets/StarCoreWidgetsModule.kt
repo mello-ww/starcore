@@ -51,12 +51,21 @@ class StarCoreWidgetsModule(context: ReactApplicationContext) : ReactContextBase
         null
     }
 
+    /**
+     * Signing out of the server at `address`, or removing it from the app: forgotten when it is
+     * the one the widgets read (whatever they read, without an address). A widget that reads
+     * another server keeps it, and the answer is null.
+     */
     @ReactMethod
-    fun forget(promise: Promise) = background(promise) {
-        val sessionId = store.forget()
-        WidgetRefreshWorker.cancel(reactApplicationContext)
-        StarCoreWidgetProvider.drawAll(reactApplicationContext)
-        sessionId
+    fun forget(address: String?, promise: Promise) = background(promise) {
+        if (!WidgetRules.reads(store.origin(), address, address?.let(SyncRules::origin))) {
+            null
+        } else {
+            val sessionId = store.forget()
+            WidgetRefreshWorker.cancel(reactApplicationContext)
+            StarCoreWidgetProvider.drawAll(reactApplicationContext)
+            sessionId
+        }
     }
 
     private fun origin(address: String): String = SyncRules.origin(address)

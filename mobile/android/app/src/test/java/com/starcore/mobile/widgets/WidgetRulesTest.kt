@@ -37,6 +37,18 @@ class WidgetRulesTest {
     }
 
     @Test
+    fun forgettingAServerOnlyForgetsTheOneTheWidgetsRead() {
+        assertTrue(WidgetRules.reads("http://box:8000", "http://box:8000/", "http://box:8000"))
+        assertFalse(WidgetRules.reads("http://box:8000", "http://other:8000", "http://other:8000"))
+        // no server held, or an address that is no origin: nothing to forget
+        assertFalse(WidgetRules.reads(null, "http://box:8000", "http://box:8000"))
+        assertFalse(WidgetRules.reads("http://box:8000", "not an address", null))
+        // without an address, whatever is held goes
+        assertTrue(WidgetRules.reads("http://box:8000", null, null))
+        assertTrue(WidgetRules.reads(null, null, null))
+    }
+
+    @Test
     fun theCatalogUrlIsTheWidgetsEndpoint() {
         assertEquals("http://box:8000/api/android-widgets", WidgetRules.catalogUrl("http://box:8000"))
     }

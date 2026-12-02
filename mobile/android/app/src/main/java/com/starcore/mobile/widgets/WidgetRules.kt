@@ -128,6 +128,15 @@ object WidgetRules {
     fun needsCredential(heldOrigin: String?, widgetCredential: Boolean, last: Fetch, origin: String): Boolean =
         heldOrigin != origin || !widgetCredential || last == Fetch.SIGNED_OUT || last == Fetch.FULL
 
+    /**
+     * Whether forgetting the server at `address` (its origin `origin`, null when the address is
+     * not one) is forgetting the one the widgets read, `heldOrigin`: always without an address,
+     * otherwise only that very server, so signing out of one server, or removing it, never
+     * empties a widget that reads another.
+     */
+    fun reads(heldOrigin: String?, address: String?, origin: String?): Boolean =
+        address == null || (origin != null && origin == heldOrigin)
+
     fun view(config: InstanceConfig?, snapshot: Snapshot?, last: Fetch): ViewState {
         if (last == Fetch.SIGNED_OUT) return ViewState.SignedOut
         if (last == Fetch.FULL) return ViewState.Full

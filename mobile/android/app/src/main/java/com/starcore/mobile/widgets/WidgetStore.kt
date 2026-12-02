@@ -63,6 +63,9 @@ class WidgetStore(context: Context) {
 
     fun accent(): Int = prefs.getInt(ACCENT, DEFAULT_ACCENT)
 
+    /** The origin of the server the widgets read (or were refused one more device by), or null. */
+    fun origin(): String? = prefs.getString(ORIGIN, null)
+
     /** Whether the app has handed over a server, without opening its credential. */
     fun hasServer(): Boolean = prefs.contains(ORIGIN) && prefs.contains(TOKEN)
 

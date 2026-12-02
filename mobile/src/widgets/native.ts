@@ -13,6 +13,6 @@ export function nativeWidgets(): WidgetsNative | null {
     handOver: (origin, token, sessionId) => module.handOver(origin, token, sessionId),
     full: origin => module.full(origin),
     setAccent: color => module.setAccent(color),
-    forget: () => module.forget(),
+    forget: origin => module.forget(origin),
   };
 }

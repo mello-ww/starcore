@@ -20,8 +20,8 @@ function fakeNative(overrides: Partial<WidgetsNative> = {}): WidgetsNative & {ca
     setAccent: jest.fn(async (color: string) => {
       calls.push(`setAccent ${color}`);
     }),
-    forget: jest.fn(async () => {
-      calls.push('forget');
+    forget: jest.fn(async (origin: string | null) => {
+      calls.push(`forget ${origin}`);
       return 'widget-session';
     }),
     ...overrides,
@@ -82,9 +82,24 @@ describe('home screen widget credential', () => {
   it('forgetting revokes the credential the widget held', async () => {
     const native = fakeNative();
     const client = fakeClient({status: 200, body: {}});
-    await forgetWidgets(native, client);
-    expect(native.calls).toEqual(['forget']);
+    await forgetWidgets(native, client, ORIGIN);
+    expect(native.calls).toEqual([`forget ${ORIGIN}`]);
     expect(client.posts).toEqual([['/api/auth/sessions/revoke', {session_id: 'widget-session'}]]);
+  });
+
+  it('forgetting one server leaves the widget alone when it reads another', async () => {
+    // the widget answers null for a server it does not read: nothing is revoked here
+    const native = fakeNative({forget: jest.fn(async () => null)});
+    const client = fakeClient({status: 200, body: {}});
+    await forgetWidgets(native, client, 'http://other:8000');
+    expect(native.forget).toHaveBeenCalledWith('http://other:8000');
+    expect(client.posts).toEqual([]);
+  });
+
+  it('a server removed from the app is forgotten without a session to revoke with', async () => {
+    const native = fakeNative();
+    await expect(forgetWidgets(native, undefined, ORIGIN)).resolves.toBeUndefined();
+    expect(native.calls).toEqual([`forget ${ORIGIN}`]);
   });
 
   it('forgetting with nothing held revokes nothing', async () => {

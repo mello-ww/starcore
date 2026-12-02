@@ -3,6 +3,12 @@ import React from 'react';
 import renderer, {act} from 'react-test-renderer';
 import {ServersProvider, useServers} from '../src/servers/ServersContext';
 
+const mockForgetWidgets = jest.fn();
+jest.mock('../src/widgets/handover', () => ({
+  forgetWidgets: (...args: unknown[]) => mockForgetWidgets(...args),
+}));
+jest.mock('../src/widgets/native', () => ({nativeWidgets: () => 'native-widgets'}));
+
 type Ctx = ReturnType<typeof useServers>;
 
 function Harness({onReady}: {onReady: (value: Ctx) => void}) {
@@ -123,5 +129,26 @@ describe('ServersContext pendingAdd/cancelPendingAdd', () => {
     expect(ctx.current.pendingAdd).toBeNull();
     expect(ctx.current.activeServer?.name).toBe('Home');
     expect(ctx.current.servers).toHaveLength(1);
+  });
+});
+
+describe('ServersContext remove', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    mockForgetWidgets.mockClear();
+  });
+
+  it('makes the home screen widget forget the server removed', async () => {
+    const ctx = await setup();
+    let id = '';
+    await act(async () => {
+      id = (await ctx.current.addAndActivate('Home', 'http://192.168.1.10:8000')).id;
+    });
+    await act(async () => {
+      await ctx.current.remove(id);
+    });
+    // no session to revoke with: the credential stays in the server's device list
+    expect(mockForgetWidgets).toHaveBeenCalledWith('native-widgets', undefined, 'http://192.168.1.10:8000');
+    expect(ctx.current.servers).toEqual([]);
   });
 });

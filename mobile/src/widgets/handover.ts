@@ -4,8 +4,8 @@
  * reads their endpoint and their declared sources, nothing else (docs/reference/android-widgets.md).
  * Signed in, the app asks the server for one when the widget holds none for this server (or
  * the one it held was refused), and hands it over with the server's origin; signing out
- * revokes it and the widget forgets everything. The accent colour is passed on when it
- * changes. None of this may ever break the app: every call swallows its errors.
+ * revokes it and the widget forgets everything, as it does, unrevoked, when its server is
+ * removed from the app. The accent colour is passed on when it changes. None of this may ever break the app: every call swallows its errors.
  */
 export interface WidgetsNative {
   /** The phone's name, as the server lists the credential ("<manufacturer> <model>"). */
@@ -16,8 +16,12 @@ export interface WidgetsNative {
   /** The server already has as many devices as it allows: the widget says so. */
   full(origin: string): Promise<void>;
   setAccent(color: string): Promise<void>;
-  /** Forgets everything; the session id of the credential it held, to revoke, or null. */
-  forget(): Promise<string | null>;
+  /**
+   * Forgets the server at `origin` and everything read from it, when that is the one the widget
+   * reads (whatever it reads, for null): the session id of the credential it held, to revoke,
+   * or null. A widget that reads another server keeps it and answers null.
+   */
+  forget(origin: string | null): Promise<string | null>;
 }
 
 /** What these calls need of the app's StarCoreClient (its signed-in session). */
@@ -69,12 +73,21 @@ export async function setWidgetsAccent(native: WidgetsNative | null, color: stri
   }
 }
 
-export async function forgetWidgets(native: WidgetsNative | null, client?: WidgetsClient): Promise<void> {
+/**
+ * The widget stops reading the server at `origin`: signing out of it (its credential is revoked
+ * with `client`, that server's session, while it still can) or removing it from the app (no
+ * session to revoke with: the credential stays in the server's device list).
+ */
+export async function forgetWidgets(
+  native: WidgetsNative | null,
+  client?: WidgetsClient,
+  origin?: string,
+): Promise<void> {
   if (!native) {
     return;
   }
   try {
-    const sessionId = await native.forget();
+    const sessionId = await native.forget(origin || null);
     if (sessionId && client) {
       await client.post(REVOKE, {session_id: sessionId});
     }

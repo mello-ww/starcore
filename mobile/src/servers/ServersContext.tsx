@@ -3,6 +3,8 @@ import * as store from '../storage/preferences';
 import {forgetOfflineServer} from '../satellites/ui/offline';
 import {nativeSync} from '../sync/native';
 import {forgetSync} from '../sync/setup';
+import {forgetWidgets} from '../widgets/handover';
+import {nativeWidgets} from '../widgets/native';
 import type {ServerProfile} from './types';
 
 /** A server `addAndActivate` just created and switched to, not yet
@@ -109,11 +111,17 @@ export function ServersProvider({children}: {children: React.ReactNode}) {
 
   const remove = useCallback(
     async (id: string) => {
+      const removed = (await store.getServers()).find(server => server.id === id);
       await store.removeServer(id);
       // nothing kept offline outlives the server it came from
       await forgetOfflineServer(id);
       // nor does the phone's backup to it (its credential stays in the server's device list)
       await forgetSync(nativeSync(), id);
+      // nor what the home screen widget reads of it, if this is the server it reads (the same
+      // for its credential)
+      if (removed) {
+        await forgetWidgets(nativeWidgets(), undefined, removed.baseUrl);
+      }
       const remaining = await store.getServers();
       setServers(remaining);
       if (activeServerId === id) {

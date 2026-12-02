@@ -203,7 +203,7 @@ export function AuthProvider({
     await forgetSync(nativeSync(), serverId, client);
     // the home screen widget's credential is revoked while this session still can, and the
     // widget forgets the server and what it read
-    await forgetWidgets(nativeWidgets(), client);
+    await forgetWidgets(nativeWidgets(), client, baseUrl);
     // the stored preference is kept (see SessionManager.logout); only the
     // in-memory flag is reset until the next sign-in re-reads it
     await sessionManager.logout();
@@ -211,7 +211,7 @@ export function AuthProvider({
     await forgetOfflineServer(serverId);
     setBiometricUnlockEnabled(false);
     setState({status: 'signed-out'});
-  }, [sessionManager, serverId, client]);
+  }, [sessionManager, serverId, client, baseUrl]);
 
   const enableBiometricUnlock = useCallback(async (): Promise<BiometricEnableResult> => {
     if (state.status !== 'signed-in') {
