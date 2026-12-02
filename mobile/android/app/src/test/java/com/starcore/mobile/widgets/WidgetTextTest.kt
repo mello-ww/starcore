@@ -48,4 +48,15 @@ class WidgetTextTest {
         assertEquals(288, WidgetText.contentWidthDp(320))
         assertEquals(148, WidgetText.contentWidthDp(0)) // a launcher that gives no width: the widget's minimum
     }
+
+    @Test
+    fun theFormsFiguresAreDotoAtTheMockupsSizes() {
+        assertEquals(Face.DOTO to 30f, WidgetText.ROUND_VALUE.face to WidgetText.ROUND_VALUE.sizeSp)
+        assertEquals(Face.DOTO to 40f, WidgetText.DISC_VALUE.face to WidgetText.DISC_VALUE.sizeSp)
+        assertEquals(Face.DOTO to 22f, WidgetText.PILL_VALUE.face to WidgetText.PILL_VALUE.sizeSp)
+        assertEquals(Face.DOTO to 22f, WidgetText.COLUMN_VALUE.face to WidgetText.COLUMN_VALUE.sizeSp)
+        assertEquals(Face.GROTESK_SEMIBOLD to 15f, WidgetText.HEADER_LARGE.face to WidgetText.HEADER_LARGE.sizeSp)
+        assertEquals("BACKUP", WidgetText.shown("backup", WidgetText.CHIP))
+        assertEquals(Face.MONO to 9f, WidgetText.CHIP.face to WidgetText.CHIP.sizeSp)
+    }
 }

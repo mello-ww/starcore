@@ -39,6 +39,9 @@ data class Snapshot(val at: Long, val catalog: JSONObject, val sources: Map<Stri
     }
 }
 
+/** A Satellite's own icon: path data in a 24-unit box (absolute M, L, C, Z), stroked `stroke` wide. */
+data class OwnIcon(val paths: List<String>, val stroke: Float)
+
 /** How the last read went: FULL is the server refusing one more device credential. */
 enum class Fetch { OK, SIGNED_OUT, UNREACHABLE, FULL }
 
@@ -87,6 +90,16 @@ object WidgetRules {
         is Double -> if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
         is Float -> if (value % 1f == 0f) value.toLong().toString() else value.toString()
         else -> value.toString()
+    }
+
+    /** A Satellite's own icon by name, from the endpoint's answer; null for a shared icon or none. */
+    fun ownIcon(catalog: JSONObject, satellite: String, name: String?): OwnIcon? {
+        if (name == null) return null
+        val icon = entry(catalog, satellite)?.optJSONObject("icons")?.optJSONObject(name) ?: return null
+        val paths = icon.optJSONArray("paths") ?: return null
+        val list = (0 until paths.length()).mapNotNull { paths.optString(it).takeIf { path -> path.isNotEmpty() } }
+        if (list.isEmpty()) return null
+        return OwnIcon(list, icon.optDouble("stroke", 2.0).toFloat())
     }
 
     /** The state a Satellite of the endpoint's answer publishes. */

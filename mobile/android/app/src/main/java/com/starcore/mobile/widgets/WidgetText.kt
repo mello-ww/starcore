@@ -37,6 +37,15 @@ object WidgetText {
     val TEXT = TextStyle(Face.GROTESK, 13f, GREY)
     val ITEM = TextStyle(Face.GROTESK, 13f, WidgetLayout.INK)
 
+    // the mockups' forms (WidgetForm)
+    val HEADER_LARGE = TextStyle(Face.GROTESK_SEMIBOLD, 15f, WHITE)
+    val COLUMN_VALUE = TextStyle(Face.DOTO, 22f, WHITE)
+    val ROUND_VALUE = TextStyle(Face.DOTO, 30f, WHITE)
+    val DISC_VALUE = TextStyle(Face.DOTO, 40f, WHITE)
+    val PILL_VALUE = TextStyle(Face.DOTO, 22f, WHITE)
+    val SMALL_LABEL = TextStyle(Face.MONO, 9f, GREY, letterSpacing = 0.1f, caps = true)
+    val CHIP = TextStyle(Face.MONO, 9f, GREY, letterSpacing = 0.08f, caps = true)
+
     /** The text as drawn: capitals the same in every language, as `textAllCaps` did. */
     fun shown(text: String, style: TextStyle): String = if (style.caps) text.uppercase(Locale.ROOT) else text
 

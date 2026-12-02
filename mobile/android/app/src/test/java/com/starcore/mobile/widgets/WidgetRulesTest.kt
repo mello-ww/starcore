@@ -133,4 +133,17 @@ class WidgetRulesTest {
         assertEquals(ViewState.Full, WidgetRules.view(InstanceConfig("Status", "health", false), snapshot, Fetch.FULL))
         assertEquals(ViewState.Full, WidgetRules.view(InstanceConfig("Status", "health", false), null, Fetch.FULL))
     }
+
+    @Test
+    fun anOwnIconComesWithItsPaths() {
+        val withIcons = JSONObject(
+            """{"satellites": [{"name": "Weather", "state": {}, "widgets": [],
+                "icons": {"sun": {"fallback": "circle", "stroke": 1.5, "paths": ["M12 2 L12 4", "M2 12 L4 12"]},
+                          "bare": {"fallback": "circle"}}}]}""",
+        )
+        assertEquals(OwnIcon(listOf("M12 2 L12 4", "M2 12 L4 12"), 1.5f), WidgetRules.ownIcon(withIcons, "Weather", "sun"))
+        assertNull(WidgetRules.ownIcon(withIcons, "Weather", "bare"))
+        assertNull(WidgetRules.ownIcon(withIcons, "Weather", "moon"))
+        assertNull(WidgetRules.ownIcon(withIcons, "Weather", null))
+    }
 }
