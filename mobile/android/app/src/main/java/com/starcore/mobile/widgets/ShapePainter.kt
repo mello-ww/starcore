@@ -170,10 +170,10 @@ class ShapePainter(private val context: Context, private val text: TextPainter) 
 
     companion object {
         private const val BOX = 24f
-        // the glass of starcore_widget_glass.xml: black at 60% under white at 16%, a 20% edge
+        // the glass of starcore_widget_glass.xml: black at 60% under white at 11%, a 16% edge
         private const val GLASS_DIM = 0x99000000.toInt()
-        private const val GLASS_TINT = 0x29FFFFFF
-        private const val GLASS_EDGE = 0x33FFFFFF
+        private const val GLASS_TINT = 0x1CFFFFFF
+        private const val GLASS_EDGE = 0x2AFFFFFF
         private const val TRACK = 0x29FFFFFF
     }
 }
