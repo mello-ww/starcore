@@ -26,6 +26,8 @@ sealed class Row {
     data class Field(val label: String, val text: String) : Row()
     data class Text(val text: String) : Row()
     data class Item(val title: String, val tone: String?) : Row()
+    /** A grid of dots: each level 0 to 1, -1 unlit (WidgetForm.levels). */
+    data class Dots(val levels: List<Float>, val rows: Int) : Row()
 }
 
 data class RenderModel(val title: String, val icon: String?, val navigate: String?, val rows: List<Row>, val layout: String = "card")
@@ -82,6 +84,7 @@ object WidgetModel {
             "field" -> listOf(Row.Field(WidgetFormat.format(value("label")), shown("value")))
             "text" -> listOf(Row.Text(WidgetFormat.format(value("text"))))
             "list" -> items(value("items"), block.optJSONObject("item"))
+            "dots" -> listOf(Row.Dots(WidgetForm.levels(value("values"), value("max")), block.optInt("rows", 7).coerceIn(1, 7)))
             else -> emptyList()
         }
     }

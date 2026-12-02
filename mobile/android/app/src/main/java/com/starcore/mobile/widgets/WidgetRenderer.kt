@@ -71,6 +71,7 @@ object WidgetRenderer {
         is Row.Text -> RemoteViews(context.packageName, R.layout.starcore_widget_row_text).apply {
             text.set(this, R.id.row_label, row.text, WidgetText.TEXT, text.content)
         }
+        is Row.Dots -> RemoteViews(context.packageName, R.layout.starcore_widget_row_text)
         is Row.Item -> RemoteViews(context.packageName, R.layout.starcore_widget_row_item).apply {
             setInt(R.id.row_dot, "setColorFilter", WidgetLayout.dotColor(row.tone, mono))
             text.set(this, R.id.row_label, row.title, WidgetText.ITEM, text.content - text.px(ITEM_DOT_DP))

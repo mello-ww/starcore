@@ -18,10 +18,16 @@ object WidgetLayout {
     const val UNLIT = 0x2EFFFFFF
 
     private const val CHROME_DP = 56 // header and padding
+    // a cell of the launcher's 5-column grid, in dp (a 1080 px wide screen at 2.34375 px per dp)
+    private const val CELL_DP = 85f
+
+    /** How many launcher cells a width in dp spans, at least one. */
+    fun cells(widthDp: Int): Int = (widthDp / CELL_DP).roundToInt().coerceAtLeast(1)
 
     private fun heightOf(row: Row): Int = when (row) {
         is Row.Status -> 28
         is Row.Metric -> 34
+        is Row.Dots -> 13 * row.rows
         else -> 22
     }
 
