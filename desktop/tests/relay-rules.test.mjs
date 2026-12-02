@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import {
     LENGTH_HEADER,
+    REQUEST_HEADER,
     SESSION_COOKIE,
     SMALL_BODY_LIMIT,
     TRANSFER_HEADER,
@@ -12,8 +13,10 @@ import {
     incomingHeaders,
     outgoingHeaders,
     redirectAllowed,
+    resourceAllowed,
     sessionChange,
     shippedFile,
+    upstreamUrl,
     withDeviceName,
 } from "../src/core/relay-rules.js";
 
@@ -173,4 +176,34 @@ test("a shipped file never leaves its folder", () => {
         "/ui/file.js:stream", "ui/renderer.js", "", "/ui/"]) {
         assert.equal(shippedFile(root, bad), null, bad);
     }
+});
+
+test("the address asked of the server is the server's, whatever the path looks like", () => {
+    assert.equal(upstreamUrl("http://server.test:8090", "/api/x", "?a=1"), "http://server.test:8090/api/x?a=1");
+    assert.equal(upstreamUrl("https://server.test", "/", ""), "https://server.test/");
+    assert.equal(upstreamUrl("http://server.test:8090", "/a%20b.css", ""), "http://server.test:8090/a%20b.css");
+    for (const bad of ["//elsewhere.test/api/x", "/api/../app.js", "/api\\..\\x", "api/x", "", "/a b", "@elsewhere.test/", ":80/x", "/x#y", "/x?y"]) {
+        assert.equal(upstreamUrl("http://server.test:8090", bad, ""), null, bad);
+    }
+    assert.equal(upstreamUrl("http://server.test:8090", "/api/x", "a=1"), null);
+    assert.equal(upstreamUrl("http://server.test:8090", "/api/x", "?a=1#frag"), null);
+});
+
+test("under /api/ the page gets data, media and documents, never script or style", () => {
+    for (const type of ["xhr", "image", "media", "font", "mainFrame", "subFrame", "other", "ping"]) {
+        assert.equal(resourceAllowed("/api/satellites/any/files/x", type), true, type);
+    }
+    for (const type of ["script", "stylesheet", "object", "webSocket", "cspReport", "something new", "", undefined]) {
+        assert.equal(resourceAllowed("/api/satellites/any/assets/page.js", type), false, String(type));
+    }
+    for (const type of ["script", "stylesheet", "mainFrame", "image", "font", "xhr"]) {
+        assert.equal(resourceAllowed("/ui/renderer.js", type), true, type);
+    }
+    assert.equal(resourceAllowed("/apiary.js", "script"), true);
+});
+
+test("the shell's own mark on a request never reaches the server", () => {
+    assert.equal(REQUEST_HEADER, "x-starcore-request");
+    const out = outgoingHeaders([["X-StarCore-Request", "17"], ["Accept", "*/*"]], { kind: "api", pathname: "/api/x", token: null });
+    assert.deepEqual(out, [["accept", "*/*"]]);
 });

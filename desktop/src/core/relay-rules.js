@@ -7,6 +7,9 @@ import path from "node:path";
 export const SESSION_COOKIE = "starcore_session";
 export const LENGTH_HEADER = "x-starcore-body-length";
 export const TRANSFER_HEADER = "x-starcore-transfer";
+// Set by the shell itself on every request of the page, over anything the page wrote there:
+// the number the shell knows the request by, so it can tell which one the page abandoned.
+export const REQUEST_HEADER = "x-starcore-request";
 export const SMALL_BODY_LIMIT = 1048576;
 
 const API_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
@@ -22,7 +25,7 @@ const AUTH_PREFIX = "/api/auth/";
 // shell holds the session, and the page's origin means nothing to a server), the shell's two
 // headers, and what describes one connection rather than the request.
 const NOT_SENT = new Set([
-    "cookie", "origin", "referer", "authorization", LENGTH_HEADER, TRANSFER_HEADER,
+    "cookie", "origin", "referer", "authorization", LENGTH_HEADER, TRANSFER_HEADER, REQUEST_HEADER,
     "host", "connection", "content-length", "transfer-encoding", "accept-encoding",
     "keep-alive", "proxy-authorization", "proxy-connection", "te", "trailer", "upgrade", "expect",
 ]);
@@ -48,6 +51,16 @@ export function classify(method, pathname) {
         return API_METHODS.has(verb) ? { kind: "api" } : { kind: "refused", status: 405 };
     }
     return STATIC_METHODS.has(verb) ? { kind: "static" } : { kind: "refused", status: 405 };
+}
+
+// What the page may use an address for. Under /api/ a Satellite's files are served beside its
+// data: the page may read them, show them as an image, a media or a document, or save them,
+// and nothing else. Above all it never loads one as a script, a worker or a style sheet,
+// whatever asks for it and whatever type the file claims.
+const API_RESOURCES = new Set(["xhr", "image", "media", "font", "mainFrame", "subFrame", "other", "ping"]);
+
+export function resourceAllowed(pathname, resourceType) {
+    return !pathname.startsWith("/api/") || API_RESOURCES.has(resourceType);
 }
 
 export function outgoingHeaders(headers, { kind, pathname, token }) {
@@ -168,6 +181,25 @@ export function redirectAllowed(location, serverOrigin) {
     } catch {
         return false;
     }
+}
+
+// The address a path is asked at: the server's origin with the path and query exactly as
+// given, or null. The path is appended, never resolved against the origin (a path that starts
+// with two slashes would then name another host), and one the address parser would rewrite
+// (dot segments, a backslash, a space, a fragment) is refused: what the rules above judged
+// is what goes out.
+export function upstreamUrl(serverOrigin, pathname, search) {
+    if (typeof pathname !== "string" || typeof search !== "string") return null;
+    if (!pathname.startsWith("/") || pathname.startsWith("//")) return null;
+    if (search !== "" && !search.startsWith("?")) return null;
+    let url;
+    try {
+        url = new URL(serverOrigin + pathname + search);
+    } catch {
+        return null;
+    }
+    if (url.origin !== serverOrigin || url.pathname !== pathname || url.search !== search || url.hash !== "") return null;
+    return url.href;
 }
 
 // The file of the copy shipped in the app that answers a path, or null. The path is decoded

@@ -1,0 +1,428 @@
+// The shell's end-to-end run: starts the stand-in server, starts the app against it with a
+// profile of its own, drives the window, and prints one line per check. Run with
+// `npm run e2e` in desktop/. Exits non-zero when a check fails.
+
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { BrowserWindow, app, dialog, session, shell } from "electron";
+
+import { TOKEN, startStandIn } from "./stand-in.mjs";
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), "starcore-desktop-e2e-"));
+app.setPath("userData", profile);
+
+// What would reach outside the run is recorded instead: the native question, the system's
+// browser. Windows open without taking the focus.
+const asked = [];
+dialog.showMessageBoxSync = (...args) => {
+    asked.push(args.at(-1));
+    return 0;
+};
+const external = [];
+shell.openExternal = async (url) => {
+    external.push(url);
+};
+BrowserWindow.prototype.show = BrowserWindow.prototype.showInactive;
+
+const standIn = startStandIn();
+const origin = await standIn.start();
+const record = standIn.record;
+fs.writeFileSync(path.join(profile, "servers.json"),
+    JSON.stringify({ servers: [{ id: "e2e", name: "Stand-in", origin }], active: "e2e" }));
+
+let finished = false;
+let failures = 0;
+app.on("will-quit", (event) => {
+    if (!finished) event.preventDefault();
+});
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(what, test, ms = 5000) {
+    const end = Date.now() + ms;
+    for (;;) {
+        const value = await test();
+        if (value) return value;
+        if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+        await sleep(50);
+    }
+}
+
+function equal(actual, expected, what) {
+    const a = JSON.stringify(actual);
+    const e = JSON.stringify(expected);
+    if (a !== e) throw new Error(`${what}: expected ${e}, got ${a}`);
+}
+
+function truthy(value, what) {
+    if (!value) throw new Error(what);
+}
+
+async function check(name, run) {
+    try {
+        await Promise.race([run(), sleep(90000).then(() => { throw new Error("no result after 90 s"); })]);
+        console.log(`ok      ${name}`);
+    } catch (error) {
+        failures += 1;
+        console.log(`FAILED  ${name}: ${error?.message ?? error}`);
+    }
+}
+
+function finish() {
+    finished = true;
+    // the large files go now; the rest of the profile once the app has let go of it
+    for (const name of fs.readdirSync(profile)) {
+        if (name.endsWith(".bin")) fs.rmSync(path.join(profile, name), { force: true });
+    }
+    process.on("exit", () => {
+        try {
+            fs.rmSync(profile, { recursive: true, force: true });
+        } catch {
+            // still held by a process of the app that is closing: the system's temp folder keeps it
+        }
+    });
+    console.log(failures === 0 ? "every check ok" : `${failures} check(s) FAILED`);
+    app.exit(failures === 0 ? 0 : 1);
+}
+
+setTimeout(() => {
+    console.log("FAILED  the run did not finish in 5 minutes");
+    failures += 1;
+    finish();
+}, 300000).unref();
+
+const APP_URL = "starcore://app/";
+const windows = () => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
+const loaded = (window) => !window.webContents.isLoading() && window.webContents.getURL().startsWith(APP_URL);
+
+try {
+    await import("../../src/main/main.js");
+} catch (error) {
+    console.log(`FAILED  the app's main could not be loaded: ${error?.message ?? error}`);
+    failures += 1;
+    finish();
+}
+// The entry module must finish before the app is ready (a module is loaded asynchronously,
+// and readiness waits for it), so the checks run from a function, not from the top level.
+app.whenReady().then(run);
+
+async function run() {
+
+    let win;
+    try {
+        win = await until("the app window", () => windows().find(loaded), 15000);
+    } catch (error) {
+        console.log(`FAILED  no app window: ${error.message}`);
+        failures += 1;
+        finish();
+    }
+    const js = (code, target = win) => target.webContents.executeJavaScript(code, true);
+    const ses = win.webContents.session;
+
+    // The body the upload checks send, and what the server must find in it.
+    const pattern = (bytes) => {
+        const made = Buffer.alloc(bytes);
+        for (let index = 0; index < bytes; index += 1) made[index] = index % 251;
+        return made;
+    };
+    const sha = (bytes) => createHash("sha256").update(pattern(bytes)).digest("hex");
+    const PATTERN = "(bytes) => { const made = new Uint8Array(bytes); for (let index = 0; index < bytes; index += 1) made[index] = index % 251; return made; }";
+
+    // A file on disk, chosen in the page's file input the way a person would: the only kind of
+    // body the engine below hands over piece by piece.
+    const FILE_SIZE = 96 * 1024 * 1024;
+    const filePath = path.join(profile, "upload.bin");
+    async function chooseFile() {
+        fs.writeFileSync(filePath, pattern(FILE_SIZE));
+        const tools = win.webContents.debugger;
+        tools.attach("1.3");
+        try {
+            const { root } = await tools.sendCommand("DOM.getDocument");
+            const { nodeId } = await tools.sendCommand("DOM.querySelector", { nodeId: root.nodeId, selector: "#file" });
+            await tools.sendCommand("DOM.setFileInputFiles", { nodeId, files: [filePath] });
+        } finally {
+            tools.detach();
+        }
+    }
+    const SEND_FILE = `(path, abortAfter) => new Promise((done) => {
+        const file = document.getElementById('file').files[0];
+        const request = new XMLHttpRequest();
+        request.open('POST', path);
+        request.setRequestHeader('X-StarCore-Body-Length', String(file.size));
+        request.onload = () => done(JSON.parse(request.responseText));
+        request.onerror = () => done('error');
+        request.onabort = () => done('aborted');
+        request.send(file);
+        if (abortAfter) setTimeout(() => request.abort(), abortAfter);
+    })`;
+
+    await check("1. the page lives at starcore://app, a secure context, and is the server's", async () => {
+        equal(await js("[location.origin, isSecureContext, window.standIn]"), ["starcore://app", true, true], "page");
+    });
+
+    await check("2. sign-in: the token goes to the shell and never to the page", async () => {
+        equal(await js("fetch('/api/ping').then((r) => r.status)"), 401, "ping before sign-in");
+        const signIn = await js(`fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: 'tester', password: 'secret' }) })
+            .then(async (r) => ({ status: r.status, headers: [...r.headers], body: await r.text() }))`);
+        equal(signIn.status, 200, "sign-in status");
+        const ping = await js("fetch('/api/ping').then(async (r) => ({ status: r.status, headers: [...r.headers], mark: r.headers.get('x-stand-in') }))");
+        equal([ping.status, ping.mark], [200, "pong"], "ping after sign-in");
+        const cookie = await js("(() => { try { return document.cookie; } catch (error) { return 'unreadable'; } })()");
+        truthy(!JSON.stringify([signIn, ping, cookie]).includes(TOKEN), "the token is visible to the page");
+        truthy(!JSON.stringify(signIn.headers).toLowerCase().includes("set-cookie"), "Set-Cookie reached the page");
+        equal(record.signIns.length, 1, "sign-ins seen by the server");
+        equal(record.signIns[0].fields, { username: "tester", password: "secret", device_name: "Desktop app" }, "sign-in body");
+        equal(record.signIns[0].authorization, null, "Authorization on the sign-in request");
+        const tokens = fs.readFileSync(path.join(profile, "tokens.json"), "utf8");
+        truthy(tokens.includes("\"e2e\""), "no token kept for the server");
+        truthy(!tokens.includes(TOKEN), "the token is on disk in plain text");
+    });
+
+    await check("3. the server only sees what the relay lets through", async () => {
+        const seen = await js(`fetch('/api/echo?a=1', { headers: { Authorization: 'Bearer page', 'X-Custom': 'kept',
+            'X-StarCore-Transfer': 'abcdefgh' } }).then((r) => r.json())`);
+        equal(seen.headers.authorization, `Bearer ${TOKEN}`, "Authorization");
+        equal(seen.headers["x-custom"], "kept", "a header of the page's own");
+        for (const name of ["cookie", "origin", "referer", "x-starcore-transfer", "x-starcore-body-length"]) {
+            equal(seen.headers[name], undefined, name);
+        }
+        await js("fetch('/api/set-cookie').then((r) => r.text())");
+        await js("fetch('/api/ping').then((r) => r.text())");
+        equal(record.cookiesSeen, 0, "requests that carried a cookie");
+        equal((await ses.cookies.get({})).length, 0, "cookies kept by the partition");
+        equal(await js("fetch('/ui/x.js', { method: 'POST', body: 'x' }).then((r) => r.status)"), 405, "POST to a static path");
+    });
+
+    await check("4. a redirect is followed on the server and nowhere else", async () => {
+        equal(await js("fetch('/api/redirect-same').then(async (r) => [r.status, (await r.json()).ok])"), [200, true], "same server");
+        equal(await js("fetch('/api/redirect-away').then((r) => r.status)"), 502, "another address");
+        equal(await js("fetch('/api/redirect-same', { method: 'POST', body: 'x' }).then((r) => r.status)"), 502, "a request with a body");
+    });
+
+    await check("5. a packed file reaches the page whole", async () => {
+        equal(await js("getComputedStyle(document.body).color"), "rgb(4, 5, 6)", "the style sheet's colour");
+    });
+
+    await check("6. nothing under /api/ runs as script or style", async () => {
+        const result = await js(`(async () => {
+            let imported = 'resolved';
+            try { await import('/api/module.js'); } catch { imported = 'rejected'; }
+            const tag = (element) => new Promise((done) => {
+                element.onload = () => done('loaded');
+                element.onerror = () => done('error');
+                document.head.append(element);
+            });
+            const script = await tag(Object.assign(document.createElement('script'), { src: '/api/classic.js' }));
+            await tag(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/api/style.css' }));
+            const text = await fetch('/api/module.js').then((r) => r.text());
+            const worker = await new Promise((done) => {
+                const started = new Worker('/api/classic.js');
+                started.onerror = () => done('error');
+                setTimeout(() => done('started'), 1000);
+            });
+            return { imported, script, worker, outline: getComputedStyle(document.body).outlineWidth, ran: typeof window.ranFromApi,
+                classic: typeof window.ranClassicFromApi, readable: text.includes('ranFromApi') };
+        })()`);
+        equal([result.imported, result.ran], ["rejected", "undefined"], "the module");
+        equal([result.script, result.classic, result.worker], ["error", "undefined", "error"], "the classic script, as a tag and as a worker");
+        truthy(result.outline !== "7px", "a style sheet from /api/ was applied");
+        truthy(result.readable, "the file can no longer be read as text");
+    });
+
+    await check("7. media plays and seeks", async () => {
+        const result = await js(`(async () => {
+            const media = document.getElementById('media');
+            media.muted = true;
+            media.src = '/api/media.wav';
+            await new Promise((done, fail) => {
+                media.onloadedmetadata = done;
+                media.onerror = () => fail(new Error('media error: ' + (media.error && media.error.message)));
+            });
+            const advanced = [];
+            for (const part of [0.9, 0.1, 0.5]) {
+                const seeked = new Promise((done) => media.addEventListener('seeked', done, { once: true }));
+                media.currentTime = media.duration * part;
+                await seeked;
+                const at = media.currentTime;
+                await media.play();
+                await new Promise((done) => setTimeout(done, 600));
+                advanced.push(Math.abs(at - media.duration * part) < 1 && media.currentTime > at);
+                media.pause();
+            }
+            return { duration: Math.round(media.duration), advanced };
+        })()`);
+        equal(result, { duration: standIn.mediaSeconds, advanced: [true, true, true] }, "playback");
+        const ranges = record.requests.filter((request) => request.path === "/api/media.wav" && request.headers.range);
+        truthy(ranges.length > 0, "no range request reached the server");
+    });
+
+    await check("8. a gigabyte is read to the end as a stream", async () => {
+        const result = await js(`(async () => {
+            const started = performance.now();
+            const reader = (await fetch('/api/stream?bytes=1073741824')).body.getReader();
+            let total = 0;
+            let first = null;
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (first === null) first = performance.now() - started;
+                total += value.length;
+            }
+            return { total, first };
+        })()`);
+        equal(result.total, 1073741824, "bytes read");
+        truthy(result.first < 1000, `the first chunk took ${Math.round(result.first)} ms`);
+    });
+
+    await check("9. a request the page abandons is abandoned on the server", async () => {
+        await js(`(async () => {
+            const control = new AbortController();
+            const reader = (await fetch('/api/stream?bytes=8589934592', { signal: control.signal })).body.getReader();
+            await reader.read();
+            control.abort();
+        })()`);
+        await until("the server's stream to close", () => record.openStreams === 0, 3000);
+    });
+
+    await check("10. a body goes out with its length: small without one, any size with one", async () => {
+        equal(await js(`fetch('/api/upload', { method: 'POST', body: new Uint8Array(2 * 1024 * 1024) }).then((r) => r.status)`), 413, "2 MB, no length");
+        equal(await js(`fetch('/api/upload', { method: 'POST', body: (${PATTERN})(102400) }).then((r) => r.json())`),
+            { bytes: 102400, sha256: sha(102400), contentType: null }, "100 KB, no length");
+        equal(await js(`fetch('/api/upload', { method: 'POST', body: '' }).then((r) => r.json()).then((r) => r.bytes)`), 0, "an empty body");
+        const size = 32 * 1024 * 1024;
+        equal(await js(`fetch('/api/upload', { method: 'POST', body: new Blob([(${PATTERN})(${size})], { type: 'application/x-test' }),
+            headers: { 'X-StarCore-Body-Length': '${size}' } }).then((r) => r.json())`),
+        { bytes: size, sha256: sha(size), contentType: "application/x-test" }, "32 MB, declared");
+        equal(await js(`fetch('/api/upload', { method: 'POST', body: new Blob([]), headers: { 'X-StarCore-Body-Length': '0' } }).then((r) => r.json()).then((r) => r.bytes)`), 0, "an empty file");
+        equal(await js(`fetch('/api/upload', { method: 'POST', body: 'five!', headers: { 'X-StarCore-Body-Length': '10' } }).then((r) => r.status)`), 502, "shorter than declared");
+        equal(await js(`fetch('/api/upload', { method: 'POST', body: 'five!', headers: { 'X-StarCore-Body-Length': '2' } }).then((r) => r.status)`), 502, "longer than declared");
+        equal(await js(`fetch('/api/upload', { method: 'POST', body: 'five!', headers: { 'X-StarCore-Body-Length': 'abc' } }).then((r) => r.status)`), 400, "a length that is no number");
+        await chooseFile();
+        const sent = await js(`(${SEND_FILE})('/api/upload')`);
+        equal([sent.bytes, sent.sha256], [FILE_SIZE, sha(FILE_SIZE)], "a 96 MB file from disk, declared");
+    });
+
+    await check("11. an upload the page abandons is abandoned on the server", async () => {
+        const before = record.uploadsCutShort;
+        const outcome = await js(`(async () => {
+            const control = new AbortController();
+            const size = 64 * 1024 * 1024;
+            const sending = fetch('/api/upload?slow=1', { method: 'POST', body: new Blob([new Uint8Array(size)]),
+                headers: { 'X-StarCore-Body-Length': String(size) }, signal: control.signal }).then(() => 'answered', (error) => error.name);
+            // late enough for the whole body to have reached the shell, long before the server has read it
+            setTimeout(() => control.abort(), 1500);
+            return sending;
+        })()`);
+        equal(outcome, "AbortError", "the page's request");
+        await until("the server's upload to be cut short", () => record.uploadsCutShort > before, 5000);
+        equal(await js(`(${SEND_FILE})('/api/upload?slow=1', 300)`), "aborted", "the page's request, a file from disk");
+        await until("the server's second upload to be cut short", () => record.uploadsCutShort > before + 1, 5000);
+    });
+
+    await check("12. the app window never leaves the app page", async () => {
+        await js("location.href = '/api/doc.html'; null");
+        await sleep(700);
+        equal([win.webContents.getURL(), await js("window.standIn")], [APP_URL, true], "after a navigation to a file");
+        await js("location.href = 'https://example.invalid/'; null");
+        await sleep(500);
+        equal(win.webContents.getURL(), APP_URL, "after a navigation to another site");
+    });
+
+    await check("13. a file opens in a second window that has no bridge and goes nowhere", async () => {
+        const before = windows().length;
+        await js("window.open('/api/doc.html'); null");
+        const second = await until("the second window", () => windows().find((window) => window !== win && loaded(window)));
+        equal(second.webContents.getURL(), "starcore://app/api/doc.html", "its address");
+        equal(second.webContents.session === ses, true, "same partition");
+        // an active document is sandboxed: its own script did not run, and none can be run in it
+        equal(await js("document.title", second).catch(() => "no script runs here"), "no script runs here", "script in a sandboxed document");
+        equal(await second.webContents.executeJavaScriptInIsolatedWorld(7, [{ code: "document.title" }]), "doc", "the document's title");
+        second.destroy();
+
+        // a file that is no active document: script runs there, and finds no bridge and no way out
+        await js("window.open('/api/echo'); null");
+        const third = await until("the third window", () => windows().find((window) => window !== win && loaded(window)));
+        equal(await js("[typeof window.starcoreHost, typeof window.starcoreShell, window.opener, location.pathname]", third),
+            ["undefined", "undefined", null, "/api/echo"], "inside a file window");
+        await js("location.href = 'starcore://app/'; null", third).catch(() => {});
+        await sleep(500);
+        equal(third.webContents.getURL(), "starcore://app/api/echo", "after it tried to navigate");
+        await js("window.open('/api/doc.html'); null", third).catch(() => {});
+        await sleep(300);
+        equal(windows().length, before + 1, "windows after a file window tried to open one");
+        third.destroy();
+    });
+
+    await check("14. a link to another site goes to the system's browser, the rest nowhere", async () => {
+        const before = windows().length;
+        await js("window.open('https://example.invalid/page'); window.open('file:///C:/Windows/win.ini'); window.open('starcore://shell/servers.html'); null");
+        await sleep(500);
+        equal(windows().length, before, "windows");
+        equal(external, ["https://example.invalid/page"], "handed to the system's browser");
+    });
+
+    await check("15. a download saves where it is told, from either window", async () => {
+        const saved = [];
+        ses.on("will-download", (_event, item) => {
+            const file = path.join(profile, `saved-${saved.length}.bin`);
+            item.setSavePath(file);
+            const entry = { file, state: null };
+            saved.push(entry);
+            item.once("done", (_done, state) => { entry.state = state; });
+        });
+        await js("Object.assign(document.createElement('a'), { href: '/api/download.bin', download: '' }).click(); null");
+        await until("the first download", () => saved[0]?.state, 15000);
+        equal([saved[0].state, fs.statSync(saved[0].file).size], ["completed", 5 * 1024 * 1024], "from the app window");
+        equal(win.webContents.getURL(), APP_URL, "the app window's address");
+        const before = windows().length;
+        await js("window.open('/api/download.bin'); null");
+        await until("the second download", () => saved[1]?.state, 15000);
+        equal([saved[1].state, fs.statSync(saved[1].file).size], ["completed", 5 * 1024 * 1024], "from a file window");
+        await until("the file window to close itself", () => windows().length === before, 3000);
+    });
+
+    await check("16. a window the shell did not open is closed", async () => {
+        const stray = new BrowserWindow({ show: false });
+        stray.loadURL("data:text/html,stray").catch(() => {});
+        await until("the stray window to be closed", () => stray.isDestroyed(), 3000);
+        win.webContents.openDevTools({ mode: "detach", activate: false });
+        await until("the developer tools", () => win.webContents.isDevToolsOpened(), 5000);
+        await sleep(500);
+        truthy(win.webContents.isDevToolsOpened(), "the developer tools were closed by the guard");
+        win.webContents.closeDevTools();
+    });
+
+    await check("17. the server goes away: the shipped page shows; it returns: the server's page is back", async () => {
+        await standIn.stop();
+        win.webContents.reload();
+        await sleep(300);
+        await until("the reload", () => loaded(win), 15000);
+        equal(await js("[typeof window.standIn, !!document.querySelector('script[src$=\"app.js\"]'), location.href]"),
+            ["undefined", true, APP_URL], "the shipped page");
+        equal(await js("fetch('/api/ping').then((r) => r.status)"), 502, "a request while the server is away");
+        await standIn.start();
+        await until("the server's page", async () => loaded(win) && (await js("window.standIn === true").catch(() => false)), 12000);
+        equal(await js("fetch('/api/ping').then((r) => r.status)"), 200, "the session after the server returned");
+    });
+
+    await check("18. sign-out forgets the token", async () => {
+        equal(await js("fetch('/api/auth/logout', { method: 'POST' }).then((r) => r.status)"), 200, "sign-out");
+        equal(await js("fetch('/api/ping').then((r) => r.status)"), 401, "ping after sign-out");
+        truthy(!fs.readFileSync(path.join(profile, "tokens.json"), "utf8").includes("\"e2e\""), "a token is still kept");
+    });
+
+    await check("19. closing while the page holds the window asks first", async () => {
+        await js("window.addEventListener('beforeunload', (event) => { event.preventDefault(); event.returnValue = ''; }); null");
+        win.close();
+        await until("the window to close", () => win.isDestroyed(), 5000);
+        equal(asked.length, 1, "questions asked");
+        equal(asked[0].message, "Transfers are running. Close anyway?", "the question");
+    });
+
+    await standIn.stop().catch(() => {});
+    finish();
+}
