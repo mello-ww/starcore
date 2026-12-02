@@ -47,6 +47,12 @@ export function openDecision(target) {
     return { action: "deny" };
 }
 
+// Who may ask the shell to list, add, remove or open a server: the servers page itself, as
+// the document of its window, and nothing framed inside it.
+export function shellSender(sender) {
+    return sender?.url === SERVERS_URL && sender?.isMainFrame === true;
+}
+
 export function permissionAllowed(kind, permission) {
     return PERMISSIONS.get(kind)?.has(permission) === true;
 }

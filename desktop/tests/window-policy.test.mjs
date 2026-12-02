@@ -8,6 +8,7 @@ import {
     mayNavigate,
     openDecision,
     permissionAllowed,
+    shellSender,
 } from "../src/core/window-policy.js";
 
 test("the two addresses the shell shows", () => {
@@ -63,4 +64,21 @@ test("the page names a route, the shell builds the address", () => {
         "#/" + "a".repeat(301), "/api/x", "#/a\nb", "#/a?b", "#/a#b", null, undefined]) {
         assert.equal(browserUrl("http://server.test:8090", bad), null, String(bad).slice(0, 40));
     }
+});
+
+test("only the servers page itself may ask the shell about servers", () => {
+    assert.equal(shellSender({ url: "starcore://shell/servers.html", isMainFrame: true }), true);
+    for (const sender of [
+        { url: "starcore://shell/servers.html", isMainFrame: false },
+        { url: "starcore://shell/other.html", isMainFrame: true },
+        { url: "starcore://shell/servers.html?x=1", isMainFrame: true },
+        { url: "starcore://app/", isMainFrame: true },
+        { url: "https://elsewhere.test/servers.html", isMainFrame: true },
+        { url: "", isMainFrame: true },
+        { url: undefined, isMainFrame: true },
+        {},
+    ]) {
+        assert.equal(shellSender(sender), false, JSON.stringify(sender));
+    }
+    assert.equal(shellSender(undefined), false);
 });

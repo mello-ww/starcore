@@ -65,7 +65,7 @@ function zeros(res, total, onClose) {
     write();
 }
 
-export function startStandIn() {
+export function startStandIn({ token = TOKEN } = {}) {
     const record = { requests: [], signIns: [], openStreams: 0, uploadsCutShort: 0, cookiesSeen: 0 };
 
     function handle(req, res) {
@@ -82,10 +82,10 @@ export function startStandIn() {
                 try { fields = JSON.parse(body.toString()); } catch { /* recorded as null */ }
                 record.signIns.push({ fields, authorization });
                 json(res, 200, { user: { username: "tester" } },
-                    { "Set-Cookie": `starcore_session=${TOKEN}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800` });
+                    { "Set-Cookie": `starcore_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800` });
             });
         }
-        if (authorization !== `Bearer ${TOKEN}`) {
+        if (authorization !== `Bearer ${token}`) {
             req.resume();
             return json(res, 401, { error: "Sign in first." });
         }

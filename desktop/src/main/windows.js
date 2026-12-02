@@ -3,6 +3,9 @@
 // with no bridge), and the servers window (the shell's own page). A window of any other
 // origin is closed as soon as it appears.
 
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { BrowserWindow, app, dialog, session, shell } from "electron";
 
 import { partitionFor } from "../core/servers.js";
@@ -10,6 +13,7 @@ import { APP_URL, SERVERS_URL, mayNavigate, openDecision, permissionAllowed } fr
 import { handleFor } from "./scheme.js";
 
 const SHELL_PARTITION = "shell";
+const SHELL_PRELOAD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../preload/shell.cjs");
 const RETURN_CHECK_MS = 5000;
 const BACKGROUND = "#101114";
 
@@ -113,7 +117,7 @@ function prepare(ses) {
     });
 }
 
-function create(kind, { ses, width, height, minWidth, minHeight, title }) {
+function create(kind, { ses, width, height, minWidth, minHeight, title, preload = null }) {
     creating = kind;
     let window;
     try {
@@ -122,7 +126,7 @@ function create(kind, { ses, width, height, minWidth, minHeight, title }) {
             show: false,
             backgroundColor: BACKGROUND,
             autoHideMenuBar: true,
-            webPreferences: { ...SECURE, session: ses, devTools: devToolsAllowed() },
+            webPreferences: { ...SECURE, session: ses, devTools: devToolsAllowed(), ...(preload ? { preload } : {}) },
         });
     } finally {
         creating = null;
@@ -148,6 +152,11 @@ export function setup({ store, shippedRoot, pagesRoot }) {
         event.preventDefault();
         callback();
     });
+}
+
+// The kind of window a web contents belongs to: "app", "file", "shell", or undefined.
+export function kindOf(contents) {
+    return kinds.get(contents);
 }
 
 // The window the owner means when the app is started a second time.
@@ -237,10 +246,27 @@ export function openServersWindow() {
         context = { ses };
         partitions.set(SHELL_PARTITION, context);
     }
-    const window = create("shell", { ses: context.ses, width: 560, height: 640, minWidth: 380, minHeight: 420, title: "StarCore" });
+    const window = create("shell", { ses: context.ses, width: 560, height: 640, minWidth: 380, minHeight: 420, title: "StarCore",
+        preload: SHELL_PRELOAD });
     serversWindow = window;
     window.on("closed", () => {
         if (serversWindow === window) serversWindow = null;
     });
     window.loadURL(SERVERS_URL).catch(() => {});
+}
+
+export function closeServersWindow() {
+    if (serversWindow && !serversWindow.isDestroyed()) serversWindow.close();
+}
+
+// A server leaves the list: every window of its partition closes at once, without asking
+// (the owner has just said so), and what its pages kept is erased.
+export function forgetServer(id) {
+    const name = partitionFor(id);
+    const ses = session.fromPartition(name);
+    for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed() && window.webContents.session === ses) window.destroy();
+    }
+    ses.clearStorageData().catch(() => {});
+    ses.clearCache().catch(() => {});
 }

@@ -30,8 +30,6 @@ BrowserWindow.prototype.show = BrowserWindow.prototype.showInactive;
 const standIn = startStandIn();
 const origin = await standIn.start();
 const record = standIn.record;
-fs.writeFileSync(path.join(profile, "servers.json"),
-    JSON.stringify({ servers: [{ id: "e2e", name: "Stand-in", origin }], active: "e2e" }));
 
 let finished = false;
 let failures = 0;
@@ -111,15 +109,39 @@ app.whenReady().then(run);
 
 async function run() {
 
-    let win;
-    try {
-        win = await until("the app window", () => windows().find(loaded), 15000);
-    } catch (error) {
-        console.log(`FAILED  no app window: ${error.message}`);
-        failures += 1;
-        finish();
-    }
+    const { openServersWindow } = await import("../../src/main/windows.js");
+    const SERVERS_URL = "starcore://shell/servers.html";
+    const serversWindow = () => until("the servers window",
+        () => windows().find((window) => !window.webContents.isLoading() && window.webContents.getURL() === SERVERS_URL), 15000);
+    const tokensOnDisk = () => fs.readFileSync(path.join(profile, "tokens.json"), "utf8");
+
+    let win = null;
+    let first = null;
     const js = (code, target = win) => target.webContents.executeJavaScript(code, true);
+
+    await check("0. with no server known the servers page opens, refuses what is no address, and adds one", async () => {
+        const page = await serversWindow();
+        equal(windows().length, 1, "windows at the first start");
+        equal(await js("[typeof window.starcoreShell, typeof window.starcoreHost]", page), ["object", "undefined"], "the page's bridge");
+        equal(await js("window.starcoreShell.list()", page), { servers: [], active: null }, "the list at first");
+        const refused = await js("window.starcoreShell.add('Bad', 'ftp://x')", page);
+        equal([refused.ok, typeof refused.error], [false, "string"], "an address that is none");
+        equal((await js("window.starcoreShell.list()", page)).servers.length, 0, "servers after the refusal");
+        // through the page's own form and buttons, as a person would
+        await js(`document.getElementById('name').value = 'Test';
+            document.getElementById('address').value = '${origin}';
+            document.getElementById('add').requestSubmit(); null`, page);
+        await until("the server to show in the page", () => js("document.querySelectorAll('[data-server]').length === 1", page));
+        const state = await js("window.starcoreShell.list()", page);
+        equal([state.servers.length, state.servers[0].name, state.servers[0].origin, state.active === state.servers[0].id],
+            [1, "Test", origin, true], "the list after adding");
+        first = state.servers[0].id;
+        equal(await js("document.querySelector('[data-server] .server-name').textContent", page), "Test", "the name shown");
+        await js("document.querySelector('[data-server] [data-action=open]').click(); null", page);
+        win = await until("the app window", () => windows().find(loaded), 15000);
+        await until("the servers window to close", () => page.isDestroyed(), 3000);
+    });
+    if (!win) return finish();
     const ses = win.webContents.session;
 
     // The body the upload checks send, and what the server must find in it.
@@ -161,6 +183,7 @@ async function run() {
 
     await check("1. the page lives at starcore://app, a secure context, and is the server's", async () => {
         equal(await js("[location.origin, isSecureContext, window.standIn]"), ["starcore://app", true, true], "page");
+        equal(await js("typeof window.starcoreShell"), "undefined", "the servers page's bridge, in the app window");
     });
 
     await check("2. sign-in: the token goes to the shell and never to the page", async () => {
@@ -178,7 +201,7 @@ async function run() {
         equal(record.signIns[0].fields, { username: "tester", password: "secret", device_name: "Desktop app" }, "sign-in body");
         equal(record.signIns[0].authorization, null, "Authorization on the sign-in request");
         const tokens = fs.readFileSync(path.join(profile, "tokens.json"), "utf8");
-        truthy(tokens.includes("\"e2e\""), "no token kept for the server");
+        truthy(tokens.includes(first), "no token kept for the server");
         truthy(!tokens.includes(TOKEN), "the token is on disk in plain text");
     });
 
@@ -409,10 +432,63 @@ async function run() {
         equal(await js("fetch('/api/ping').then((r) => r.status)"), 200, "the session after the server returned");
     });
 
+    await check("18a. a second server gets its own window, storage and session, and never the first one's token", async () => {
+        const other = startStandIn({ token: "second-token" });
+        const otherOrigin = await other.start();
+        try {
+            await js("localStorage.setItem('mark', 'first'); null");
+            openServersWindow();
+            let page = await serversWindow();
+            await js(`document.getElementById('name').value = 'Second';
+                document.getElementById('address').value = '${otherOrigin}';
+                document.getElementById('add').requestSubmit(); null`, page);
+            await until("both servers to show in the page", () => js("document.querySelectorAll('[data-server]').length === 2", page));
+            const listed = await js("window.starcoreShell.list()", page);
+            const added = listed.servers.find((server) => server.name === "Second");
+            equal([listed.active, added?.origin], [first, otherOrigin], "the list after adding another");
+            equal((await js(`window.starcoreShell.add('Again', '${otherOrigin}/')`, page)).ok, false, "adding the same server twice");
+            const firstWindow = win;
+            js(`window.starcoreShell.open('${added.id}')`, page).catch(() => {});
+            win = await until("the second server's window", () => windows().find((window) => window !== firstWindow && loaded(window)), 15000);
+            await until("the first server's window to close", () => firstWindow.isDestroyed(), 3000);
+            await until("the servers window to close", () => page.isDestroyed(), 3000);
+            equal(win.webContents.session === ses, false, "a partition of its own");
+            equal(await js("[window.standIn, localStorage.getItem('mark')]"), [true, null], "the second server's page and storage");
+            equal(await js("fetch('/api/ping').then((r) => r.status)"), 401, "ping before sign-in on the second server");
+            equal(await js("fetch('/api/auth/login', { method: 'POST', body: '{}' }).then((r) => r.status)"), 200, "sign-in on the second server");
+            equal(await js("fetch('/api/ping').then((r) => r.status)"), 200, "ping after sign-in on the second server");
+            truthy(other.record.requests.length > 0, "nothing reached the second server");
+            truthy(!JSON.stringify(other.record.requests).includes(TOKEN), "the first server's token reached the second server");
+            truthy(!JSON.stringify(record.requests).includes("second-token"), "the second server's token reached the first server");
+            truthy(tokensOnDisk().includes(first) && tokensOnDisk().includes(added.id), "a token for each server on disk");
+
+            // removing the server shown closes its window and forgets its session
+            openServersWindow();
+            page = await serversWindow();
+            const secondWindow = win;
+            equal((await js(`window.starcoreShell.remove('${added.id}')`, page)).ok, true, "removing the second server");
+            await until("the second server's window to close", () => secondWindow.isDestroyed(), 3000);
+            truthy(!tokensOnDisk().includes(added.id), "the removed server's token is still on disk");
+            const left = await js("window.starcoreShell.list()", page);
+            equal([left.servers.length, left.active], [1, first], "the list after removing");
+            equal((await js("window.starcoreShell.remove('nobody')", page)).ok, false, "removing a server that is not there");
+
+            // back to the first server: its session and storage are still there
+            js(`window.starcoreShell.open('${first}')`, page).catch(() => {});
+            win = await until("the first server's window again", () => windows().find((window) => loaded(window)), 15000);
+            await until("the servers window to close", () => page.isDestroyed(), 3000);
+            equal(win.webContents.session === ses, true, "the first server's partition");
+            equal(await js("fetch('/api/ping').then((r) => r.status)"), 200, "the first server's session");
+            equal(await js("localStorage.getItem('mark')"), "first", "the first server's storage");
+        } finally {
+            await other.stop().catch(() => {});
+        }
+    });
+
     await check("18. sign-out forgets the token", async () => {
         equal(await js("fetch('/api/auth/logout', { method: 'POST' }).then((r) => r.status)"), 200, "sign-out");
         equal(await js("fetch('/api/ping').then((r) => r.status)"), 401, "ping after sign-out");
-        truthy(!fs.readFileSync(path.join(profile, "tokens.json"), "utf8").includes("\"e2e\""), "a token is still kept");
+        truthy(!tokensOnDisk().includes(first), "a token is still kept");
     });
 
     await check("19. closing while the page holds the window asks first", async () => {
