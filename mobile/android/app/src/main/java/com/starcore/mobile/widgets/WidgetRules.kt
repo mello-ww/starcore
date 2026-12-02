@@ -37,7 +37,8 @@ data class Snapshot(val at: Long, val listing: JSONObject, val documents: Map<St
 }
 
 /** How the last refresh went. */
-enum class Fetch { OK, SIGNED_OUT, UNREACHABLE }
+/** How the last read went: FULL is the server refusing one more device credential. */
+enum class Fetch { OK, SIGNED_OUT, UNREACHABLE, FULL }
 
 /** What one widget shows right now. */
 sealed class ViewState {
@@ -47,6 +48,8 @@ sealed class ViewState {
     object SignedOut : ViewState()
     /** Its Satellite is off or no longer declares this widget. */
     object Unavailable : ViewState()
+    /** The server already has as many devices as it allows. */
+    object Full : ViewState()
     /** `stale`: the server could not be reached, this is the state from `at`. */
     data class Ready(val model: RenderModel, val stale: Boolean, val at: Long) : ViewState()
 }
@@ -94,8 +97,17 @@ object WidgetRules {
         return (0 until satellites.length()).mapNotNull { satellites.optJSONObject(it) }.firstOrNull { it.optString("name") == name }
     }
 
+    /**
+     * Whether the app should ask the server for a widget credential: none held for this server,
+     * the app's session handed over before widgets had their own, a refused one, or a server that
+     * was full the last time.
+     */
+    fun needsCredential(heldOrigin: String?, widgetCredential: Boolean, last: Fetch, origin: String): Boolean =
+        heldOrigin != origin || !widgetCredential || last == Fetch.SIGNED_OUT || last == Fetch.FULL
+
     fun view(config: InstanceConfig?, snapshot: Snapshot?, last: Fetch): ViewState {
         if (last == Fetch.SIGNED_OUT) return ViewState.SignedOut
+        if (last == Fetch.FULL) return ViewState.Full
         if (snapshot == null) return ViewState.Waiting
         if (config == null) return ViewState.Unavailable
         val satellite = entry(snapshot.listing, config.satellite)?.takeIf { it.optBoolean("enabled") } ?: return ViewState.Unavailable

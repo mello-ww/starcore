@@ -12,7 +12,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** The server the widgets read: its origin, the session credential and the app's accent colour. */
+/** The server the widgets read: its origin, the widget credential and the app's accent colour. */
 data class ServerRef(val origin: String, val token: String, val accent: Int)
 
 /**
@@ -23,13 +23,33 @@ data class ServerRef(val origin: String, val token: String, val accent: Int)
 class WidgetStore(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun saveServer(origin: String, token: String, accent: Int) {
+    /** A widget credential for `origin` (its session id kept to revoke it when signing out). */
+    fun saveServer(origin: String, token: String, sessionId: String?, accent: Int) {
         val previous = prefs.getString(ORIGIN, null)
         val editor = prefs.edit().putString(ORIGIN, origin).putString(TOKEN, seal(token)).putInt(ACCENT, accent)
+            .putBoolean(WIDGET_CREDENTIAL, true).remove(FETCH)
+        if (sessionId != null) editor.putString(SESSION_ID, sessionId) else editor.remove(SESSION_ID)
         // another server: nothing read from the previous one may show
-        if (previous != null && previous != origin) editor.remove(SNAPSHOT).remove(FETCH)
+        if (previous != null && previous != origin) editor.remove(SNAPSHOT)
         editor.apply()
     }
+
+    /** The server at `origin` refused one more device credential: the widgets say so. */
+    fun markFull(origin: String) {
+        val previous = prefs.getString(ORIGIN, null)
+        val editor = prefs.edit().putString(ORIGIN, origin).remove(TOKEN).remove(SESSION_ID)
+            .remove(WIDGET_CREDENTIAL).putString(FETCH, Fetch.FULL.name)
+        if (previous != null && previous != origin) editor.remove(SNAPSHOT)
+        editor.apply()
+    }
+
+    fun needsCredential(origin: String): Boolean =
+        WidgetRules.needsCredential(
+            heldOrigin = prefs.getString(ORIGIN, null)?.takeIf { prefs.contains(TOKEN) },
+            widgetCredential = prefs.getBoolean(WIDGET_CREDENTIAL, false),
+            last = lastFetch(),
+            origin = origin,
+        )
 
     fun saveAccent(accent: Int) {
         prefs.edit().putInt(ACCENT, accent).apply()
@@ -46,9 +66,15 @@ class WidgetStore(context: Context) {
     /** Whether the app has handed over a server, without opening its credential. */
     fun hasServer(): Boolean = prefs.contains(ORIGIN) && prefs.contains(TOKEN)
 
-    /** Signing out: the server, its credential and everything read from it. Each widget's choice stays. */
-    fun forget() {
-        prefs.edit().remove(ORIGIN).remove(TOKEN).remove(SNAPSHOT).putString(FETCH, Fetch.SIGNED_OUT.name).apply()
+    /**
+     * Signing out: the server, its credential and everything read from it; the credential's
+     * session id, to revoke, or null. Each widget's choice stays.
+     */
+    fun forget(): String? {
+        val sessionId = prefs.getString(SESSION_ID, null)
+        prefs.edit().remove(ORIGIN).remove(TOKEN).remove(SESSION_ID).remove(WIDGET_CREDENTIAL).remove(SNAPSHOT)
+            .putString(FETCH, Fetch.SIGNED_OUT.name).apply()
+        return sessionId
     }
 
     fun saveInstance(appWidgetId: Int, config: InstanceConfig) {
@@ -115,6 +141,9 @@ class WidgetStore(context: Context) {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val ORIGIN = "server.origin"
         private const val TOKEN = "server.token"
+        private const val SESSION_ID = "server.session"
+        // the token is a widget credential, not the app's session handed over before
+        private const val WIDGET_CREDENTIAL = "server.widgets"
         private const val ACCENT = "server.accent"
         private const val SNAPSHOT = "snapshot"
         private const val FETCH = "fetch"

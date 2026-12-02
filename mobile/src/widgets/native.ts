@@ -8,7 +8,10 @@ export function nativeWidgets(): WidgetsNative | null {
     return null;
   }
   return {
-    handOver: (origin, token) => module.handOver(origin, token),
+    deviceName: typeof module.deviceName === 'string' ? module.deviceName : 'Android phone',
+    needsCredential: origin => module.needsCredential(origin),
+    handOver: (origin, token, sessionId) => module.handOver(origin, token, sessionId),
+    full: origin => module.full(origin),
     setAccent: color => module.setAccent(color),
     forget: () => module.forget(),
   };

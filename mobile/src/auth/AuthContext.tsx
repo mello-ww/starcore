@@ -10,7 +10,7 @@ import {AppLock, UnlockResult} from './appLock';
 import {forgetOfflineServer} from '../satellites/ui/offline';
 import {nativeSync} from '../sync/native';
 import {forgetSync} from '../sync/setup';
-import {forgetWidgets, handOverToWidgets} from '../widgets/handover';
+import {connectWidgets, forgetWidgets} from '../widgets/handover';
 import {nativeWidgets} from '../widgets/native';
 import {
   BIOMETRIC_ENABLED_KEY,
@@ -160,15 +160,23 @@ export function AuthProvider({
   }, [signedIn, serverId]);
 
   useEffect(() => {
-    // the home screen widget reads the active server on its own, with this session
+    // the home screen widget reads the active server on its own, with a credential of its own
+    // the app asks for when the widget holds none (or a refused one): as the app opens and
+    // each time it comes back to the front
     if (!signedIn) {
-      return;
+      return undefined;
     }
-    secureStorage
-      .getItem(tokenKey)
-      .then(token => handOverToWidgets(nativeWidgets(), baseUrl, token))
-      .catch(() => undefined);
-  }, [signedIn, baseUrl, tokenKey]);
+    const connect = () => {
+      connectWidgets(nativeWidgets(), client, baseUrl);
+    };
+    connect();
+    const subscription = AppState.addEventListener('change', status => {
+      if (status === 'active') {
+        connect();
+      }
+    });
+    return () => subscription.remove();
+  }, [signedIn, baseUrl, client]);
 
   const login = useCallback(
     async (username: string, password: string) => {
@@ -193,8 +201,9 @@ export function AuthProvider({
     // the phone's backup goes with the session: its credential is revoked while this session
     // still can, and what it kept for this server is removed
     await forgetSync(nativeSync(), serverId, client);
-    // the home screen widget forgets the server, its session and what it read
-    await forgetWidgets(nativeWidgets());
+    // the home screen widget's credential is revoked while this session still can, and the
+    // widget forgets the server and what it read
+    await forgetWidgets(nativeWidgets(), client);
     // the stored preference is kept (see SessionManager.logout); only the
     // in-memory flag is reset until the next sign-in re-reads it
     await sessionManager.logout();

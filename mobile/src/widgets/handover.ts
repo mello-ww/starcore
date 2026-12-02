@@ -1,23 +1,60 @@
 /**
  * The home screen widget (the Kotlin widgets package) reads the server on its own, in the
- * background: the app hands it the active server's origin and session when signed in, the
- * accent colour when it changes, and makes it forget everything when signing out. None of
- * this may ever break the app: every call swallows its errors.
+ * background, with a device credential of its own: limited to the home screen widgets, it
+ * reads their endpoint and their declared sources, nothing else (docs/reference/android-widgets.md).
+ * Signed in, the app asks the server for one when the widget holds none for this server (or
+ * the one it held was refused), and hands it over with the server's origin; signing out
+ * revokes it and the widget forgets everything. The accent colour is passed on when it
+ * changes. None of this may ever break the app: every call swallows its errors.
  */
 export interface WidgetsNative {
-  handOver(origin: string, token: string): Promise<void>;
+  /** The phone's name, as the server lists the credential ("<manufacturer> <model>"). */
+  deviceName: string;
+  /** No credential held for this origin, or the last read with it was refused. */
+  needsCredential(origin: string): Promise<boolean>;
+  handOver(origin: string, token: string, sessionId: string | null): Promise<void>;
+  /** The server already has as many devices as it allows: the widget says so. */
+  full(origin: string): Promise<void>;
   setAccent(color: string): Promise<void>;
-  forget(): Promise<void>;
+  /** Forgets everything; the session id of the credential it held, to revoke, or null. */
+  forget(): Promise<string | null>;
 }
 
-export async function handOverToWidgets(native: WidgetsNative | null, origin: string, token: string | null): Promise<void> {
-  if (!native || !origin || !token) {
+/** What these calls need of the app's StarCoreClient (its signed-in session). */
+export interface WidgetsClient {
+  post(path: string, body: unknown): Promise<{status: number; body?: any}>;
+}
+
+const DEVICES = '/api/auth/devices';
+const REVOKE = '/api/auth/sessions/revoke';
+export const WIDGETS_CREDENTIAL = 'android-widgets';
+
+export async function connectWidgets(
+  native: WidgetsNative | null,
+  client: WidgetsClient,
+  origin: string,
+): Promise<void> {
+  if (!native || !origin) {
     return;
   }
   try {
-    await native.handOver(origin, token);
+    if (!(await native.needsCredential(origin))) {
+      return;
+    }
+    const {status, body} = await client.post(DEVICES, {
+      capability: WIDGETS_CREDENTIAL,
+      device_name: native.deviceName,
+    });
+    if (status === 409) {
+      await native.full(origin);
+      return;
+    }
+    if (status < 200 || status >= 300 || typeof body?.token !== 'string') {
+      return;
+    }
+    await native.handOver(origin, body.token, typeof body.session_id === 'string' ? body.session_id : null);
   } catch {
-    // an origin the widget refuses (not plain http(s)) leaves it signed out
+    // the server unreachable or the widget refusing: the next time the app is open asks again
   }
 }
 
@@ -32,13 +69,16 @@ export async function setWidgetsAccent(native: WidgetsNative | null, color: stri
   }
 }
 
-export async function forgetWidgets(native: WidgetsNative | null): Promise<void> {
+export async function forgetWidgets(native: WidgetsNative | null, client?: WidgetsClient): Promise<void> {
   if (!native) {
     return;
   }
   try {
-    await native.forget();
+    const sessionId = await native.forget();
+    if (sessionId && client) {
+      await client.post(REVOKE, {session_id: sessionId});
+    }
   } catch {
-    // signing out goes on whatever happens here
+    // signing out goes on whatever happens here; the credential can be revoked from its list
   }
 }

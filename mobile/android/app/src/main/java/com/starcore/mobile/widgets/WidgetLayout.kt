@@ -66,6 +66,7 @@ object WidgetLayout {
         ViewState.Waiting -> "Waiting for StarCore"
         ViewState.SignedOut -> "Open StarCore to sign in again"
         ViewState.Unavailable -> "Not available - tap to choose again"
+        ViewState.Full -> "StarCore allows no more devices"
         is ViewState.Ready -> null
     }
 

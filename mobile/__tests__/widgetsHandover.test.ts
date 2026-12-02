@@ -1,40 +1,97 @@
-import {forgetWidgets, handOverToWidgets, setWidgetsAccent, type WidgetsNative} from '../src/widgets/handover';
+import {connectWidgets, forgetWidgets, setWidgetsAccent, type WidgetsNative} from '../src/widgets/handover';
+
+const ORIGIN = 'http://192.168.1.20:8000';
 
 function fakeNative(overrides: Partial<WidgetsNative> = {}): WidgetsNative & {calls: string[]} {
   const calls: string[] = [];
   return {
     calls,
-    handOver: jest.fn(async (origin: string, token: string) => {
-      calls.push(`handOver ${origin} ${token}`);
+    deviceName: 'Test Phone',
+    needsCredential: jest.fn(async (origin: string) => {
+      calls.push(`needsCredential ${origin}`);
+      return true;
+    }),
+    handOver: jest.fn(async (origin: string, token: string, sessionId: string | null) => {
+      calls.push(`handOver ${origin} ${token} ${sessionId}`);
+    }),
+    full: jest.fn(async (origin: string) => {
+      calls.push(`full ${origin}`);
     }),
     setAccent: jest.fn(async (color: string) => {
       calls.push(`setAccent ${color}`);
     }),
     forget: jest.fn(async () => {
       calls.push('forget');
+      return 'widget-session';
     }),
     ...overrides,
   };
 }
 
-describe('home screen widget hand-over', () => {
-  it('hands the server and its session to the widget', async () => {
+function fakeClient(answer: {status: number; body?: any} | Error) {
+  const posts: Array<[string, unknown]> = [];
+  return {
+    posts,
+    post: jest.fn(async (path: string, body: unknown) => {
+      posts.push([path, body]);
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      return {status: answer.status, body: answer.body};
+    }),
+  };
+}
+
+describe('home screen widget credential', () => {
+  it('asks for a widget credential and hands it over', async () => {
     const native = fakeNative();
-    await handOverToWidgets(native, 'http://192.168.1.20:8000', 'session-token');
-    expect(native.calls).toEqual(['handOver http://192.168.1.20:8000 session-token']);
+    const client = fakeClient({status: 200, body: {token: 'widget-token', session_id: 'widget-session'}});
+    await connectWidgets(native, client, ORIGIN);
+    expect(client.posts).toEqual([
+      ['/api/auth/devices', {capability: 'android-widgets', device_name: 'Test Phone'}],
+    ]);
+    expect(native.calls).toEqual([
+      `needsCredential ${ORIGIN}`,
+      `handOver ${ORIGIN} widget-token widget-session`,
+    ]);
   });
 
-  it('hands nothing over without a session', async () => {
-    const native = fakeNative();
-    await handOverToWidgets(native, 'http://192.168.1.20:8000', null);
-    await handOverToWidgets(native, '', 'session-token');
-    expect(native.calls).toEqual([]);
+  it('asks nothing when the widget already holds one', async () => {
+    const native = fakeNative({needsCredential: jest.fn(async () => false)});
+    const client = fakeClient({status: 200, body: {token: 'x'}});
+    await connectWidgets(native, client, ORIGIN);
+    expect(client.posts).toEqual([]);
+    expect(native.handOver).not.toHaveBeenCalled();
   });
 
-  it('forgets the server when signing out', async () => {
+  it('a full server is told to the widget', async () => {
     const native = fakeNative();
-    await forgetWidgets(native);
+    await connectWidgets(native, fakeClient({status: 409, body: {error: 'too many devices'}}), ORIGIN);
+    expect(native.calls).toEqual([`needsCredential ${ORIGIN}`, `full ${ORIGIN}`]);
+  });
+
+  it('a refused request leaves the widget as it is', async () => {
+    for (const answer of [{status: 400, body: {}}, {status: 200, body: {}}, new Error('offline')]) {
+      const native = fakeNative();
+      await expect(connectWidgets(native, fakeClient(answer), ORIGIN)).resolves.toBeUndefined();
+      expect(native.handOver).not.toHaveBeenCalled();
+      expect(native.full).not.toHaveBeenCalled();
+    }
+  });
+
+  it('forgetting revokes the credential the widget held', async () => {
+    const native = fakeNative();
+    const client = fakeClient({status: 200, body: {}});
+    await forgetWidgets(native, client);
     expect(native.calls).toEqual(['forget']);
+    expect(client.posts).toEqual([['/api/auth/sessions/revoke', {session_id: 'widget-session'}]]);
+  });
+
+  it('forgetting with nothing held revokes nothing', async () => {
+    const native = fakeNative({forget: jest.fn(async () => null)});
+    const client = fakeClient({status: 200, body: {}});
+    await forgetWidgets(native, client);
+    expect(client.posts).toEqual([]);
   });
 
   it('passes the accent colour on', async () => {
@@ -43,10 +100,10 @@ describe('home screen widget hand-over', () => {
     expect(native.calls).toEqual(['setAccent #5b95f7']);
   });
 
-  it('never throws when the widget refuses', async () => {
+  it('never throws when the widget or the server fails', async () => {
     const failing = fakeNative({
-      handOver: jest.fn(async () => {
-        throw new Error('not an http origin');
+      needsCredential: jest.fn(async () => {
+        throw new Error('keystore');
       }),
       setAccent: jest.fn(async () => {
         throw new Error('bad colour');
@@ -55,14 +112,17 @@ describe('home screen widget hand-over', () => {
         throw new Error('keystore');
       }),
     });
-    await expect(handOverToWidgets(failing, 'http://box', 'token')).resolves.toBeUndefined();
+    const client = fakeClient(new Error('offline'));
+    await expect(connectWidgets(failing, client, 'http://box')).resolves.toBeUndefined();
     await expect(setWidgetsAccent(failing, '#zzz')).resolves.toBeUndefined();
-    await expect(forgetWidgets(failing)).resolves.toBeUndefined();
+    await expect(forgetWidgets(failing, client)).resolves.toBeUndefined();
   });
 
   it('does nothing where there is no home screen widget (another platform)', async () => {
-    await expect(handOverToWidgets(null, 'http://box', 'token')).resolves.toBeUndefined();
+    const client = fakeClient({status: 200, body: {token: 'x'}});
+    await expect(connectWidgets(null, client, ORIGIN)).resolves.toBeUndefined();
     await expect(setWidgetsAccent(null, '#5b95f7')).resolves.toBeUndefined();
-    await expect(forgetWidgets(null)).resolves.toBeUndefined();
+    await expect(forgetWidgets(null, client)).resolves.toBeUndefined();
+    expect(client.posts).toEqual([]);
   });
 });

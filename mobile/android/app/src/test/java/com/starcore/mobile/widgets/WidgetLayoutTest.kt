@@ -81,4 +81,9 @@ class WidgetLayoutTest {
         assertEquals("not up to date · 5 min ago", WidgetLayout.staleLabel(ready, nowMillis = 1_000_000L + 300_000L))
         assertNull(WidgetLayout.staleLabel(ready.copy(stale = false), nowMillis = 1_000_000L))
     }
+
+    @Test
+    fun aFullServerSaysSo() {
+        assertEquals("StarCore allows no more devices", WidgetLayout.message(ViewState.Full))
+    }
 }

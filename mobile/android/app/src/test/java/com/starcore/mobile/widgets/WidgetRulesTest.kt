@@ -2,6 +2,7 @@ package com.starcore.mobile.widgets
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -108,5 +109,22 @@ class WidgetRulesTest {
         assertEquals(ViewState.Unavailable, WidgetRules.view(InstanceConfig("Off", "health", false), snapshot, Fetch.OK))
         assertEquals(ViewState.Unavailable, WidgetRules.view(InstanceConfig("Server", "gone", false), snapshot, Fetch.OK))
         assertEquals(ViewState.Unavailable, WidgetRules.view(null, snapshot, Fetch.OK))
+    }
+
+    @Test
+    fun theWidgetAsksForACredentialWhenItHoldsNoneOrARefusedOne() {
+        assertTrue(WidgetRules.needsCredential(heldOrigin = null, widgetCredential = false, last = Fetch.OK, origin = "http://a"))
+        assertTrue(WidgetRules.needsCredential("http://b", true, Fetch.OK, "http://a")) // another server
+        assertTrue(WidgetRules.needsCredential("http://a", false, Fetch.OK, "http://a")) // the app's session, from before
+        assertTrue(WidgetRules.needsCredential("http://a", true, Fetch.SIGNED_OUT, "http://a")) // refused
+        assertTrue(WidgetRules.needsCredential("http://a", false, Fetch.FULL, "http://a")) // the server was full
+        assertFalse(WidgetRules.needsCredential("http://a", true, Fetch.OK, "http://a"))
+        assertFalse(WidgetRules.needsCredential("http://a", true, Fetch.UNREACHABLE, "http://a"))
+    }
+
+    @Test
+    fun aFullServerShowsFull() {
+        assertEquals(ViewState.Full, WidgetRules.view(InstanceConfig("Server", "health", false), snapshot, Fetch.FULL))
+        assertEquals(ViewState.Full, WidgetRules.view(InstanceConfig("Server", "health", false), null, Fetch.FULL))
     }
 }
