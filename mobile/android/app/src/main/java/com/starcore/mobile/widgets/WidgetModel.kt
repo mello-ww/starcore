@@ -3,7 +3,11 @@ package com.starcore.mobile.widgets
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One widget a Satellite declares in its ui.json (`widgets`, UI contract 1.1). */
+/**
+ * One home screen widget a Satellite declares (its android_widgets.json, as the Engine serves it
+ * on /api/android-widgets): blocks of the UI contract's grammar, the route of its own source if
+ * it reads one, and its form (`card`, `round` or `pill`).
+ */
 data class WidgetDecl(
     val satellite: String,
     val id: String,
@@ -12,6 +16,7 @@ data class WidgetDecl(
     val navigate: String?,
     val source: String?,
     val blocks: List<JSONObject>,
+    val layout: String = "card",
 )
 
 /** A line the home screen widget draws. Tones are `neutral`, `ok`, `warn` or `danger`. */
@@ -23,7 +28,7 @@ sealed class Row {
     data class Item(val title: String, val tone: String?) : Row()
 }
 
-data class RenderModel(val title: String, val icon: String?, val navigate: String?, val rows: List<Row>)
+data class RenderModel(val title: String, val icon: String?, val navigate: String?, val rows: List<Row>, val layout: String = "card")
 
 /**
  * Turns a declared widget and the state its Satellite publishes into rows to draw. Knows the
@@ -44,16 +49,27 @@ object WidgetModel {
                 title = text(widget, "title") ?: id,
                 icon = text(widget, "icon"),
                 navigate = widget.optJSONObject("action")?.let { text(it, "navigate") },
-                source = text(widget, "source"),
+                source = widget.optJSONObject("source")?.let { text(it, "route") },
                 blocks = (0 until blocks.length()).mapNotNull { blocks.optJSONObject(it) },
+                layout = text(widget, "layout") ?: "card",
             )
+        }
+    }
+
+    /** Every widget of the endpoint's answer, Satellite by Satellite. */
+    fun parseCatalog(catalog: JSONObject): List<WidgetDecl> {
+        val satellites = catalog.optJSONArray("satellites") ?: return emptyList()
+        return (0 until satellites.length()).flatMap { index ->
+            val entry = satellites.optJSONObject(index) ?: return@flatMap emptyList()
+            val name = text(entry, "name") ?: return@flatMap emptyList()
+            parseWidgets(name, entry)
         }
     }
 
     fun bind(decl: WidgetDecl, state: Any?): RenderModel {
         val scope = Scope(data = state)
         val rows = decl.blocks.flatMap { block -> rows(block, scope) }
-        return RenderModel(decl.title, decl.icon, decl.navigate, rows)
+        return RenderModel(decl.title, decl.icon, decl.navigate, rows, decl.layout)
     }
 
     private fun rows(block: JSONObject, scope: Scope): List<Row> {

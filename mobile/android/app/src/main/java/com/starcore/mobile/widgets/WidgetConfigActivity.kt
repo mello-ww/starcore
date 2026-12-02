@@ -62,7 +62,7 @@ class WidgetConfigActivity : Activity() {
                 showMessage("Reading your StarCore…")
                 Thread {
                     val server = store.server()
-                    val (fetch, fresh) = if (server != null) WidgetClient(server.origin, server.token).fetch(null) else Fetch.SIGNED_OUT to null
+                    val (fetch, fresh) = if (server != null) WidgetClient(server.origin, server.token).fetch(null, emptySet()) else Fetch.SIGNED_OUT to null
                     store.saveResult(fetch, fresh)
                     runOnUiThread {
                         when {

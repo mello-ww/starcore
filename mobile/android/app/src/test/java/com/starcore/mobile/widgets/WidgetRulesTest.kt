@@ -8,55 +8,50 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WidgetRulesTest {
-    private val widgetDocument = JSONObject(
-        """{"widgets": [{"id": "health", "title": "Health",
-            "blocks": [{"type": "status", "label": "${'$'}.label", "tone": "${'$'}.tone"}]}]}""",
-    )
-    private val listing = JSONObject(
+    private val catalog = JSONObject(
         """{"satellites": [
-            {"name": "Server", "enabled": true, "ui": {"revision": "r1"}, "state": {"label": "Healthy", "tone": "ok"}},
-            {"name": "Off", "enabled": false, "ui": {"revision": "r9"}, "state": {}},
-            {"name": "Plain", "enabled": true, "state": {}}
-        ]}""",
+            {"name": "Status", "title": "Status", "state": {"label": "Healthy", "tone": "ok", "id": "a b"},
+             "widgets": [
+               {"id": "health", "title": "Health", "layout": "card",
+                "blocks": [{"type": "status", "label": "${'$'}.label", "tone": "${'$'}.tone"}]},
+               {"id": "usage", "title": "Usage", "layout": "round", "source": {"route": "usage"},
+                "blocks": [{"type": "text", "text": "${'$'}.session"}]}
+             ]}
+        ], "refused": []}""",
     )
-    private val snapshot = Snapshot(at = 1_000L, listing = listing, documents = mapOf("Server" to widgetDocument))
+    private val snapshot = Snapshot(at = 1_000L, catalog = catalog, sources = mapOf("Status/usage" to JSONObject("""{"session": "42%"}""")))
 
     @Test
     fun anInstanceConfigSurvivesItsJson() {
-        val config = InstanceConfig(satellite = "Server", widgetId = "health", mono = true)
+        val config = InstanceConfig(satellite = "Status", widgetId = "health", mono = true)
         assertEquals(config, InstanceConfig.fromJson(config.toJson()))
-        assertNull(InstanceConfig.fromJson(JSONObject("""{"satellite": "Server"}""")))
+        assertNull(InstanceConfig.fromJson(JSONObject("""{"satellite": "Status"}""")))
     }
 
     @Test
     fun aSnapshotSurvivesItsJson() {
         val again = Snapshot.fromJson(snapshot.toJson())!!
         assertEquals(1_000L, again.at)
-        assertEquals("r1", WidgetRules.revisions(again.listing)["Server"])
-        assertEquals("health", WidgetModel.parseWidgets("Server", again.documents.getValue("Server"))[0].id)
+        assertEquals(listOf("health", "usage"), WidgetModel.parseCatalog(again.catalog).map { it.id })
+        assertEquals("42%", again.sources.getValue("Status/usage").getString("session"))
     }
 
     @Test
-    fun urlsEncodeTheSatelliteName() {
-        assertEquals("http://box:8000/api/satellites", WidgetRules.listingUrl("http://box:8000"))
-        assertEquals("http://box:8000/api/satellites/My%20Sat/ui", WidgetRules.documentUrl("http://box:8000", "My Sat"))
+    fun theCatalogUrlIsTheWidgetsEndpoint() {
+        assertEquals("http://box:8000/api/android-widgets", WidgetRules.catalogUrl("http://box:8000"))
     }
 
     @Test
-    fun onlyTheWidgetsOfADocumentAreKept() {
-        val document = JSONObject(
-            """{"title": "Big", "pages": [{"id": "overview", "blocks": []}], "icons": {"logo": {}},
-                "widgets": [{"id": "health", "blocks": []}]}""",
-        )
-        val kept = WidgetRules.trimDocument(document)
-        assertEquals(listOf("widgets"), kept.keys().asSequence().toList())
-        assertEquals("health", kept.getJSONArray("widgets").getJSONObject(0).getString("id"))
+    fun sourceUrlResolvesAndEncodesBindings() {
+        val state = JSONObject("""{"id": "a b", "n": 7}""")
+        assertEquals("http://h/api/satellites/My%20Sat/items/a%20b", WidgetRules.sourceUrl("http://h", "My Sat", "items/{${'$'}.id}", state))
+        assertEquals("http://h/api/satellites/Status/items/7?days=30", WidgetRules.sourceUrl("http://h", "Status", "items/{${'$'}.n}?days=30", state))
+        assertEquals("http://h/api/satellites/Status/usage", WidgetRules.sourceUrl("http://h", "Status", "usage", null))
     }
 
     @Test
-    fun aDocumentWithoutWidgetsIsKeptEmptySoItIsNotFetchedAgain() {
-        val kept = WidgetRules.trimDocument(JSONObject("""{"pages": []}"""))
-        assertEquals(0, kept.getJSONArray("widgets").length())
+    fun sourceUrlWithAMissingBindingIsNull() {
+        assertNull(WidgetRules.sourceUrl("http://h", "Status", "items/{${'$'}.missing}", JSONObject("{}")))
     }
 
     @Test
@@ -69,45 +64,56 @@ class WidgetRulesTest {
     }
 
     @Test
-    fun onlyEnabledSatellitesWithAnInterfaceHaveRevisions() {
-        assertEquals(mapOf("Server" to "r1"), WidgetRules.revisions(listing))
-    }
-
-    @Test
-    fun theChoicesAreTheWidgetsOfEnabledSatellites() {
+    fun aCatalogListsEveryWidgetWithItsLayout() {
         val choices = WidgetRules.available(snapshot)
-        assertEquals(listOf("Server" to "health"), choices.map { it.satellite to it.id })
+        assertEquals(listOf("Status/health/card", "Status/usage/round"), choices.map { "${it.satellite}/${it.id}/${it.layout}" })
+        assertEquals("usage", choices[1].source)
     }
 
     @Test
-    fun aConfiguredWidgetIsReadyWithItsSatellitesState() {
-        val view = WidgetRules.view(InstanceConfig("Server", "health", false), snapshot, Fetch.OK)
+    fun aWidgetPlacedBeforeTheUpdateStillResolves() {
+        val view = WidgetRules.view(InstanceConfig("Status", "health", false), snapshot, Fetch.OK)
         view as ViewState.Ready
+        assertEquals("Health", view.model.title)
         assertEquals(Row.Status("Healthy", "ok", null), view.model.rows[0])
         assertEquals(false, view.stale)
         assertEquals(1_000L, view.at)
     }
 
     @Test
+    fun aSourcedWidgetBindsToItsSource() {
+        val view = WidgetRules.view(InstanceConfig("Status", "usage", false), snapshot, Fetch.OK)
+        view as ViewState.Ready
+        assertEquals(listOf(Row.Text("42%")), view.model.rows)
+        assertEquals("round", view.layout)
+    }
+
+    @Test
+    fun aSourcedWidgetWithoutItsSourceYetIsWaiting() {
+        val bare = Snapshot(at = 1_000L, catalog = catalog, sources = emptyMap())
+        assertEquals(ViewState.Waiting, WidgetRules.view(InstanceConfig("Status", "usage", false), bare, Fetch.OK))
+    }
+
+    @Test
     fun anUnreachableServerKeepsTheLastStateMarkedStale() {
-        val view = WidgetRules.view(InstanceConfig("Server", "health", false), snapshot, Fetch.UNREACHABLE)
+        val view = WidgetRules.view(InstanceConfig("Status", "health", false), snapshot, Fetch.UNREACHABLE)
         assertTrue(view is ViewState.Ready && view.stale)
     }
 
     @Test
-    fun anExpiredSessionAsksToSignInAgain() {
-        assertEquals(ViewState.SignedOut, WidgetRules.view(InstanceConfig("Server", "health", false), snapshot, Fetch.SIGNED_OUT))
+    fun anExpiredCredentialAsksToSignInAgain() {
+        assertEquals(ViewState.SignedOut, WidgetRules.view(InstanceConfig("Status", "health", false), snapshot, Fetch.SIGNED_OUT))
     }
 
     @Test
     fun nothingFetchedYetIsWaiting() {
-        assertEquals(ViewState.Waiting, WidgetRules.view(InstanceConfig("Server", "health", false), null, Fetch.UNREACHABLE))
+        assertEquals(ViewState.Waiting, WidgetRules.view(InstanceConfig("Status", "health", false), null, Fetch.UNREACHABLE))
     }
 
     @Test
-    fun aDisabledSatelliteOrARemovedWidgetIsUnavailable() {
-        assertEquals(ViewState.Unavailable, WidgetRules.view(InstanceConfig("Off", "health", false), snapshot, Fetch.OK))
-        assertEquals(ViewState.Unavailable, WidgetRules.view(InstanceConfig("Server", "gone", false), snapshot, Fetch.OK))
+    fun aWidgetOfASatelliteNoLongerListedIsUnavailable() {
+        assertEquals(ViewState.Unavailable, WidgetRules.view(InstanceConfig("Gone", "health", false), snapshot, Fetch.OK))
+        assertEquals(ViewState.Unavailable, WidgetRules.view(InstanceConfig("Status", "gone", false), snapshot, Fetch.OK))
         assertEquals(ViewState.Unavailable, WidgetRules.view(null, snapshot, Fetch.OK))
     }
 
@@ -124,7 +130,7 @@ class WidgetRulesTest {
 
     @Test
     fun aFullServerShowsFull() {
-        assertEquals(ViewState.Full, WidgetRules.view(InstanceConfig("Server", "health", false), snapshot, Fetch.FULL))
-        assertEquals(ViewState.Full, WidgetRules.view(InstanceConfig("Server", "health", false), null, Fetch.FULL))
+        assertEquals(ViewState.Full, WidgetRules.view(InstanceConfig("Status", "health", false), snapshot, Fetch.FULL))
+        assertEquals(ViewState.Full, WidgetRules.view(InstanceConfig("Status", "health", false), null, Fetch.FULL))
     }
 }

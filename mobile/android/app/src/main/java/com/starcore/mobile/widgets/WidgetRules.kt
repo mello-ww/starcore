@@ -16,27 +16,29 @@ data class InstanceConfig(val satellite: String, val widgetId: String, val mono:
     }
 }
 
-/** The last good answer: the listing (with every Satellite's published state) and the ui documents, by name. */
-data class Snapshot(val at: Long, val listing: JSONObject, val documents: Map<String, JSONObject>) {
+/**
+ * The last good answer: the endpoint's (every Satellite's home screen widgets and published
+ * state) and the answer of each placed widget's own source, by "<satellite>/<widget id>".
+ */
+data class Snapshot(val at: Long, val catalog: JSONObject, val sources: Map<String, JSONObject>) {
     fun toJson(): JSONObject = JSONObject()
         .put("at", at)
-        .put("listing", listing)
-        .put("documents", JSONObject().also { out -> documents.forEach { (name, document) -> out.put(name, document) } })
+        .put("catalog", catalog)
+        .put("sources", JSONObject().also { out -> sources.forEach { (key, data) -> out.put(key, data) } })
 
     companion object {
         fun fromJson(json: JSONObject): Snapshot? {
-            val listing = json.optJSONObject("listing") ?: return null
-            val documents = json.optJSONObject("documents") ?: JSONObject()
+            val catalog = json.optJSONObject("catalog") ?: return null
+            val sources = json.optJSONObject("sources") ?: JSONObject()
             return Snapshot(
                 at = json.optLong("at"),
-                listing = listing,
-                documents = documents.keys().asSequence().mapNotNull { name -> documents.optJSONObject(name)?.let { name to it } }.toMap(),
+                catalog = catalog,
+                sources = sources.keys().asSequence().mapNotNull { key -> sources.optJSONObject(key)?.let { key to it } }.toMap(),
             )
         }
     }
 }
 
-/** How the last refresh went. */
 /** How the last read went: FULL is the server refusing one more device credential. */
 enum class Fetch { OK, SIGNED_OUT, UNREACHABLE, FULL }
 
@@ -51,21 +53,44 @@ sealed class ViewState {
     /** The server already has as many devices as it allows. */
     object Full : ViewState()
     /** `stale`: the server could not be reached, this is the state from `at`. */
-    data class Ready(val model: RenderModel, val stale: Boolean, val at: Long) : ViewState()
+    data class Ready(val model: RenderModel, val stale: Boolean, val at: Long) : ViewState() {
+        val layout: String get() = model.layout
+    }
 }
 
 object WidgetRules {
-    fun listingUrl(origin: String): String = "$origin/api/satellites"
+    fun catalogUrl(origin: String): String = "$origin/api/android-widgets"
 
-    fun documentUrl(origin: String, satellite: String): String = "$origin/api/satellites/${SyncRules.encode(satellite)}/ui"
+    fun sourceKey(satellite: String, widgetId: String): String = "$satellite/$widgetId"
 
     /**
-     * What is kept of a ui document: its `widgets` alone (an empty list when it has none, so an
-     * unchanged revision is not fetched again). Whole documents can be large and are read at
-     * every redraw.
+     * The address of a widget's own source: its route below the Satellite, each `{binding}`
+     * resolved against the Satellite's published state and URL-encoded; null when one is missing.
      */
-    fun trimDocument(document: JSONObject): JSONObject =
-        JSONObject().put("widgets", document.optJSONArray("widgets") ?: org.json.JSONArray())
+    fun sourceUrl(origin: String, satellite: String, route: String, state: Any?): String? {
+        val scope = Scope(data = state)
+        val path = StringBuilder()
+        var index = 0
+        for (match in BINDING.findAll(route)) {
+            path.append(route, index, match.range.first)
+            val value = Bindings.resolve(match.groupValues[1], scope) ?: return null
+            path.append(SyncRules.encode(plain(value)))
+            index = match.range.last + 1
+        }
+        path.append(route.substring(index))
+        return "$origin/api/satellites/${SyncRules.encode(satellite)}/$path"
+    }
+
+    private val BINDING = Regex("\\{([^{}]*)\\}")
+
+    private fun plain(value: Any): String = when (value) {
+        is Double -> if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
+        is Float -> if (value % 1f == 0f) value.toLong().toString() else value.toString()
+        else -> value.toString()
+    }
+
+    /** The state a Satellite of the endpoint's answer publishes. */
+    fun state(catalog: JSONObject, satellite: String): Any? = entry(catalog, satellite)?.opt("state")
 
     /** A refused session means signing in again; anything else that is not a success (redirects included) is "unreachable". */
     fun outcome(code: Int): Fetch = when (code) {
@@ -74,26 +99,11 @@ object WidgetRules {
         else -> Fetch.UNREACHABLE
     }
 
-    /** The ui revision of every enabled Satellite that has a declarative interface. */
-    fun revisions(listing: JSONObject): Map<String, String> {
-        val satellites = listing.optJSONArray("satellites") ?: return emptyMap()
-        return (0 until satellites.length()).mapNotNull { index ->
-            val satellite = satellites.optJSONObject(index) ?: return@mapNotNull null
-            val name = satellite.optString("name").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            if (!satellite.optBoolean("enabled")) return@mapNotNull null
-            val revision = satellite.optJSONObject("ui")?.optString("revision")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            name to revision
-        }.toMap()
-    }
+    /** Every widget the person can put on the home screen: those the enabled Satellites declare. */
+    fun available(snapshot: Snapshot): List<WidgetDecl> = WidgetModel.parseCatalog(snapshot.catalog)
 
-    /** Every widget the person can put on the home screen: those of enabled Satellites. */
-    fun available(snapshot: Snapshot): List<WidgetDecl> =
-        revisions(snapshot.listing).keys.sorted().flatMap { name ->
-            snapshot.documents[name]?.let { WidgetModel.parseWidgets(name, it) } ?: emptyList()
-        }
-
-    private fun entry(listing: JSONObject, name: String): JSONObject? {
-        val satellites = listing.optJSONArray("satellites") ?: return null
+    private fun entry(catalog: JSONObject, name: String): JSONObject? {
+        val satellites = catalog.optJSONArray("satellites") ?: return null
         return (0 until satellites.length()).mapNotNull { satellites.optJSONObject(it) }.firstOrNull { it.optString("name") == name }
     }
 
@@ -110,12 +120,15 @@ object WidgetRules {
         if (last == Fetch.FULL) return ViewState.Full
         if (snapshot == null) return ViewState.Waiting
         if (config == null) return ViewState.Unavailable
-        val satellite = entry(snapshot.listing, config.satellite)?.takeIf { it.optBoolean("enabled") } ?: return ViewState.Unavailable
-        val decl = snapshot.documents[config.satellite]
-            ?.let { WidgetModel.parseWidgets(config.satellite, it) }
-            ?.firstOrNull { it.id == config.widgetId }
+        val satellite = entry(snapshot.catalog, config.satellite) ?: return ViewState.Unavailable
+        val decl = WidgetModel.parseWidgets(config.satellite, satellite).firstOrNull { it.id == config.widgetId }
             ?: return ViewState.Unavailable
-        val model = WidgetModel.bind(decl, satellite.opt("state"))
+        val data = if (decl.source != null) {
+            snapshot.sources[sourceKey(config.satellite, config.widgetId)] ?: return ViewState.Waiting
+        } else {
+            satellite.opt("state")
+        }
+        val model = WidgetModel.bind(decl, data)
         return ViewState.Ready(model, stale = last == Fetch.UNREACHABLE, at = snapshot.at)
     }
 }

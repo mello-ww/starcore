@@ -92,4 +92,18 @@ class WidgetModelTest {
         val cpu = WidgetModel.bind(WidgetModel.parseWidgets("server", document)[0], state).rows[1] as Row.Metric
         assertEquals(1f, cpu.fraction)
     }
+
+    @Test
+    fun aWidgetKeepsItsLayoutAndSourceRoute() {
+        val widgets = WidgetModel.parseWidgets(
+            "server",
+            JSONObject("""{"widgets": [{"id": "u", "layout": "round", "source": {"route": "usage"}, "blocks": []},
+                                       {"id": "plain", "blocks": []}]}"""),
+        )
+        assertEquals("round", widgets[0].layout)
+        assertEquals("usage", widgets[0].source)
+        assertEquals("card", widgets[1].layout)
+        assertEquals(null, widgets[1].source)
+        assertEquals("round", WidgetModel.bind(widgets[0], null).layout)
+    }
 }

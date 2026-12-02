@@ -13,8 +13,8 @@ import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
 /**
- * Refreshes every home screen widget: one read of the server (the listing, and the ui documents
- * whose revision changed), then a redraw. Every 15 minutes at most - Android's floor for periodic
+ * Refreshes every home screen widget: one read of the server (the home screen widgets' endpoint,
+ * then the own source of each placed widget that has one), then a redraw. Every 15 minutes at most - Android's floor for periodic
  * work - and once at once when a widget is placed or the app hands over a server.
  */
 class WidgetRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -22,7 +22,11 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
         val store = WidgetStore(applicationContext)
         val server = store.server()
         if (server != null) {
-            val (fetch, snapshot) = WidgetClient(server.origin, server.token).fetch(store.snapshot())
+            val placed = StarCoreWidgetProvider.ids(applicationContext).toList()
+                .mapNotNull { store.instance(it) }
+                .map { WidgetRules.sourceKey(it.satellite, it.widgetId) }
+                .toSet()
+            val (fetch, snapshot) = WidgetClient(server.origin, server.token).fetch(store.snapshot(), placed)
             store.saveResult(fetch, snapshot)
         }
         StarCoreWidgetProvider.drawAll(applicationContext)
