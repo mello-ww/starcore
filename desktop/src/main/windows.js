@@ -8,10 +8,12 @@ import { fileURLToPath } from "node:url";
 
 import { BrowserWindow, app, dialog, session, shell, webContents } from "electron";
 
-import { partitionFor } from "../core/servers.js";
+import { activeServer, partitionFor } from "../core/servers.js";
+import { closeAction } from "../core/tray-model.js";
 import { APP_URL, SERVERS_URL, mayNavigate, openDecision, permissionAllowed } from "../core/window-policy.js";
 import { serveBridge } from "./bridge.js";
 import { handleFor } from "./scheme.js";
+import { createTray } from "./tray.js";
 
 const SHELL_PARTITION = "shell";
 const PRELOADS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../preload");
@@ -33,6 +35,12 @@ let appWindow = null;
 let appServer = null;
 let serversWindow = null;
 let switching = false;
+// the app is quitting for real: closing a window no longer hides it
+let quitting = false;
+// what the app window last said it plays, and the notification area icon, made the first
+// time something plays and kept until the app quits
+let playback = null;
+let tray = null;
 
 function devToolsAllowed() {
     return !app.isPackaged || app.commandLine.hasSwitch("devtools");
@@ -80,8 +88,12 @@ function guard(_event, contents) {
             title: "StarCore",
             message: "Transfers are running. Close anyway?",
         });
-        if (choice === 0) event.preventDefault();
-        else switching = false;
+        if (choice === 0) {
+            event.preventDefault();
+        } else {
+            switching = false;
+            quitting = false;
+        }
     });
 
     contents.on("before-input-event", (event, input) => {
@@ -120,7 +132,7 @@ function prepare(ses) {
     });
 }
 
-function create(kind, { ses, width, height, minWidth, minHeight, title, preload = null, additionalArguments = [] }) {
+function create(kind, { ses, width, height, minWidth, minHeight, title, preload = null, additionalArguments = [], backgroundThrottling = true }) {
     creating = kind;
     let window;
     try {
@@ -129,7 +141,8 @@ function create(kind, { ses, width, height, minWidth, minHeight, title, preload 
             show: false,
             backgroundColor: BACKGROUND,
             autoHideMenuBar: true,
-            webPreferences: { ...SECURE, session: ses, devTools: devToolsAllowed(), additionalArguments, ...(preload ? { preload } : {}) },
+            webPreferences: { ...SECURE, session: ses, devTools: devToolsAllowed(), additionalArguments, backgroundThrottling,
+                ...(preload ? { preload } : {}) },
         });
     } finally {
         creating = null;
@@ -156,9 +169,42 @@ export function serverOf(contents) {
     return appWindow && !appWindow.isDestroyed() && appWindow.webContents === contents ? appServer : null;
 }
 
-export function setup({ store, shippedRoot, pagesRoot, onPlayback = () => {} }) {
+function updateTray() {
+    if (!tray && playback && playback.state !== "none") tray = createTray({ onCommand: trayCommand });
+    tray?.update(playback);
+}
+
+function trayCommand(id) {
+    if (id === "open") {
+        if (appWindow && !appWindow.isDestroyed()) reveal(appWindow);
+        else {
+            const server = activeServer(deps.store.state());
+            if (server) openAppWindow(server);
+            else openServersWindow();
+        }
+    } else if (id === "toggle" || id === "next" || id === "previous") {
+        if (appWindow && !appWindow.isDestroyed()) appWindow.webContents.send("host:command", id);
+    } else if (id === "servers") {
+        openServersWindow();
+    } else if (id === "quit") {
+        quitting = true;
+        app.quit();
+    }
+}
+
+// A playback report the bridge accepted: only the app window's counts.
+function heardPlayback(contents, report) {
+    if (!appWindow || appWindow.isDestroyed() || appWindow.webContents !== contents) return;
+    playback = report;
+    updateTray();
+}
+
+export function setup({ store, shippedRoot, pagesRoot }) {
     deps = { store, shippedRoot, pagesRoot };
-    serveBridge({ kindOf: (contents) => kinds.get(contents), serverOf, onPlayback, showServers: () => openServersWindow() });
+    serveBridge({ kindOf: (contents) => kinds.get(contents), serverOf, onPlayback: heardPlayback, showServers: () => openServersWindow() });
+    app.on("before-quit", () => {
+        quitting = true;
+    });
     app.on("web-contents-created", guard);
     app.on("window-all-closed", () => {
         if (!switching) app.quit();
@@ -213,10 +259,19 @@ export function openAppWindow(server) {
     }
 
     const context = serverPartition(server);
+    // its timers keep their pace while it is hidden: the audio host runs on them
     const window = create("app", { ses: context.ses, width: 1280, height: 820, minWidth: 380, minHeight: 480, title: "StarCore",
-        preload: APP_PRELOAD, additionalArguments: [`--starcore-version=${app.getVersion()}`] });
+        preload: APP_PRELOAD, additionalArguments: [`--starcore-version=${app.getVersion()}`], backgroundThrottling: false });
     appWindow = window;
     appServer = server;
+
+    // Closing while audio plays only hides the window: the music goes on, the icon stays.
+    window.on("close", (event) => {
+        if (quitting || switching || closeAction(playback) !== "hide") return;
+        event.preventDefault();
+        window.hide();
+        updateTray();
+    });
 
     // While the page shown is the shipped copy, the server is away: watch for its return.
     let checking = false;
@@ -235,6 +290,8 @@ export function openAppWindow(server) {
         if (appWindow === window) {
             appWindow = null;
             appServer = null;
+            playback = null;
+            updateTray();
         }
     });
 

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { BrowserWindow, app, dialog, session, shell } from "electron";
+import { BrowserWindow, Tray, app, dialog, session, shell } from "electron";
 
 import { TOKEN, startStandIn } from "./stand-in.mjs";
 
@@ -26,6 +26,19 @@ shell.openExternal = async (url) => {
     external.push(url);
 };
 BrowserWindow.prototype.show = BrowserWindow.prototype.showInactive;
+// what the notification area icon was given
+const tooltips = [];
+const menus = [];
+const setToolTip = Tray.prototype.setToolTip;
+Tray.prototype.setToolTip = function (text) {
+    tooltips.push(text);
+    return setToolTip.call(this, text);
+};
+const setContextMenu = Tray.prototype.setContextMenu;
+Tray.prototype.setContextMenu = function (menu) {
+    menus.push(menu);
+    return setContextMenu.call(this, menu);
+};
 
 const standIn = startStandIn();
 const origin = await standIn.start();
@@ -663,6 +676,51 @@ async function run() {
         }
     });
 
+    await check("18c. music goes on with the window closed; the icon shows what plays and controls it", async () => {
+        // the page plays the stand-in's silent audio and reports it, as the web client's audio host does
+        await js(`(async () => {
+            const audio = new Audio('/api/media.wav');
+            window.e2eAudio = audio;
+            window.e2eTicks = 0;
+            setInterval(() => { window.e2eTicks += 1; }, 100);
+            const report = (state) => window.starcoreHost.reportPlayback({ state, title: 'Silence & Co\\nTwo', artist: 'Nobody' });
+            audio.addEventListener('play', () => report('playing'));
+            audio.addEventListener('pause', () => report('paused'));
+            window.starcoreHost.onPlaybackCommand((command) => {
+                if (command === 'toggle') {
+                    if (audio.paused) audio.play(); else audio.pause();
+                }
+            });
+            try { await audio.play(); } catch (error) { return 'play failed: ' + error.message; }
+            return 'playing';
+        })()`).then((outcome) => equal(outcome, 'playing', 'the audio'));
+        await until("the icon's tooltip", () => tooltips.at(-1) === "Silence & Co Two - Nobody", 3000);
+        equal(menus.at(-1).items.filter((item) => item.type !== "separator").map((item) => [item.label, item.enabled]),
+            [["Open StarCore", true], ["Pause", true], ["Next", true], ["Previous", true], ["Servers", true], ["Quit", true]], "the icon's menu");
+
+        let quitAsked = false;
+        const onQuit = () => { quitAsked = true; };
+        app.once("before-quit", onQuit);
+        win.close();
+        await sleep(300);
+        truthy(!win.isDestroyed() && !win.isVisible(), "the window is not hidden after closing");
+        const start = await js("[window.e2eAudio.currentTime, window.e2eTicks]");
+        await sleep(5000);
+        const end = await js("[window.e2eAudio.currentTime, window.e2eTicks, window.e2eAudio.paused]");
+        app.off("before-quit", onQuit);
+        truthy(!quitAsked, "the app began to quit");
+        const played = end[0] - start[0];
+        truthy(Math.abs(played - 5) <= 0.5, `the audio advanced ${played.toFixed(2)} s in 5 s`);
+        truthy(end[1] - start[1] >= 40, `a 100 ms timer fired ${end[1] - start[1]} times in 5 s`);
+        equal(end[2], false, "the audio is paused");
+
+        menus.at(-1).items.find((item) => item.label === "Pause").click();
+        await until("the page to pause", () => js("window.e2eAudio.paused"), 3000);
+        await until("the menu to offer Play", () => menus.at(-1).items.some((item) => item.label === "Play"), 3000);
+        menus.at(-1).items.find((item) => item.label === "Open StarCore").click();
+        await until("the window to show", () => win.isVisible(), 3000);
+    });
+
     await check("18. sign-out forgets the token", async () => {
         equal(await js("fetch('/api/auth/logout', { method: 'POST' }).then((r) => r.status)"), 200, "sign-out");
         equal(await js("fetch('/api/ping').then((r) => r.status)"), 401, "ping after sign-out");
@@ -671,10 +729,13 @@ async function run() {
 
     await check("19. closing while the page holds the window asks first", async () => {
         await js("window.addEventListener('beforeunload', (event) => { event.preventDefault(); event.returnValue = ''; }); null");
+        let quitAsked = false;
+        app.once("before-quit", () => { quitAsked = true; });
         win.close();
         await until("the window to close", () => win.isDestroyed(), 5000);
         equal(asked.length, 1, "questions asked");
         equal(asked[0].message, "Transfers are running. Close anyway?", "the question");
+        await until("the app to quit, nothing playing", () => quitAsked, 3000);
     });
 
     await standIn.stop().catch(() => {});

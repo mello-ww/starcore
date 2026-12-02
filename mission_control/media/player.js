@@ -2,6 +2,7 @@ import * as library from "./library.js";
 import * as session from "./session.js";
 import { Engine } from "./engine.js";
 import { nextRepeat } from "./repeat.js";
+import { onPlaybackCommand, reportPlayback } from "../ui/host.js";
 
 const SAVE_DELAY = 1500;
 const DEVICE_KEY = "starcore.player.device";
@@ -39,9 +40,11 @@ function contextOf(context) {
     return `${kind}:${item}`;
 }
 
-class Player {
-    constructor() {
-        this.engine = new Engine();
+// `win` and `engine` are for tests: the page's window and a new audio engine otherwise.
+export class Player {
+    constructor({ win = globalThis.window, engine = null } = {}) {
+        this.win = win;
+        this.engine = engine || new Engine();
         this.device = deviceId();
         this.queue = [];
         this.original = null;
@@ -60,8 +63,8 @@ class Player {
         this.engine.on("time", (time) => this.onTime(time));
         this.engine.on("ended", () => this.onEnded());
         this.engine.on("advance", () => this.onAdvance());
-        this.engine.on("state", () => { this.emit("state"); this.updateMediaSession(); });
-        this.engine.on("track", () => { this.emit("track"); this.updateMediaSession(); });
+        this.engine.on("state", () => { this.emit("state"); this.updateMediaSession(); this.updateHost(); });
+        this.engine.on("track", () => { this.emit("track"); this.updateMediaSession(); this.updateHost(); });
         this.engine.on("seek", () => { this.lastTime = null; this.scheduleSave(); this.emit("seek"); });
         this.engine.on("blocked", () => { this.blocked = true; this.emit("blocked"); });
         this.engine.on("notice", (message) => session.toast(message));
@@ -73,7 +76,8 @@ class Player {
         });
         session.on("preferences", (prefs) => this.engine.configure(prefs));
         this.setupMediaSession();
-        window.addEventListener("pagehide", () => this.save(true));
+        this.setupHost();
+        win.addEventListener("pagehide", () => this.save(true));
     }
 
     on(name, handler) {
@@ -610,6 +614,39 @@ class Player {
                 // an action this browser doesn't support
             }
         }
+    }
+
+    // In a host (the desktop app), what plays shows outside the window, and the host's own
+    // controls (its icon's menu) come back as commands. In a browser both do nothing.
+    setupHost() {
+        this.hostReport = null;
+        onPlaybackCommand((command) => {
+            if (command === "toggle") {
+                if (this.playing) {
+                    this.pause();
+                } else {
+                    Promise.resolve(this.resume()).catch(() => {});
+                }
+            } else if (command === "next") {
+                this.next();
+            } else if (command === "previous") {
+                this.previous();
+            }
+        }, this.win);
+        this.updateHost();
+    }
+
+    updateHost() {
+        const track = this.engine.track;
+        const report = track
+            ? { state: this.engine.playing ? "playing" : "paused", title: track.title || "", artist: track.artist || track.album_artist || "" }
+            : { state: "none", title: "", artist: "" };
+        const last = this.hostReport;
+        if (last && last.state === report.state && last.title === report.title && last.artist === report.artist) {
+            return;
+        }
+        this.hostReport = report;
+        reportPlayback(report, this.win);
     }
 
     updateMediaSession() {

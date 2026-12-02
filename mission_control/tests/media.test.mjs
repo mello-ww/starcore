@@ -329,3 +329,90 @@ test("the keyboard shortcuts: wherever something is loaded, never while typing o
     assert.equal(press("q", {}, { hasTrack: false, fullscreen: true }), "queue");
     assert.equal(press("l", {}, { hasTrack: false, fullscreen: true }), null);
 });
+
+// An audio engine with no audio: a track, a playing flag, and the events the player listens to.
+class SilentEngine {
+    constructor() {
+        this.handlers = new Map();
+        this.track = null;
+        this.playing = false;
+        this.position = 0;
+    }
+
+    on(name, handler) {
+        if (!this.handlers.has(name)) {
+            this.handlers.set(name, new Set());
+        }
+        this.handlers.get(name).add(handler);
+        return () => this.handlers.get(name).delete(handler);
+    }
+
+    emit(name, detail) {
+        for (const handler of this.handlers.get(name) || []) {
+            handler(detail);
+        }
+    }
+
+    configure() {}
+
+    play() {
+        this.playing = true;
+        this.emit("state");
+        return Promise.resolve();
+    }
+
+    pause() {
+        this.playing = false;
+        this.emit("state");
+    }
+}
+
+test("the player tells the host what plays and obeys its commands", async () => {
+    const { Player } = await import("../media/player.js");
+    const reports = [];
+    let command = null;
+    const win = {
+        addEventListener() {},
+        starcoreHost: {
+            kind: "desktop",
+            reportPlayback: (report) => reports.push(report),
+            onPlaybackCommand: (listener) => {
+                command = listener;
+                return () => {};
+            },
+        },
+    };
+    const engine = new SilentEngine();
+    const player = new Player({ win, engine });
+    assert.deepEqual(reports, [{ state: "none", title: "", artist: "" }]);
+    engine.track = { id: "t1", title: "Song", album_artist: "Someone" };
+    engine.emit("track");
+    engine.playing = true;
+    engine.emit("state");
+    assert.deepEqual(reports.at(-1), { state: "playing", title: "Song", artist: "Someone" });
+    const count = reports.length;
+    engine.emit("state");
+    assert.equal(reports.length, count, "an unchanged report is not sent again");
+    command("toggle");
+    assert.deepEqual(reports.at(-1).state, "paused");
+    command("toggle");
+    assert.deepEqual(reports.at(-1).state, "playing");
+    const moves = [];
+    player.next = () => moves.push("next");
+    player.previous = () => moves.push("previous");
+    command("next");
+    command("previous");
+    command("something else");
+    assert.deepEqual(moves, ["next", "previous"]);
+    player.save();
+});
+
+test("in a browser the player reports nothing", async () => {
+    const { Player } = await import("../media/player.js");
+    const engine = new SilentEngine();
+    const player = new Player({ win: { addEventListener() {} }, engine });
+    engine.track = { id: "t1", title: "Song" };
+    engine.playing = true;
+    engine.emit("state");
+    player.save();
+});
