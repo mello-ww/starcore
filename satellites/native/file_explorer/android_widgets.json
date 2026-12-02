@@ -1,0 +1,14 @@
+{
+  "contract": "starcore.android-widgets/1",
+  "_note": "The phone's home screen: the server's storage, every volume together, as a ring. Its source is the top level of the browser, read with no path.",
+  "widgets": [
+    {
+      "id": "storage", "title": "Storage", "icon": "logo", "layout": "round",
+      "source": {"route": "entries"},
+      "blocks": [
+        {"type": "metric", "label": "Storage", "value": "$.machine.used", "format": "bytes", "max": "$.machine.total"},
+        {"type": "field", "label": "Free", "value": "$.machine.free", "format": "bytes"}
+      ]
+    }
+  ]
+}

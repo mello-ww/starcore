@@ -1,0 +1,19 @@
+{
+  "contract": "starcore.android-widgets/1",
+  "_note": "The phone's home screen: how many photos the library holds, and its size.",
+  "widgets": [
+    {
+      "id": "photos", "title": "Photos", "icon": "logo", "layout": "round",
+      "blocks": [
+        {"type": "field", "label": "Photos", "value": "$.photos", "format": "integer"}
+      ]
+    },
+    {
+      "id": "library", "title": "Photo library", "icon": "logo", "layout": "pill",
+      "blocks": [
+        {"type": "field", "label": "Library", "value": "$.library_size"},
+        {"type": "field", "label": "Items", "value": "$.photos", "format": "integer"}
+      ]
+    }
+  ]
+}

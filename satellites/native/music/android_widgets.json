@@ -1,0 +1,21 @@
+{
+  "contract": "starcore.android-widgets/1",
+  "_note": "The phone's home screen: the library at a glance. What plays is the phone's own player and its notification.",
+  "widgets": [
+    {
+      "id": "tracks", "title": "Tracks", "icon": "logo", "layout": "round",
+      "blocks": [
+        {"type": "field", "label": "Tracks", "value": "$.tracks", "format": "integer"}
+      ]
+    },
+    {
+      "id": "library", "title": "Library", "icon": "logo",
+      "blocks": [
+        {"type": "field", "label": "Albums", "value": "$.albums", "format": "integer"},
+        {"type": "field", "label": "Artists", "value": "$.artists", "format": "integer"},
+        {"type": "field", "label": "Size", "value": "$.library_size"},
+        {"type": "field", "label": "Last scan", "value": "$.last_scan"}
+      ]
+    }
+  ]
+}

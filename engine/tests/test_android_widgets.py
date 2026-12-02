@@ -211,6 +211,30 @@ class EngineTestCase(unittest.TestCase):
         return {entry["name"]: entry for entry in payload.get("satellites", [])}
 
 
+class SatelliteFilesTest(unittest.TestCase):
+    """Every android_widgets.json shipped in the repository is valid."""
+
+    EXPECTED = {"status": {"health"}, "music": {"tracks", "library"}, "photo": {"photos", "library"},
+                "file_explorer": {"storage"}}
+
+    def test_every_shipped_file_is_valid(self):
+        from starcore import icons as icon_files
+        import tomllib
+        root = Path(__file__).resolve().parents[2] / "satellites"
+        found = {}
+        for directory in sorted(root.glob("*/*")):
+            if not (directory / android_widgets.FILENAME).is_file():
+                continue
+            with open(directory / "satellite.toml", "rb") as file:
+                manifest = tomllib.load(file)
+            own, _ = icon_files.load_icons(directory, manifest.get("icons"))
+            ui = ui_contract.load_definition(directory, manifest["name"], icons=own)
+            widgets = android_widgets.load(directory, manifest["name"], ui, own)
+            self.assertIsNone(widgets.error, directory.name)
+            found[directory.name] = {widget["id"] for widget in widgets.widgets}
+        self.assertEqual(found, self.EXPECTED)
+
+
 class AndroidWidgetsApiTest(EngineTestCase):
     def test_status_serves_its_home_screen_widget(self):
         status, payload = self.request("/api/android-widgets")
@@ -226,7 +250,13 @@ class AndroidWidgetsApiTest(EngineTestCase):
 
     def test_only_satellites_with_widgets_are_listed(self):
         _, payload = self.request("/api/android-widgets")
-        self.assertEqual(set(self.listed(payload)), {"Status"})
+        listed = self.listed(payload)
+        self.assertIn("Status", listed)
+        self.assertNotIn("LockedFolder", listed)
+        without = [name for name in (satellite.manifest.name for satellite in self.engine.registry.all())
+                   if self.engine.registry.get(name).android_widgets is None]
+        self.assertTrue(without)
+        self.assertFalse(set(without) & set(listed))
         self.assertEqual(payload["refused"], [])
 
     def test_disabled_satellite_is_left_out(self):

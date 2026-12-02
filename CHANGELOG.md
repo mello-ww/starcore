@@ -16,8 +16,10 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   credential of its own (`android-widgets`: that endpoint and the widgets' declared sources,
   GET only), asked for at sign-in and revoked at sign-out, so it no longer holds the app's
   session nor stops after 7 days without the app. Its text is drawn by the app in StarCore's
-  fonts, which a launcher never loads in a widget. Status offers its server card
-  (`docs/reference/android-widgets.md`, `docs/project/android-widgets-design.md`). Needs a new APK.
+  fonts, which a launcher never loads in a widget. Status offers its server card, Music its
+  tracks and library, Photo its photos and library, File Explorer the server's storage as a
+  ring (`docs/reference/android-widgets.md`, `docs/project/android-widgets-design.md`). Needs a
+  new APK.
 
 - **Add-on Satellites, in a folder of their own.** A Satellite installed from elsewhere goes in
   the data dir's `addons/native/` or `addons/link/`, outside the Git checkout, which StarCore
