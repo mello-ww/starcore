@@ -9,10 +9,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical"
-        android:layout_margin="6dp"
+        android:layout_margin="4dp"
         android:background="@drawable/starcore_widget_pill_glass"
         android:gravity="center_vertical"
-        android:minHeight="56dp"
+        android:minHeight="48dp"
         android:orientation="horizontal"
         android:paddingStart="18dp"
         android:paddingEnd="18dp">
