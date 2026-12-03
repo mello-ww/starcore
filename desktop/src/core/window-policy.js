@@ -53,6 +53,13 @@ export function shellSender(sender) {
     return sender?.url === SERVERS_URL && sender?.isMainFrame === true;
 }
 
+// Saving a download where the person chose, in the system's own dialog (the page asks for the
+// dialog, never for a path): the app window may write that one file. Reading files or
+// folders this way, or any other window writing, stays refused.
+export function fileSystemAllowed(kind, details) {
+    return kind === "app" && details?.fileAccessType === "writable" && details?.isDirectory === false;
+}
+
 export function permissionAllowed(kind, permission) {
     return PERMISSIONS.get(kind)?.has(permission) === true;
 }

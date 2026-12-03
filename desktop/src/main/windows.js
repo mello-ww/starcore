@@ -10,7 +10,7 @@ import { BrowserWindow, app, dialog, session, shell, webContents } from "electro
 
 import { activeServer, partitionFor } from "../core/servers.js";
 import { closeAction } from "../core/tray-model.js";
-import { APP_URL, SERVERS_URL, mayNavigate, openDecision, permissionAllowed } from "../core/window-policy.js";
+import { APP_URL, SERVERS_URL, fileSystemAllowed, mayNavigate, openDecision, permissionAllowed } from "../core/window-policy.js";
 import { serveBridge } from "./bridge.js";
 import { handleFor } from "./scheme.js";
 import { createTray } from "./tray.js";
@@ -113,10 +113,14 @@ function guard(_event, contents) {
 // What every partition gets once: permissions by the policy, no device access, and file
 // windows that close once the download they turned into has its place on disk.
 function prepare(ses) {
-    ses.setPermissionRequestHandler((contents, permission, callback) => {
-        callback(permissionAllowed(kinds.get(contents), permission));
+    const allowed = (contents, permission, details) => {
+        const kind = contents ? kinds.get(contents) : undefined;
+        return permission === "fileSystem" ? fileSystemAllowed(kind, details) : permissionAllowed(kind, permission);
+    };
+    ses.setPermissionRequestHandler((contents, permission, callback, details) => {
+        callback(allowed(contents, permission, details));
     });
-    ses.setPermissionCheckHandler((contents, permission) => Boolean(contents) && permissionAllowed(kinds.get(contents), permission));
+    ses.setPermissionCheckHandler((contents, permission, _origin, details) => Boolean(contents) && allowed(contents, permission, details));
     ses.setDevicePermissionHandler(() => false);
     ses.on("will-download", (_event, item, contents) => {
         if (!contents || kinds.get(contents) !== "file") return;

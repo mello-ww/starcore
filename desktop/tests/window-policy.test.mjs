@@ -5,6 +5,7 @@ import {
     APP_URL,
     SERVERS_URL,
     browserUrl,
+    fileSystemAllowed,
     mayNavigate,
     openDecision,
     permissionAllowed,
@@ -81,4 +82,20 @@ test("only the servers page itself may ask the shell about servers", () => {
         assert.equal(shellSender(sender), false, JSON.stringify(sender));
     }
     assert.equal(shellSender(undefined), false);
+});
+
+test("the app window may write the one file the person chose in the system's dialog, nothing more", () => {
+    assert.equal(fileSystemAllowed("app", { fileAccessType: "writable", isDirectory: false, filePath: "C:/x.bin" }), true);
+    for (const [kind, details] of [
+        ["app", { fileAccessType: "readable", isDirectory: false }],
+        ["app", { fileAccessType: "writable", isDirectory: true }],
+        ["app", { fileAccessType: "writable" }],
+        ["app", {}],
+        ["app", undefined],
+        ["file", { fileAccessType: "writable", isDirectory: false }],
+        ["shell", { fileAccessType: "writable", isDirectory: false }],
+        [undefined, { fileAccessType: "writable", isDirectory: false }],
+    ]) {
+        assert.equal(fileSystemAllowed(kind, details), false, JSON.stringify([kind, details]));
+    }
 });
