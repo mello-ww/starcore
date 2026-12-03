@@ -22,7 +22,7 @@ export const CHUNK = 60;
 export const GRID_SIZES = ["small", "medium", "large"];
 
 /** A natural grid's row height per size (UI contract 1.2, change 20): the tile widths of ui.css's
- * --ui-tile, which a narrow screen makes smaller. */
+ * --ui-tile, which a narrow screen or a short window makes smaller. */
 export const GRID_TARGETS = { small: 96, medium: 132, large: 200 };
 // rows per chunk of a natural grid: the browser skips laying out and painting a chunk off screen
 const ROW_CHUNK = 20;

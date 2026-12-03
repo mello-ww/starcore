@@ -20,6 +20,17 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 - Mission Control: `ui/host.js`, how the web client finds a host that shows it; inert in a
   browser.
 
+### Fixed
+
+- Mission Control fits a short window (under 560 pixels high, a 1280x400 display for one): the
+  top bar, the sidebar's entries and the player's bar are slimmer, the sidebar scrolls as a
+  whole, tiles take a narrow screen's sizes, covers keep to a share of the height, and the
+  full-screen player sets its cover beside its controls, so every control can be reached. The
+  sign-in form scrolls when it does not fit, and no longer shows the setup code field when
+  signing in. The sidebar ends above the player's bar, and a Satellite's settings and the
+  unlock prompt open above it. The desktop app's window fits the display it opens on and can
+  be made as small as 380x360.
+
 ## 0.2.0 - 2026-12-02
 
 Add-on Satellites installed from a zip, home screen widgets on Android, Photos in justified rows

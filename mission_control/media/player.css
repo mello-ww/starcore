@@ -778,3 +778,66 @@ body.ui-viewer-open .pl-bar {
         min-height: 60vh;
     }
 }
+
+/* a short window (style.css, "short windows"): a slimmer bar (its height is in media.css), and
+   the full-screen player sets its cover beside the titles and controls instead of above them */
+@media (max-height: 560px) {
+    .pl-bar-art {
+        width: 44px;
+        height: 44px;
+    }
+
+    .pl-play {
+        width: 34px;
+        height: 34px;
+    }
+
+    .pl-full {
+        gap: 1.25rem;
+        padding: 1rem 1.25rem;
+    }
+
+    .pl-full-stage {
+        display: grid;
+        grid-template-columns: auto minmax(0, 420px);
+        align-content: center;
+        justify-content: center;
+        justify-items: center;
+        gap: 0.5rem 1.5rem;
+    }
+
+    .pl-full-stage > * {
+        grid-column: 2;
+    }
+
+    .pl-full-stage > .pl-full-cover {
+        grid-column: 1;
+        grid-row: 1 / span 5;
+        align-self: center;
+        width: min(40vh, 240px);
+    }
+
+    .pl-visualizer,
+    .pl-full-titles,
+    .pl-seek-large {
+        width: 100%;
+    }
+
+    .pl-visualizer {
+        height: 40px;
+    }
+
+    .pl-transport-large .pl-icon-button {
+        width: 40px;
+        height: 40px;
+    }
+
+    .pl-transport-large .pl-play {
+        width: 52px;
+        height: 52px;
+    }
+
+    .pl-lyrics {
+        min-height: 0;
+    }
+}

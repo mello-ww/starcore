@@ -651,3 +651,19 @@
         padding: 16px 16px 40px;
     }
 }
+
+/* a short window (style.css, "short windows"): the page's frame gives its height to the content */
+@media (max-height: 560px) {
+    .sc-themed .view:not(.home) {
+        padding-block: 12px 24px;
+    }
+
+    .sc-themed .page-head {
+        margin-bottom: 12px;
+    }
+
+    .sc-themed .auth-card {
+        gap: 10px;
+        padding: 18px 22px;
+    }
+}

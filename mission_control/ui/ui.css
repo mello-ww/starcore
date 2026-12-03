@@ -2759,12 +2759,15 @@ button.ui-viewer-link {
 
 /* ---------- the unlock prompt (1.2's secure action) ---------- */
 
+/* above the viewer it is asked from and the floating player; centred while it fits, scrolled
+   from its top when it does not (a short window) */
 .ui-unlock {
     position: fixed;
     inset: 0;
-    z-index: 70; /* above the viewer it is asked from */
+    z-index: 990;
     display: grid;
-    place-items: center;
+    place-items: safe center;
+    overflow-y: auto;
     padding: var(--sc-space-5);
     background: rgba(8, 9, 11, 0.72);
     animation: ui-viewer-in 160ms ease;
@@ -3191,4 +3194,32 @@ button.ui-media-row-open:focus-visible {
 @media (prefers-reduced-motion: reduce) {
     .ui-media-shelf-step { transition: none; }
     .ui-media-shelf-track { scroll-behavior: auto; }
+}
+
+/* ---------- short windows ----------
+   Under 560 pixels high (style.css, "short windows"): tiles take a narrow screen's sizes, a
+   picture keeps to a share of the window's height so the page's title and actions stay beside
+   it, a sidebar of pages scrolls with the page instead of holding still past its end, and a
+   map leaves room around it. */
+@media (max-height: 560px) {
+    /* the tile sizes of a narrow screen, which a natural grid's rows follow too (gallery.js) */
+    .ui-media-grid { --ui-tile: 104px; }
+    .ui-media-grid-small { --ui-tile: 76px; }
+    .ui-media-grid-large { --ui-tile: 160px; }
+
+    .ui-image-large .ui-image-frame { width: min(240px, 100%, 38vh); }
+    .ui-image-large.ui-shape-wide .ui-image-frame { width: min(420px, 100%, 38vh * 16 / 9); }
+    .ui-image-full .ui-image-frame { max-width: min(720px, 60vh); }
+
+    .ui-tabs.ui-sidebar {
+        position: static;
+    }
+
+    .ui-sidebar > .ui-tab {
+        min-height: 34px;
+    }
+
+    .ui-map-canvas {
+        height: clamp(180px, 62vh, 720px);
+    }
 }

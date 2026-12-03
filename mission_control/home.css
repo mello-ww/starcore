@@ -729,6 +729,31 @@ body[data-route="overview"] #updated {
     }
 }
 
+/* a short window (style.css, "short windows"): Home's greeting and the sidebar's entries shrink */
+@media (max-height: 560px) {
+    body[data-route="overview"] .topbar {
+        padding-block: 12px 4px;
+    }
+
+    body[data-route="overview"] .topbar h1 {
+        margin-top: 0;
+        font-size: 22px;
+    }
+
+    .view.home {
+        gap: 16px;
+        padding-block: 8px 24px;
+    }
+
+    .nav-item {
+        min-height: 34px;
+    }
+
+    .nav-section-satellites {
+        margin-top: 10px;
+    }
+}
+
 /* the icon-only rail hides every label span in a nav item (style.css), which would take the
    satellite icons with them; at phone widths the sidebar is a labelled overlay again */
 @media (max-width: 1040px) and (min-width: 601px) {

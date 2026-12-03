@@ -6,6 +6,7 @@ import {
     SERVERS_URL,
     browserUrl,
     fileSystemAllowed,
+    windowSize,
     mayNavigate,
     openDecision,
     permissionAllowed,
@@ -82,6 +83,34 @@ test("only the servers page itself may ask the shell about servers", () => {
         assert.equal(shellSender(sender), false, JSON.stringify(sender));
     }
     assert.equal(shellSender(undefined), false);
+});
+
+test("each window opens at its size where the screen holds it", () => {
+    const large = { width: 1920, height: 1040 };
+    assert.deepEqual(windowSize("app", large), { width: 1280, height: 820, minWidth: 380, minHeight: 360 });
+    assert.deepEqual(windowSize("file", large), { width: 1000, height: 760, minWidth: 320, minHeight: 240 });
+    assert.deepEqual(windowSize("shell", large), { width: 560, height: 640, minWidth: 380, minHeight: 360 });
+});
+
+test("a short screen holds every window, its minimum included", () => {
+    // a 1280x400 display, with and without the taskbar on it
+    for (const area of [{ width: 1280, height: 400 }, { width: 1280, height: 352 }]) {
+        for (const kind of ["app", "file", "shell"]) {
+            const size = windowSize(kind, area);
+            assert.ok(size.width <= area.width && size.height <= area.height, `${kind} in ${area.height}`);
+            assert.ok(size.minWidth <= area.width && size.minHeight <= area.height, `${kind}'s minimum in ${area.height}`);
+            assert.ok(size.minWidth <= size.width && size.minHeight <= size.height, `${kind}'s minimum within its size`);
+        }
+    }
+    assert.deepEqual(windowSize("app", { width: 1280, height: 400 }), { width: 1280, height: 400, minWidth: 380, minHeight: 360 });
+    assert.deepEqual(windowSize("app", { width: 1280, height: 352 }), { width: 1280, height: 352, minWidth: 380, minHeight: 352 });
+});
+
+test("an area the system did not report leaves the designed size", () => {
+    for (const area of [undefined, null, {}, { width: 0, height: 0 }, { width: "x", height: NaN }]) {
+        assert.deepEqual(windowSize("app", area), { width: 1280, height: 820, minWidth: 380, minHeight: 360 }, JSON.stringify(area));
+    }
+    assert.equal(windowSize("unknown", { width: 1280, height: 400 }), null);
 });
 
 test("the app window may write the one file the person chose in the system's dialog, nothing more", () => {

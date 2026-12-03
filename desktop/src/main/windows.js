@@ -6,12 +6,12 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BrowserWindow, app, dialog, session, shell, webContents } from "electron";
+import { BrowserWindow, app, dialog, screen, session, shell, webContents } from "electron";
 
 import { activeServer, partitionFor } from "../core/servers.js";
 import { closeAction } from "../core/tray-model.js";
 import { onceEvery, samePlayback } from "../core/bridge-rules.js";
-import { APP_URL, SERVERS_URL, fileSystemAllowed, mayNavigate, openDecision, permissionAllowed } from "../core/window-policy.js";
+import { APP_URL, SERVERS_URL, fileSystemAllowed, mayNavigate, openDecision, permissionAllowed, windowSize } from "../core/window-policy.js";
 import { serveBridge } from "./bridge.js";
 import { handleFor } from "./scheme.js";
 import { createTray } from "./tray.js";
@@ -143,12 +143,14 @@ function prepare(ses) {
     });
 }
 
-function create(kind, { ses, width, height, minWidth, minHeight, title, preload = null, additionalArguments = [], backgroundThrottling = true }) {
+// Each kind of window at its size, held by the work area of the display the pointer is on.
+function create(kind, { ses, title, preload = null, additionalArguments = [], backgroundThrottling = true }) {
+    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
     creating = kind;
     let window;
     try {
         window = new BrowserWindow({
-            width, height, minWidth, minHeight, title,
+            ...windowSize(kind, area), title,
             show: false,
             backgroundColor: BACKGROUND,
             autoHideMenuBar: true,
@@ -272,7 +274,7 @@ export function openAppWindow(server) {
 
     const context = serverPartition(server);
     // its timers keep their pace while it is hidden: the audio host runs on them
-    const window = create("app", { ses: context.ses, width: 1280, height: 820, minWidth: 380, minHeight: 480, title: "StarCore",
+    const window = create("app", { ses: context.ses, title: "StarCore",
         preload: APP_PRELOAD, additionalArguments: [`--starcore-version=${app.getVersion()}`], backgroundThrottling: false });
     appWindow = window;
     appServer = server;
@@ -314,7 +316,7 @@ export function openAppWindow(server) {
 // session apply), no preload script, no handle on the app window, and no way to navigate.
 export function openFileWindow(parent, url) {
     if (!parent || parent.isDestroyed()) return;
-    const window = create("file", { ses: parent.webContents.session, width: 1000, height: 760, minWidth: 320, minHeight: 240, title: "StarCore" });
+    const window = create("file", { ses: parent.webContents.session, title: "StarCore" });
     window.on("page-title-updated", (event) => event.preventDefault());
     window.loadURL(url).catch(() => {});
 }
@@ -332,7 +334,7 @@ export function openServersWindow() {
         context = { ses };
         partitions.set(SHELL_PARTITION, context);
     }
-    const window = create("shell", { ses: context.ses, width: 560, height: 640, minWidth: 380, minHeight: 420, title: "StarCore",
+    const window = create("shell", { ses: context.ses, title: "StarCore",
         preload: SHELL_PRELOAD });
     serversWindow = window;
     window.on("closed", () => {

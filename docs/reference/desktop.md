@@ -21,6 +21,7 @@ From `desktop/`:
 | The shell against a stand-in server | `npm run e2e` (about two minutes; writes a 2 GB file in the temp folder and removes it) |
 | Start the app | `npm start -- --user-data-dir=<a temp folder>` |
 | Frame pacing, in the app / in Edge | `npx electron tests/e2e/frames.mjs` / `node tests/e2e/frames.mjs --edge` |
+| Short screens: every page reachable at 1280x360 | `npx electron tests/e2e/fit.mjs` (a real server: `FIT_ORIGIN`, `FIT_USERNAME`, `FIT_PASSWORD`; another size with `FIT_SIZE=1280x320`) |
 | The Windows installer | `npm run dist` (writes `dist/StarCore Setup <version>.exe`) |
 | The installed app, checked from outside | `node tests/e2e/installed.mjs "<the installed StarCore.exe>"` (about a minute; opens the app's windows) |
 
@@ -107,6 +108,10 @@ page's main frame, in an app window. The servers page has its own bridge
   area (Open StarCore, Play or Pause, Next, Previous, Servers, Quit) stays until Quit. Closing it
   when nothing plays quits the app.
 - One instance: starting the app again shows the running one.
+- Each window opens at its size where the work area of the display the pointer is on holds it,
+  and never larger than that area: the app window 1280x820, no smaller than 380x360, so a
+  maximised window fits a 1280x400 display (`windowSize` in `src/core/window-policy.js`).
+  Mission Control fits what it keeps (its "short windows" rules, under 560 pixels high).
 
 ## Electron's settings
 
@@ -174,3 +179,14 @@ routes between two Satellites' interfaces, the second scrolled):
 The same in Edge is still to measure: its window must be in front of the others while it runs
 (`node tests/e2e/frames.mjs --edge`), which an unattended run cannot arrange. The viewer
 scenario needs photos on the server and is still to measure too.
+
+Short screens, `tests/e2e/fit.mjs` (2026-12-03, isolated Engine with generated music and
+photos, music playing): the window, then 27 states (the sign-in form, every page of the sidebar
+with its tabs and first item, a photo's viewer, a Satellite's settings, the accent picker, the
+full-screen player).
+Before the "short windows" rules, at 1280x360: 121 problems (the window would not go under
+441 pixels of content, the sign-in button and four of the full-screen player's buttons cut off,
+the sidebar's Satellites and a settings dialog's Save button under the player's bar, covers
+taller than the page), with a page 174 pixels high. After: every page fits at 1280x400,
+1280x360, 1280x320 (a browser under its toolbars) and 1280x800, with a page 226 pixels high at
+1280x360.

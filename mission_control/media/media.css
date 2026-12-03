@@ -47,6 +47,15 @@
     --pl-bar-inset: 12px;
 }
 
+/* a short window (style.css, "short windows"): the bar gives back a third of its height; after
+   the root's values, which the imported player.css would come before */
+@media (max-height: 560px) {
+    :root {
+        --pl-bar-height: 64px;
+        --pl-bar-inset: 8px;
+    }
+}
+
 [data-pl-theme] {
     --pl-gap: 1.25rem;
     --pl-row: 52px;
@@ -59,7 +68,10 @@
     --pl-row: 40px;
 }
 
-body.pl-has-bar .main {
+/* the floating bar spans the window: the page and the sidebar both end above it, so neither's
+   last entries sit under it */
+body.pl-has-bar .main,
+body.pl-has-bar .sidebar {
     padding-bottom: calc(var(--pl-bar-height) + var(--pl-bar-inset) * 2);
 }
 

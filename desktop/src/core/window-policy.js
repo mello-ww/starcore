@@ -60,6 +60,30 @@ export function fileSystemAllowed(kind, details) {
     return kind === "app" && details?.fileAccessType === "writable" && details?.isDirectory === false;
 }
 
+// Each window's designed size and the smallest it may become. The web client fits a window
+// 360 pixels high (a maximised window on a 1280x400 display keeps about that much).
+const SIZES = new Map([
+    ["app", { width: 1280, height: 820, minWidth: 380, minHeight: 360 }],
+    ["file", { width: 1000, height: 760, minWidth: 320, minHeight: 240 }],
+    ["shell", { width: 560, height: 640, minWidth: 380, minHeight: 360 }],
+]);
+
+// A window opens at its designed size where the display's work area holds it, and never larger
+// than that area, its minimum included; an area the system did not report changes nothing.
+export function windowSize(kind, area) {
+    const size = SIZES.get(kind);
+    if (!size) return null;
+    const fits = (value) => Number.isFinite(value) && value > 0;
+    const width = fits(area?.width) ? area.width : Infinity;
+    const height = fits(area?.height) ? area.height : Infinity;
+    return {
+        width: Math.min(size.width, width),
+        height: Math.min(size.height, height),
+        minWidth: Math.min(size.minWidth, width),
+        minHeight: Math.min(size.minHeight, height),
+    };
+}
+
 export function permissionAllowed(kind, permission) {
     return PERMISSIONS.get(kind)?.has(permission) === true;
 }
