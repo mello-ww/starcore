@@ -17,6 +17,12 @@ import { closeServersWindow, forgetServer, kindOf, openAppWindow, openServersWin
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+// Chromium's remote debugging would open a port on the loopback address that drives every page
+// of the app, bridge included, for whoever connects to it from any account of the machine. No
+// fuse closes it, so the shell drops those switches before Chromium reads them; developer tools
+// stay behind --devtools (windows.js).
+for (const name of ["remote-debugging-port", "remote-debugging-pipe"]) app.commandLine.removeSwitch(name);
+
 // The copy of the web client shipped in the app: beside the app's files once packaged, the
 // repository's own while developing.
 function shippedRoot() {

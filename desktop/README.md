@@ -30,6 +30,7 @@ Run them in `desktop/`.
 | The shell against a stand-in server | `npm run e2e` |
 | Start the app | `npm start` |
 | Build the Windows installer | `npm run dist` (see below) |
+| Check the installed app | `node tests/e2e/installed.mjs "<the installed StarCore.exe>"` |
 
 Start the app against an isolated Engine with its own data directory and a test account, and
 give the app a profile of its own: `npm start -- --user-data-dir=<a temp folder>`.
@@ -42,10 +43,11 @@ Electron's fuses closed (no running as plain Node, no Node options or inspector,
 app's own archive, checked). Developer tools open in an installed app only when it is
 started with `--devtools`.
 
-The builder is not in `devDependencies` yet: its download (the builder and the tools it
-fetches) waits for the owner's approval. Once approved:
-`npm install --save-dev --save-exact electron-builder`, then `npm run dist`. The
-installer lands in `dist/`.
+`npm run dist` writes `dist/StarCore Setup <version>.exe` (the builder fetches its own tools on
+the first build). It installs silently with `/S`, and `/D=<folder>` (last) picks the folder.
+Install it, then run `node tests/e2e/installed.mjs "<the installed StarCore.exe>"`: the
+end-to-end run cannot reach the installed executable, whose fuses refuse any code but its
+own archive, so this script checks it from outside (`docs/reference/desktop.md`).
 
 The icons come from `assets/mark.svg` (the paths of the Android app's icon):
 `npx electron scripts/icons.mjs` writes `assets/icon.ico`, `icon.png`, `tray.ico`,

@@ -529,9 +529,11 @@ API and keeps music playing with the window closed. Design, plan and reference:
       the servers button.
 - [x] D3, music with the window closed: the player reports to the shell, the notification area
       icon, closing hides the window while audio plays.
-- [ ] D4, the installer: `electron-builder.yml` is written; the builder's download waits for the
-      owner, then `npm run dist`, the installed executable's fuse check
-      (`"<exe>" -e "process.exit(7)"` must not exit with 7) and `npm run e2e` against it.
+- [x] D4, the installer: `npm run dist` builds it (electron-builder 26.18.0); installed, it never
+      runs as plain Node, ignores `NODE_OPTIONS` and `--inspect`, listens on no port, refuses a
+      changed archive, loads from the server and falls back to its shipped copy
+      (`tests/e2e/installed.mjs`, which replaces running `npm run e2e` against it: the fuses
+      refuse the run's own code).
 - [ ] The security review of the finished app (as for every piece that touched sessions).
 - [ ] By hand, on the owner's machine: frame pacing in Edge beside the app's
       (`node tests/e2e/frames.mjs --edge` with Edge's window in front) and the viewer scenario

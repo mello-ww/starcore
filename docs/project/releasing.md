@@ -133,7 +133,7 @@ address, `localhost` or `host:port`.
 | Android | `cd mobile && npx tsc --noEmit && npx jest && npx eslint src __tests__` |
 | APK | `build-release.ps1`, then install it on a device or emulator |
 | Desktop app | `node --test desktop/tests/*.test.mjs`, then `cd desktop && npm run e2e` |
-| Desktop installer | `cd desktop && npm run dist`, then install it and run the app against a test server |
+| Desktop installer | `cd desktop && npm run dist`, install it (`/S /D=<a temp folder>` installs silently there), run `node tests/e2e/installed.mjs "<the installed StarCore.exe>"`, then uninstall it |
 
 ## The desktop app in a release
 
@@ -142,8 +142,10 @@ The desktop installer (`desktop/dist/StarCore Setup <version>.exe`, see
 whose `package.json` version equals `VERSION`, and attached to the GitHub release with its
 checksum. Before building, take the current stable Electron: compare the pinned version in
 `desktop/package.json` with the latest stable release and its security advisories, move the
-pin if it is behind, and run the desktop checks again. The pre-release audit checks it, as it
-checks the Android app's dependencies.
+pin if it is behind, and run the desktop checks again. Do the same for electron-builder, and
+read `npm audit` in `desktop/`: the builder's own dependencies run only on the machine that
+builds and ship nothing in the app (`docs/reference/desktop.md`, "Known limits"). The pre-release
+audit checks it, as it checks the Android app's dependencies.
 
 ## Updating the Linux server
 

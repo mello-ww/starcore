@@ -32,7 +32,7 @@ Run the ones that match what you changed. CI runs all of them on every pull requ
 | Android release build | `cd mobile/android && ./gradlew assembleRelease` (JDK 17) |
 | Desktop app | `node --test desktop/tests/*.test.mjs` |
 | Desktop app, against a stand-in server | `cd desktop && npm run e2e` |
-| Desktop installer (Windows) | `cd desktop && npm run dist` |
+| Desktop installer (Windows) | `cd desktop && npm run dist`, then install it and run `node tests/e2e/installed.mjs "<the installed StarCore.exe>"` |
 
 A documentation change needs none of them.
 

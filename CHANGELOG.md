@@ -14,7 +14,9 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   it. Several servers, each with its own storage. Uploads stream with their length and their
   progress, whatever their size. No Satellite's own page runs in the app: one that has only its
   own page shows a notice with a button to the browser. Closing the window while music plays
-  keeps it playing, with an icon in the notification area. The installer is not built yet.
+  keeps it playing, with an icon in the notification area. A Windows installer, for the
+  signed-in user without elevation (not signed yet), with Electron's fuses closed and no
+  debugging port.
 - Mission Control: `ui/host.js`, how the web client finds a host that shows it; inert in a
   browser.
 

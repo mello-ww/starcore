@@ -21,11 +21,21 @@ From `desktop/`:
 | The shell against a stand-in server | `npm run e2e` (about two minutes; writes a 2 GB file in the temp folder and removes it) |
 | Start the app | `npm start -- --user-data-dir=<a temp folder>` |
 | Frame pacing, in the app / in Edge | `npx electron tests/e2e/frames.mjs` / `node tests/e2e/frames.mjs --edge` |
-| The Windows installer | `npm run dist` (not built yet: the builder's download waits for approval) |
+| The Windows installer | `npm run dist` (writes `dist/StarCore Setup <version>.exe`) |
+| The installed app, checked from outside | `node tests/e2e/installed.mjs "<the installed StarCore.exe>"` (about a minute; opens the app's windows) |
 
 Run the app against an isolated Engine with its own data directory and a test account, never
 against a real configuration. The end-to-end run starts its own stand-in server
 (`tests/e2e/stand-in.mjs`) and needs no Engine.
+
+The end-to-end run loads the shell into an Electron of its own, which the installed
+executable's fuses refuse; so it runs on the development build (the same source, the same
+Electron), and `tests/e2e/installed.mjs` checks the installed app from outside, each time with
+a profile of its own: it never runs as plain Node, ignores `NODE_OPTIONS`, `--inspect` and
+`--remote-debugging-port`, listens on no port, loads Mission Control from the server, shows its shipped copy while the
+server is down and reloads from the server once it answers. It puts the development Electron
+through the same probes first, where the answer must differ, so a probe that could not fail is
+seen.
 
 ## How it works
 
@@ -102,14 +112,20 @@ page's main frame, in an app window. The servers page has its own bridge
 
 Every window has context isolation and the renderer sandbox on, Node integration off, no
 `webview`, web security on, spell checking off (its dictionaries come from a third party). No
-client certificate is ever offered on its own. The app listens on no port. In an installed app
-the fuses are closed (`desktop/electron-builder.yml`): no running as plain Node, no Node options
-or inspector, only the app's own archive, checked; developer tools open only when it is started
-with `--devtools`.
+client certificate is ever offered on its own. The app listens on no port: the shell drops
+Chromium's remote debugging switches (`--remote-debugging-port`, `--remote-debugging-pipe`),
+which no fuse closes and which would let any account of the machine drive the page through the
+loopback address. In an installed app the fuses are closed (`desktop/electron-builder.yml`): no
+running as plain Node, no Node options or inspector, only the app's own archive, checked;
+developer tools open only when it is started with `--devtools`.
 
 ## Known limits
 
-- Windows only. The installer is not signed, and is not built yet.
+- Windows only. The installer is not signed: Windows warns before installing it.
+- The builder's own dependencies carry advisories (`npm audit` in `desktop/`): `tar` before 8
+  and `minimatch`, which electron-builder 26 pins below their fixed versions. They run only on
+  the machine that builds, where `tar` unpacks the builder's own tools, downloaded from its
+  releases and checked against their sums; nothing of theirs ships in the app.
 - Uploads do not use the system's proxy (they go through Node's `http`/`https`, which streams
   them with their length); every other request does.
 - Only an upload sent with `XMLHttpRequest` from a file on disk is streamed by the engine below
@@ -137,6 +153,15 @@ development build against an isolated Engine:
 | Music with the window closed (stand-in, 5 s) | the audio advanced 5 s in 5 s; a 100 ms timer kept its pace |
 | Music with the window closed (isolated Engine, three tones of 35 s) | two track changes, the icon followed each; Pause, Play, Next, Previous from its menu |
 | Listening sockets of the running app | none (TCP or UDP), over its four processes |
+
+The installer (2026-12-03, electron-builder 26.18.0, Electron 45.6.0): 116 MB, installed for the
+signed-in user without elevation; the archive holds the shell's `src/`, `assets/` and
+`package.json`, and the 62 files of Mission Control (its tests left out) lie beside it.
+`tests/e2e/installed.mjs` against the installed app: every check ok, the two controls
+included. By hand, on copies of the installed folder: an archive with one changed byte in its
+header stops at start ("Integrity check failed for asar archive"); an `app` folder in place of
+the archive does not run (exit 1, its code never ran). Uninstalling removes the app, its
+shortcuts and its entry in the system's list.
 
 Frame pacing, `tests/e2e/frames.mjs`, the app on the 240 Hz display (2026-12-03, isolated Engine,
 routes between two Satellites' interfaces, the second scrolled):

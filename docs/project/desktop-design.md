@@ -1,8 +1,7 @@
 # Design: the desktop app, Mission Control in a native shell
 
-Status: **approved** by the owner (2026-12-02), **built** (2026-12-03) except the installer,
-which is described but not built yet (its download waits for the owner's approval), and its
-security review. The plan is `docs/project/desktop-plan.md`; the reference is
+Status: **approved** by the owner (2026-12-02), **built** (2026-12-03), the installer
+included; its full security review is still to do. The plan is `docs/project/desktop-plan.md`; the reference is
 `docs/reference/desktop.md`. This is D0, the design and its security model. A new client
 folder (`desktop/`), small generic additions to Mission Control, no Engine change, no UI
 contract change.
@@ -358,7 +357,7 @@ sessions.
 A first pass, made on Opus 5.5 at the end of the build, against the security table above; the
 review the plan asks for (on Fable 5.2, as every security review of this project) is still to
 do, and should read this section as a list of what to check again, not as its result. It covers
-the development build: the installer and its fuses are not built yet.
+the development build; the installed app's checks are at the end.
 
 **What was tried**, each from the page of a hostile stand-in server in the end-to-end run
 (`desktop/tests/e2e/run.mjs`, checks 3, 6, 12 to 14, 18d) and by reading the code:
@@ -395,6 +394,15 @@ a strict Content-Security-Policy.
 - The installer is not signed; until it is, Windows warns at install.
 - Uploads do not use the system's proxy.
 
-**Still to check** in the full review: the installed executable's fuses and archive integrity,
-the save dialog's file permission end to end, an `https` server with a certificate from the
-system's store, and the shell's requests to the server while the page is a file window.
+**The installed app** (2026-12-03, `desktop/tests/e2e/installed.mjs`, each probe first shown to
+work on the development Electron): it never runs as plain Node, ignores `NODE_OPTIONS` and
+`--inspect`, and listens on no port; by hand, a changed byte in its archive's header stops it at
+start, and an `app` folder put in place of the archive does not run. **Found**: started with
+`--remote-debugging-port`, it opened Chromium's debugging port on the loopback address, which
+no fuse closes and which drives every page of the app, bridge included, for any account of the
+machine that connects. **Fixed**: the shell drops that switch and `--remote-debugging-pipe`
+before Chromium reads them (the same script's port check, which failed before the fix).
+
+**Still to check** in the full review: the save dialog's file permission end to end, an `https`
+server with a certificate from the system's store, and the shell's requests to the server while
+the page is a file window.
