@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mello-ww/starcore/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-b76fff?style=flat-square&labelColor=212228" alt="Release v0.1.0"></a>
+  <a href="https://github.com/mello-ww/starcore/releases/latest"><img src="https://img.shields.io/github/v/release/mello-ww/starcore?style=flat-square&label=release&labelColor=212228&color=b76fff" alt="Latest release"></a>
   <a href="https://github.com/mello-ww/starcore/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mello-ww/starcore/ci.yml?branch=main&style=flat-square&label=checks&labelColor=212228&color=b76fff" alt="Checks"></a>
   <img src="https://img.shields.io/badge/python-3.13-b76fff?style=flat-square&labelColor=212228" alt="Python 3.13">
   <img src="https://img.shields.io/badge/android-7.0%2B-b76fff?style=flat-square&labelColor=212228" alt="Android 7.0 or later">
@@ -138,8 +138,8 @@ access, configuration and Windows unattended startup. StarCore also runs in [Doc
 
 ### Install the Android app
 
-Download `StarCore-0.1.0.apk` from the
-[release page](https://github.com/mello-ww/starcore/releases/tag/v0.1.0) and enter your
+Download `StarCore-<version>.apk` from the
+[latest release](https://github.com/mello-ww/starcore/releases/latest) and enter your
 server's address on first launch. Android 7.0 or later. To build it yourself, see
 [`mobile/README.md`](mobile/README.md).
 
@@ -194,10 +194,11 @@ Details are in "Authentication" in the [API](docs/reference/api.md) and in
 
 ## Project status
 
-**v0.1.0** is the first stable release: every Satellite is on its shared interface (UI
+StarCore is stable since **v0.1.0**: every Satellite is on its shared interface (UI
 contract 1.2) on the web and on Android.
 
-- [Release notes and known limitations](docs/releases/v0.1.0.md)
+- [Latest release](https://github.com/mello-ww/starcore/releases/latest), its notes and known
+  limitations ([every release's notes](docs/releases/))
 - [Changelog](CHANGELOG.md)
 - [Roadmap](docs/project/roadmap.md): the current state and what comes next
 
