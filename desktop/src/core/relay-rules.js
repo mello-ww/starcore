@@ -132,6 +132,21 @@ function isActiveDocument(types) {
     return types.length !== 1 || types.some((type) => type === "" || /html|xml|xsl|svg|wml|multipart/.test(type));
 }
 
+// The headers of an answer the engine below hands over, as a flat list of names and values.
+// When it had a copy and the server answered "unchanged" (304), its list as received holds
+// only that answer's headers, while its parsed ones are still the copy's (type, length): what
+// only the parsed ones hold is added. The list keeps a header the server repeated as it came.
+export function storedHeaders(rawHeaders, parsedHeaders) {
+    const present = new Set();
+    for (let index = 0; index < rawHeaders.length; index += 2) present.add(String(rawHeaders[index]).toLowerCase());
+    const added = [];
+    for (const [name, value] of Object.entries(parsedHeaders ?? {})) {
+        if (present.has(name.toLowerCase())) continue;
+        for (const each of Array.isArray(value) ? value : [value]) added.push(name, String(each));
+    }
+    return [...rawHeaders, ...added];
+}
+
 // Headers of a server's answer, as the page gets them. Under /api/ a Satellite's files are
 // served beside its data, so nothing there may run with the page's reach: code comes back as
 // plain text (a download still saves it, a script tag or an import refuses it), an active

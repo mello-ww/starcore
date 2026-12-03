@@ -282,6 +282,21 @@ async function run() {
         equal(await js("getComputedStyle(document.body).color"), "rgb(4, 5, 6)", "the style sheet's colour");
     });
 
+    // The second time a file is asked, the network stack below has a copy and the server
+    // answers "unchanged" (304) with no type of its own; the page must still get the copy's.
+    await check("5a. a file the server answers as unchanged keeps its type, and a module of it still loads", async () => {
+        const result = await js(`(async () => {
+            const first = await fetch('/ui/justified.js?again');
+            await first.text();
+            const second = await fetch('/ui/justified.js?again');
+            const text = await second.text();
+            let imported = 'resolved';
+            try { await import('/ui/justified.js?again'); } catch (error) { imported = String(error); }
+            return [first.headers.get('content-type'), second.headers.get('content-type'), text.length > 0, imported];
+        })()`);
+        equal(result, ["text/javascript; charset=utf-8", "text/javascript; charset=utf-8", true, "resolved"], "the file asked again");
+    });
+
     await check("6. nothing under /api/ runs as script or style", async () => {
         const result = await js(`(async () => {
             let imported = 'resolved';

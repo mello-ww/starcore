@@ -11,7 +11,7 @@ import tls from "node:tls";
 
 import { net } from "electron";
 
-import { redirectAllowed, upstreamUrl } from "../core/relay-rules.js";
+import { redirectAllowed, storedHeaders, upstreamUrl } from "../core/relay-rules.js";
 
 const NO_BODY = new Set([204, 205, 304]);
 const MAX_REDIRECTS = 5;
@@ -110,7 +110,9 @@ function ask({ ses, url, origin, method, headers, signal }) {
         });
         request.on("response", (response) => {
             try {
-                resolve(answer(method, response.statusCode, response.rawHeaders, response, () => request.abort()));
+                // a copy the server called unchanged keeps its own type and length
+                const headers = storedHeaders(response.rawHeaders, response.headers);
+                resolve(answer(method, response.statusCode, headers, response, () => request.abort()));
             } catch {
                 request.abort();
                 resolve(refusal(502, UNREACHABLE));

@@ -18,6 +18,7 @@ import {
     resourceAllowed,
     sessionChange,
     shippedFile,
+    storedHeaders,
     unseenAllowed,
     upstreamUrl,
     withDeviceName,
@@ -269,4 +270,19 @@ test("a path that only another reading would put under /api/ is refused", () => 
     for (const path of ["/apiary", "/ui/api/x.js", "/media/host.js", "/icons/a%20b.svg", "/", "/api-docs.html"]) {
         assert.deepEqual(classify("GET", path), { kind: "static" }, path);
     }
+});
+
+// A copy the network stack kept and the server called unchanged (304): the list as received
+// holds only the 304's headers, the parsed ones still the copy's type and length.
+test("an answer revalidated from the cache keeps the copy's headers, and a repeated one stays repeated", () => {
+    const raw = ["ETag", '"abc"', "Cache-Control", "no-cache", "Date", "Thu, 03 Dec 2026 21:00:00 GMT"];
+    const parsed = { etag: '"abc"', "cache-control": "no-cache", date: "Thu, 03 Dec 2026 21:00:00 GMT",
+        "content-type": "text/javascript; charset=utf-8", "content-length": "20" };
+    assert.deepEqual(storedHeaders(raw, parsed), [...raw, "content-type", "text/javascript; charset=utf-8", "content-length", "20"]);
+
+    const twice = ["Content-Type", "text/plain", "Content-Type", "text/html"];
+    assert.deepEqual(storedHeaders(twice, { "content-type": "text/plain" }), twice);
+    assert.deepEqual(storedHeaders(["X-A", "1"], { "set-cookie": ["a=1", "b=2"], "x-a": "1" }),
+        ["X-A", "1", "set-cookie", "a=1", "set-cookie", "b=2"]);
+    assert.deepEqual(storedHeaders(["X-A", "1"], undefined), ["X-A", "1"]);
 });
