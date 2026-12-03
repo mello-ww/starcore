@@ -27,12 +27,6 @@ jobs:
     defaults:
       run:
         working-directory: engine
-    # The Windows runner's own temp folder is named in its short form (RUNNER~1), which the
-    # Engine resolves to the long one: the tests' paths would differ from the Engine's. The
-    # runner's temp folder has a long name on both systems.
-    env:
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,6 +34,12 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --frozen --extra thumbnails --extra encryption
       - run: uv run python -m unittest discover -s tests -t .
+        # The Windows runner's own temp folder is named in its short form (RUNNER~1), which
+        # the Engine resolves to the long one: the tests' paths would differ from the Engine's.
+        # The runner's temp folder has a long name on both systems.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
   web:
     name: UI contract and Mission Control
