@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { COMMANDS, cleanPlayback, trustedSender } from "../src/core/bridge-rules.js";
+import { COMMANDS, cleanPlayback, onceEvery, samePlayback, trustedSender } from "../src/core/bridge-rules.js";
 
 test("only the app page's main frame is heard", () => {
     assert.equal(trustedSender({ url: "starcore://app/#/x", isMainFrame: true }), true);
@@ -35,4 +35,23 @@ test("a cut never splits a character in two", () => {
 test("the commands the shell may send to the page", () => {
     assert.deepEqual(COMMANDS, ["toggle", "next", "previous"]);
     assert.ok(Object.isFrozen(COMMANDS));
+});
+
+test("an action a page can repeat passes once per interval", () => {
+    let now = 0;
+    const gate = onceEvery(1000, () => now);
+    assert.equal(gate(), true);
+    now = 999; assert.equal(gate(), false);
+    now = 1000; assert.equal(gate(), true);
+    now = 1500; assert.equal(gate(), false);
+    now = 5000; assert.equal(gate(), true);
+});
+
+test("a report that says the same as the last one is the same", () => {
+    const report = { state: "playing", title: "t", artist: "a" };
+    assert.equal(samePlayback(report, { ...report }), true);
+    assert.equal(samePlayback(report, { ...report, state: "paused" }), false);
+    assert.equal(samePlayback(report, { ...report, title: "u" }), false);
+    assert.equal(samePlayback(null, report), false);
+    assert.equal(samePlayback(report, null), false);
 });

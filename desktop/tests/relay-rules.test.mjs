@@ -207,3 +207,30 @@ test("the shell's own mark on a request never reaches the server", () => {
     const out = outgoingHeaders([["X-StarCore-Request", "17"], ["Accept", "*/*"]], { kind: "api", pathname: "/api/x", token: null });
     assert.deepEqual(out, [["accept", "*/*"]]);
 });
+
+test("a type the engine below could read as a document is sandboxed, however it is written", () => {
+    const back = (value) => lower(incomingHeaders([["Content-Type", value]], { kind: "api" }));
+    for (const odd of ["text/plain, text/html", "text/html, text/plain", "image/png,text/html", "multipart/x-mixed-replace; boundary=x",
+        "text/xsl", "application/vnd.something+html", "text/x-html", ",", "text/vnd.wap.wml"]) {
+        assert.equal(back(odd)["content-security-policy"], "sandbox", odd);
+    }
+    for (const plain of ["image/png", "audio/flac", "video/mp4", "application/json", "text/plain; charset=utf-8", "application/pdf",
+        "application/octet-stream"]) {
+        assert.equal(back(plain)["content-security-policy"], undefined, plain);
+    }
+});
+
+test("every script type the engine below knows comes back as plain text", () => {
+    const back = (value) => lower(incomingHeaders([["Content-Type", value]], { kind: "api" }));
+    for (const code of ["text/jscript", "text/livescript", "text/x-ecmascript", "text/javascript1.5", "application/x-javascript",
+        "text/plain, text/javascript", "text/css, text/plain"]) {
+        assert.equal(back(code)["content-type"], "text/plain; charset=utf-8", code);
+    }
+});
+
+test("a Content-Type given twice counts as both", () => {
+    const back = lower(incomingHeaders([["Content-Type", "text/plain"], ["Content-Type", "text/html"]], { kind: "api" }));
+    assert.equal(back["content-security-policy"], "sandbox");
+    const code = incomingHeaders([["Content-Type", "text/plain"], ["content-type", "text/javascript"]], { kind: "api" });
+    assert.deepEqual(code.filter(([name]) => name.toLowerCase() === "content-type"), [["content-type", "text/plain; charset=utf-8"]]);
+});

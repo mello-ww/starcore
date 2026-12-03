@@ -51,7 +51,7 @@ other path is a static file, `GET` and `HEAD` only.
 | --- | --- |
 | The session | Taken from the `starcore_session` cookie of the server's sign-in or first-setup answer, held by the shell (encrypted on disk with the system's facility, DPAPI on Windows, or in memory only where there is none), sent as `Authorization: Bearer` on `/api/` requests except sign-in and first setup, forgotten at sign-out or when the server clears the cookie. The page never sees it. |
 | Going out | The page's `Cookie`, `Origin`, `Referer`, any `Authorization` it set and the shell's own headers are dropped, with what describes one connection. The sign-in request gains `device_name: "Desktop app"`. |
-| Coming back | `Set-Cookie` is dropped. Under `/api/`, code (JavaScript, CSS) comes back as plain text, every answer carries `X-Content-Type-Options: nosniff`, and an active document (HTML, SVG, XML) or an answer without a type gets `Content-Security-Policy: sandbox`. |
+| Coming back | `Set-Cookie` is dropped. Under `/api/`, code (JavaScript, CSS) comes back as plain text, every answer carries `X-Content-Type-Options: nosniff`, and an answer that could open as a document able to run script gets `Content-Security-Policy: sandbox`: HTML, XML and what derives from them, SVG, a multipart stream, no type, or a list of types (every type named counts, a header given twice too). |
 | Script and style under `/api/` | Refused, whatever their type: a request under `/api/` whose use is a script, a worker or a style sheet never leaves the app. A Satellite's files can be read, shown as an image, a media or a document, and saved. |
 | Redirects | Followed only while they stay on the server, five at most; a redirect of a request that carries a body is an error (502). |
 | Bodies | The server reads a body by its `Content-Length`. The page declares a file's length in `X-StarCore-Body-Length` (and an id in `X-StarCore-Transfer` for its progress); a body without a declared length is read up to 1 MB to learn it and refused beyond (413). A body shorter or longer than declared ends the request (502). Bodies are streamed in pieces of 256 KB, never held whole. |
@@ -70,7 +70,7 @@ itself, at the top of its window; a file window and the servers page never have 
 | `reportPlayback({ state, title, artist })` | What plays, for the notification area icon. The shell strips line breaks, control and reordering characters and caps each text at 200 characters. |
 | `onPlaybackCommand(listener)` | The icon's commands: `"toggle"`, `"next"`, `"previous"`. |
 | `onTransferProgress(id, listener)` | An upload's progress, `{ sent, total }`, at most every 100 ms and once at the end, sent only to the window that made the request. |
-| `showServers()` | Shows the servers page. |
+| `showServers()` | Shows the servers page, at most once a second. |
 | `openInBrowser(route)` | Opens this server in the system's browser at one of Mission Control's routes (`#/...`). The page gives a route, never an address; at most once every two seconds. |
 
 Every message is checked in the main process before anything else: it must come from the app
@@ -82,7 +82,8 @@ page's main frame, in an app window. The servers page has its own bridge
 - The app window only ever shows `starcore://app/` (Mission Control routes by hash). A file
   opened from it ("Open" on a file) gets a window of its own, of the same partition, with no
   bridge, no handle on the app window and no way to navigate. A link to another site goes to
-  the system's browser (`http` and `https` only); anything else opens nothing. A window the
+  the system's browser (`http` and `https` only, at most once a second per window); anything
+  else opens nothing. A window the
   shell did not open is closed.
 - **No Satellite code with native reach.** A Satellite's own page (`page.js`) never runs in the
   app. A Satellite that has only its own page shows a notice, "Not available in the desktop app",
@@ -118,6 +119,11 @@ with `--devtools`.
 - The page has no Content-Security-Policy of its own (the Engine sends none for Mission Control).
 - `safeStorage`'s synchronous calls the shell uses are deprecated in Electron 45 in favour of
   asynchronous ones.
+
+## Security review
+
+A first pass is in the design's "Security review" (`docs/project/desktop-design.md`); the full
+review is still to do.
 
 ## Measurements
 

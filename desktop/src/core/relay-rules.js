@@ -79,15 +79,22 @@ function essence(contentType) {
     return String(contentType ?? "").split(";")[0].trim().toLowerCase();
 }
 
-// A type the page would run as a script or apply as a style sheet.
-function isCode(type) {
-    return type.includes("javascript") || type.includes("ecmascript") || type === "text/css";
+// Every type a Content-Type names: a header the server repeated reaches here as one list, and
+// the engine below may take any of its parts.
+function typeParts(contentType) {
+    return String(contentType ?? "").split(",").map((part) => essence(part));
 }
 
-// A type that opens as a document able to run script in the page's origin.
-function isActiveDocument(type) {
-    return type === "text/html" || type === "application/xhtml+xml" || type === "image/svg+xml"
-        || type.endsWith("/xml") || type.endsWith("+xml");
+// A type the page would run as a script or apply as a style sheet.
+function isCode(types) {
+    return types.some((type) => /javascript|ecmascript|jscript|livescript/.test(type) || type === "text/css");
+}
+
+// A type that could open as a document able to run script in the page's origin: HTML, XML and
+// what derives from them, SVG, a multipart stream (each part its own document), no type at
+// all, or a list of types. Images, media, JSON, plain text and PDF are not.
+function isActiveDocument(types) {
+    return types.length !== 1 || types.some((type) => type === "" || /html|xml|xsl|svg|wml|multipart/.test(type));
 }
 
 // Headers of a server's answer, as the page gets them. Under /api/ a Satellite's files are
@@ -98,7 +105,7 @@ export function incomingHeaders(headers, { kind }) {
     const encoding = essence(header(headers, "content-encoding"));
     const decoded = encoding !== "" && encoding !== "identity";
     const api = kind === "api";
-    const type = essence(header(headers, "content-type"));
+    const types = typeParts(headers.filter(([name]) => name.toLowerCase() === "content-type").map(([, value]) => value).join(","));
     const back = [];
     for (const [name, value] of headers) {
         const key = name.toLowerCase();
@@ -106,13 +113,13 @@ export function incomingHeaders(headers, { kind }) {
         // the body reaches the page unpacked, so its packed form's length would cut it short
         if (decoded && (key === "content-encoding" || key === "content-length")) continue;
         if (api && key === "x-content-type-options") continue;
-        if (api && key === "content-type" && isCode(type)) continue;
+        if (api && key === "content-type" && isCode(types)) continue;
         back.push([name, value]);
     }
     if (api) {
-        if (isCode(type)) back.push(["content-type", "text/plain; charset=utf-8"]);
+        if (isCode(types)) back.push(["content-type", "text/plain; charset=utf-8"]);
         back.push(["x-content-type-options", "nosniff"]);
-        if (type === "" || isActiveDocument(type)) back.push(["content-security-policy", "sandbox"]);
+        if (isActiveDocument(types)) back.push(["content-security-policy", "sandbox"]);
     }
     return back;
 }

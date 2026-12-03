@@ -721,6 +721,66 @@ async function run() {
         await until("the window to show", () => win.isVisible(), 3000);
     });
 
+    await check("18d. a hostile page reaches nothing it should not", async () => {
+        // documents under /api/, whatever type they claim, never run script with the page's origin
+        for (const type of ["text/html", "text/plain, text/html", "TEXT/HTML", "", "multipart/x-mixed-replace; boundary=x", "image/svg+xml"]) {
+            const before = windows().length;
+            await js(`window.open('/api/typed?type=${encodeURIComponent(type)}'); null`);
+            // a type the engine below does not show is saved instead, and its window closes itself
+            const opened = await until("the file window", () => windows().find((window) => window !== win && !window.webContents.isLoading()), 3000)
+                .catch(() => null);
+            if (!opened) continue;
+            await sleep(300);
+            if (opened.isDestroyed()) continue;
+            const ran = await js("[document.title, window.ranTyped === true, typeof window.starcoreHost]", opened).catch(() => "no script runs here");
+            truthy(ran === "no script runs here" || (ran[1] === false && ran[2] === "undefined"), `script ran for type "${type}": ${JSON.stringify(ran)}`);
+            opened.destroy();
+            await until("the file window to go", () => windows().length === before, 3000);
+        }
+        // an iframe of a document under /api/ is sandboxed: it cannot reach the page or its bridge
+        const framed = await js(`new Promise((done) => {
+            const frame = document.createElement('iframe');
+            frame.src = '/api/typed?type=text/html';
+            frame.onload = () => {
+                let reach;
+                try { reach = typeof frame.contentWindow.parent.starcoreHost + '/' + frame.contentDocument; } catch (error) { reach = 'blocked'; }
+                frame.remove();
+                done(reach);
+            };
+            document.body.append(frame);
+        })`);
+        truthy(framed === "blocked" || framed.endsWith("/null"), `the framed document was reachable: ${framed}`);
+        // the relay never asks another address, whatever the path looks like
+        const before = record.requests.length;
+        const tries = await js(`Promise.all(['//example.invalid/api/ping', '/api/..%2f..%2fapp.js', 'starcore://elsewhere/api/ping',
+            '/api/ping?x=1#y', 'starcore://shell/servers.html'].map((path) => fetch(path).then((r) => r.status, () => 'refused')))`);
+        truthy(tries.every((status) => status === "refused" || status === 404 || status === 400 || status === 401 || status === 200), `odd paths: ${tries}`);
+        truthy(record.requests.slice(before).every((request) => !request.path.includes("example.invalid")), "a request went elsewhere");
+        // malformed and repeated bridge calls: dropped, and the app keeps answering
+        const externalBefore = external.length;
+        await js(`(() => {
+            const host = window.starcoreHost;
+            for (const value of [5, null, 'playing', { state: {} }, { state: 'playing', title: 'x'.repeat(100000) }]) host.reportPlayback(value);
+            for (const route of [{}, 'javascript:alert(1)', 'ms-settings:', 'file:///C:/', '#/a'.repeat(200), 'https://elsewhere.test/']) host.openInBrowser(route);
+            host.onTransferProgress(null, null);
+            host.onPlaybackCommand('not a function');
+            for (let index = 0; index < 3000; index += 1) host.reportPlayback({ state: index % 2 ? 'playing' : 'paused', title: 'flood', artist: '' });
+            for (let index = 0; index < 50; index += 1) host.showServers();
+            for (let index = 0; index < 20; index += 1) window.open('https://example.invalid/flood/' + index);
+            window.open('ms-settings:');
+            host.reportPlayback({ state: 'none' });
+        })(); null`);
+        const started = Date.now();
+        equal(await js("1 + 1"), 2, "the page after the flood");
+        truthy(Date.now() - started < 3000, "the app was slow to answer after the flood");
+        await sleep(500);
+        equal(external.slice(externalBefore), ["https://example.invalid/flood/0"], "what reached the system's browser");
+        const shells = windows().filter((window) => window.webContents.getURL().startsWith("starcore://shell/"));
+        equal(shells.length, 1, "servers windows after fifty asks");
+        for (const window of shells) window.destroy();
+        truthy(tooltips.every((tooltip) => tooltip.length <= 127), "a tooltip over the system's limit");
+    });
+
     await check("18. sign-out forgets the token", async () => {
         equal(await js("fetch('/api/auth/logout', { method: 'POST' }).then((r) => r.status)"), 200, "sign-out");
         equal(await js("fetch('/api/ping').then((r) => r.status)"), 401, "ping after sign-out");

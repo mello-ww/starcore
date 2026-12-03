@@ -32,3 +32,21 @@ export function cleanPlayback(value) {
     if (title === null || artist === null) return null;
     return { state: value.state, title, artist };
 }
+
+// For what a page can ask again and again (open the system's browser, show the servers page):
+// a gate that lets it through at most once per interval.
+export function onceEvery(intervalMs, now = Date.now) {
+    let last = -Infinity;
+    return () => {
+        const at = now();
+        if (at - last < intervalMs) return false;
+        last = at;
+        return true;
+    };
+}
+
+// Whether two cleaned playback reports say the same: the icon is only redrawn for a change.
+export function samePlayback(one, other) {
+    if (!one || !other) return false;
+    return one.state === other.state && one.title === other.title && one.artist === other.artist;
+}

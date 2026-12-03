@@ -131,6 +131,11 @@ export function startStandIn({ token = TOKEN, webClient = false } = {}) {
             res.writeHead(200, { "Content-Type": "application/javascript" });
             return res.end("window.ranClassicFromApi = true;");
         }
+        // a body of script served with whatever type the request names, for the checks on odd types
+        if (url.pathname === "/api/typed") {
+            res.writeHead(200, { "Content-Type": url.searchParams.get("type") ?? "" });
+            return res.end("<!doctype html><title>typed</title><script>document.title = 'ran'; window.ranTyped = true;</script>");
+        }
         if (url.pathname === "/api/style.css") {
             res.writeHead(200, { "Content-Type": "text/css; charset=utf-8" });
             return res.end("body { outline: 7px solid rgb(1, 2, 3); }");

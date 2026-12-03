@@ -10,6 +10,7 @@ import { BrowserWindow, app, dialog, session, shell, webContents } from "electro
 
 import { activeServer, partitionFor } from "../core/servers.js";
 import { closeAction } from "../core/tray-model.js";
+import { onceEvery, samePlayback } from "../core/bridge-rules.js";
 import { APP_URL, SERVERS_URL, fileSystemAllowed, mayNavigate, openDecision, permissionAllowed } from "../core/window-policy.js";
 import { serveBridge } from "./bridge.js";
 import { handleFor } from "./scheme.js";
@@ -27,6 +28,9 @@ const BACKGROUND = "#101114";
 const SECURE = { contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, webSecurity: true, spellcheck: false };
 
 const kinds = new WeakMap();
+// a link to another site opens the system's browser at most once a second per window
+const EXTERNAL_INTERVAL_MS = 1000;
+const externalGates = new WeakMap();
 const partitions = new Map();
 
 let deps = null;
@@ -72,7 +76,10 @@ function guard(_event, contents) {
         if (kinds.get(contents) === "app") {
             const decision = openDecision(url);
             if (decision.action === "file") openFileWindow(BrowserWindow.fromWebContents(contents), decision.url);
-            else if (decision.action === "external") shell.openExternal(decision.url).catch(() => {});
+            else if (decision.action === "external") {
+                if (!externalGates.has(contents)) externalGates.set(contents, onceEvery(EXTERNAL_INTERVAL_MS));
+                if (externalGates.get(contents)()) shell.openExternal(decision.url).catch(() => {});
+            }
         }
         return { action: "deny" };
     });
@@ -199,6 +206,7 @@ function trayCommand(id) {
 // A playback report the bridge accepted: only the app window's counts.
 function heardPlayback(contents, report) {
     if (!appWindow || appWindow.isDestroyed() || appWindow.webContents !== contents) return;
+    if (samePlayback(playback, report)) return;
     playback = report;
     updateTray();
 }

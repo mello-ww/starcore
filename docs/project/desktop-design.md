@@ -352,3 +352,49 @@ sessions.
   host, with the web's client capabilities.
 - `CLAUDE.md` and `AGENTS.md`: the new folder, its checks, and "no Satellite code with native
   reach" among the architectural rules.
+
+## Security review (2026-12-03, first pass)
+
+A first pass, made on Opus 5.5 at the end of the build, against the security table above; the
+review the plan asks for (on Fable 5.2, as every security review of this project) is still to
+do, and should read this section as a list of what to check again, not as its result. It covers
+the development build: the installer and its fuses are not built yet.
+
+**What was tried**, each from the page of a hostile stand-in server in the end-to-end run
+(`desktop/tests/e2e/run.mjs`, checks 3, 6, 12 to 14, 18d) and by reading the code:
+
+| Attack | Outcome |
+| --- | --- |
+| Reach the bridge from a document under `/api/`: in a file window, in an iframe of the page | No bridge in a file window; a document under `/api/` that could run script is sandboxed, so it has no script and an opaque origin; the iframe cannot reach the page. |
+| Run script or style from `/api/`: a module, a classic script, a worker, a style sheet, every script type (`text/jscript`, `text/livescript`, odd case, two `Content-Type` headers) | Refused by resource type before the request leaves; code types come back as plain text anyway. |
+| Make a document under `/api/` run script by its type: `text/plain, text/html`, a type given twice, `multipart/x-mixed-replace`, no type, SVG | **Found**: a list of types, or a type given twice (which the engine below joins into one list), or a multipart stream escaped the sandbox, whose check read only the first type. **Fixed**: every type named counts, a list is always sandboxed, and anything with `html`, `xml`, `xsl`, `svg`, `wml` or `multipart` in it is too (relay-rules tests "a type the engine below could read as a document is sandboxed, however it is written", "a Content-Type given twice counts as both"). |
+| Make the relay talk to another origin: a redirect elsewhere, a `//host` path, an absolute URL as the path, a `Host` header, another host on the scheme | Redirects followed only on the server; the path is appended to the server's origin and refused if the address parser would rewrite it; `Host` is dropped; any host but `app` is a 404. |
+| Read the token: response headers, `document.cookie`, error text, progress events, `tokens.json` | Not found anywhere the page reads; on disk it is encrypted with DPAPI. |
+| Leave `starcore://app/`: a navigation to a file, to another site, to the servers page, a redirect of the page | Refused; the page's own requests never see a redirect. |
+| Malformed bridge messages: wrong types, 100,000-character strings, routes that are addresses or other schemes | Dropped or cleaned; **found**: a route that was not text was sent as `""`, which opened the server's home in the browser. **Fixed** in the preload: nothing is sent. |
+| A flood: 3,000 playback reports, 50 asks for the servers page, 20 links to another site at once | **Found**: each link and each ask acted (a desktop full of browser tabs, a window taking the focus again and again), and every report rebuilt the icon's menu. **Fixed**: a link to another site opens the browser at most once a second per window, the servers page shows at most once a second and the browser button once every two seconds per page, and the icon is only redrawn for a change (bridge-rules tests "an action a page can repeat passes once per interval", "a report that says the same as the last one is the same"; end-to-end check 18d). |
+| Open `file:`, `ms-settings:`, `javascript:`, `data:` or `starcore://shell/` through `window.open` or the browser button | Nothing opens. |
+
+**What holds** besides: no listening socket in any of the app's processes; no protocol
+registered with the system; every window sandboxed with context isolation, no Node, no
+`webview`; a window the shell did not open is closed; permissions refused but the clipboard
+write, full screen and writing the one file chosen in the save dialog; certificates checked on
+every path with no way round; no client certificate offered on its own; the shell's pages under
+a strict Content-Security-Policy.
+
+**Accepted, and why:**
+
+- A program running as the same Windows user can read the token (DPAPI protects it from other
+  users and from a copied disk, not from that user's programs), start the app with
+  `--devtools`, or change its files: the same as a browser's profile.
+- The server's own Mission Control runs with the bridge: it is the server the owner added and
+  signs in to, and the bridge is built for a hostile page (no path, program or address, every
+  message checked).
+- A Satellite route that echoes the request's `Authorization` header back would show the token
+  to the page, as one that echoed the `Cookie` header would in a browser. The Engine has none.
+- The installer is not signed; until it is, Windows warns at install.
+- Uploads do not use the system's proxy.
+
+**Still to check** in the full review: the installed executable's fuses and archive integrity,
+the save dialog's file permission end to end, an `https` server with a certificate from the
+system's store, and the shell's requests to the server while the page is a file window.

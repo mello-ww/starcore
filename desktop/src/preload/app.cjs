@@ -76,7 +76,7 @@ if (isAppPage) {
             ipcRenderer.send("host:show-servers");
         },
         openInBrowser(route) {
-            ipcRenderer.send("host:open-in-browser", typeof route === "string" ? route.slice(0, 400) : "");
+            if (typeof route === "string") ipcRenderer.send("host:open-in-browser", route.slice(0, 400));
         },
     });
 }
