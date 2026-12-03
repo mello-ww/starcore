@@ -543,10 +543,10 @@ API and keeps music playing with the window closed. Design, plan and reference:
       dialog); file windows and save dialogs have a limit; a reload keeps to the app page; a
       path in disguise is refused; the installer packs no elevation helper. The system's file
       dialogs are checked for real by `tests/e2e/save.mjs`.
-- [ ] Left open by the review: Electron 45.6.1 (out the day of the review; the app is built on
-      45.6.0), to take before an installer is given out; a server over `https` with a
-      certificate from the system's store, end to end (it needs a test certificate in the
-      user's store).
+- [x] Electron 45.6.1, out the day of the review, taken the same day; every run passed again on
+      it (rules, `npm run e2e`, `save.mjs`, `fit.mjs`, the installer with `installed.mjs`).
+- [ ] Left open by the review: a server over `https` with a certificate from the system's
+      store, end to end (it needs a test certificate in the user's store).
 - [ ] By hand, on the owner's machine: frame pacing in Edge beside the app's
       (`node tests/e2e/frames.mjs --edge` with Edge's window in front) and the viewer scenario
       on a server with photos; ten minutes of music with the window closed; the keyboard's media

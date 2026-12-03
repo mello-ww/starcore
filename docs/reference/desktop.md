@@ -182,7 +182,7 @@ development build against an isolated Engine:
 | Music with the window closed (isolated Engine, three tones of 35 s) | two track changes, the icon followed each; Pause, Play, Next, Previous from its menu |
 | Listening sockets of the running app | none (TCP or UDP), over its four processes |
 
-The installer (2026-12-03, electron-builder 26.18.0, Electron 45.6.0): 116 MB, installed for the
+The installer (2026-12-03, electron-builder 26.18.0, Electron 45.6.1): 116 MB, installed for the
 signed-in user without elevation; the archive holds the shell's `src/`, `assets/` and
 `package.json`, and the 62 files of Mission Control (its tests left out) lie beside it.
 `tests/e2e/installed.mjs` against the installed app: every check ok, the three controls

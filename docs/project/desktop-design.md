@@ -492,7 +492,8 @@ answered for real (`desktop/tests/e2e/save.mjs`), and the installed app from out
   Checked instead: a certificate no store knows is refused on both paths, and the path that
   sends bodies does read the system's store (94 authorities found on the review's machine).
 - Electron 45.6.1 came out on the day of the review (Chromium 156.0.8078.129, fixes brought
-  back from upstream); the app is built on 45.6.0. Take it before an installer is given out:
-  a download, then the three runs again.
+  back from upstream). The app moved to it the same day and every run passed again on it: the
+  rules' tests, `npm run e2e`, `save.mjs`, `fit.mjs` at 1280x400, and the installer built,
+  installed, checked with `installed.mjs` and uninstalled.
 - What only a person can judge stays in `remaining-work.md`, section 12: frame pacing beside
   Edge, ten minutes of music with the window closed, the keyboard's media keys.
