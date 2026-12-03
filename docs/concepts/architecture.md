@@ -32,6 +32,14 @@ later) - a separate application that speaks to the Engine's existing public API 
 Mission Control does, over the same `/api/...` endpoints and the same session system, rather than
 a second backend of its own. See `mobile/README.md`.
 
+### Desktop
+
+`desktop/` is StarCore's desktop app (Windows): Mission Control in a native shell. It is not a
+third renderer: it shows the web client of a server at an address of its own, holds the
+session itself, and relays the page's requests to that server. It claims the web client's
+capabilities, and runs no Satellite's own page. See
+[docs/reference/desktop.md](../reference/desktop.md).
+
 Audio plays through one host per client (`media.audio`), which plays content any Satellite
 provides through `audio.library`. See [docs/reference/media-audio.md](../reference/media-audio.md).
 
@@ -81,6 +89,7 @@ flowchart TB
 subgraph Clients
     MC["Mission Control"]
     Mobile["Mobile app"]
+    Desktop["Desktop app (Mission Control in a shell)"]
     CLI["CLI"]
     Third["Third-party Applications"]
 end
@@ -103,6 +112,7 @@ end
 
 MC --> Engine
 Mobile --> Engine
+Desktop --> Engine
 CLI --> Engine
 Third --> Engine
 

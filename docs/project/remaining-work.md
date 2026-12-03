@@ -515,6 +515,33 @@ design and the plan: [`video-versions-design.md`](video-versions-design.md),
   - the disk limit keeps the most recent stretch that fits: one very long recent recording
     that does not fit leaves every older video without versions.
 
+## 12. The desktop app (asked on 2026-12-02)
+
+A third client for Windows: Mission Control in a native shell that holds the session, relays the
+API and keeps music playing with the window closed. Design, plan and reference:
+[`desktop-design.md`](desktop-design.md), [`desktop-plan.md`](desktop-plan.md),
+[`../reference/desktop.md`](../reference/desktop.md).
+
+- [x] D1, the shell: the `starcore` scheme and its relay, one server at a time with its own
+      partition, the session held by the shell, the window policy, the servers page.
+- [x] D2, the host in Mission Control: `ui/host.js`, uploads that declare their length and take
+      their progress from the shell (2 GB checked), a Satellite's own page replaced by a notice,
+      the servers button.
+- [x] D3, music with the window closed: the player reports to the shell, the notification area
+      icon, closing hides the window while audio plays.
+- [ ] D4, the installer: `electron-builder.yml` is written; the builder's download waits for the
+      owner, then `npm run dist`, the installed executable's fuse check
+      (`"<exe>" -e "process.exit(7)"` must not exit with 7) and `npm run e2e` against it.
+- [ ] The security review of the finished app (as for every piece that touched sessions).
+- [ ] By hand, on the owner's machine: frame pacing in Edge beside the app's
+      (`node tests/e2e/frames.mjs --edge` with Edge's window in front) and the viewer scenario
+      on a server with photos; ten minutes of music with the window closed; the keyboard's media
+      keys; a download saved through the system's dialog (the app allows writing the one file
+      chosen there, which no automated run could choose); a server over `https`.
+- [ ] Follow-ups: `safeStorage`'s synchronous calls are deprecated in Electron 45 (move to the
+      asynchronous ones); the session opened by first setup has no device name (the Engine's
+      setup route takes none).
+
 ## Outside this migration
 
 Tracked in [`roadmap.md`](roadmap.md), not here: what has not been verified (the Python tests

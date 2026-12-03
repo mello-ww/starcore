@@ -1,7 +1,9 @@
 # Design: the desktop app, Mission Control in a native shell
 
-Status: **approved** by the owner (2026-12-02), not built yet; the plan is
-`docs/project/desktop-plan.md`. This is D0, the design and its security model. A new client
+Status: **approved** by the owner (2026-12-02), **built** (2026-12-03) except the installer,
+which is described but not built yet (its download waits for the owner's approval), and its
+security review. The plan is `docs/project/desktop-plan.md`; the reference is
+`docs/reference/desktop.md`. This is D0, the design and its security model. A new client
 folder (`desktop/`), small generic additions to Mission Control, no Engine change, no UI
 contract change.
 

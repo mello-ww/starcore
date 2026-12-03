@@ -132,6 +132,18 @@ address, `localhost` or `host:port`.
 | Mission Control scripts | `node --check` on every tracked `.js` outside `mobile/` |
 | Android | `cd mobile && npx tsc --noEmit && npx jest && npx eslint src __tests__` |
 | APK | `build-release.ps1`, then install it on a device or emulator |
+| Desktop app | `node --test desktop/tests/*.test.mjs`, then `cd desktop && npm run e2e` |
+| Desktop installer | `cd desktop && npm run dist`, then install it and run the app against a test server |
+
+## The desktop app in a release
+
+The desktop installer (`desktop/dist/StarCore Setup <version>.exe`, see
+`docs/reference/desktop.md`) is built from the release tag beside the APK, from `desktop/`
+whose `package.json` version equals `VERSION`, and attached to the GitHub release with its
+checksum. Before building, take the current stable Electron: compare the pinned version in
+`desktop/package.json` with the latest stable release and its security advisories, move the
+pin if it is behind, and run the desktop checks again. The pre-release audit checks it, as it
+checks the Android app's dependencies.
 
 ## Updating the Linux server
 

@@ -3,6 +3,21 @@
 All notable changes to StarCore. Versions follow [semver](https://semver.org/); the version
 itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
+## Unreleased
+
+### Added
+
+- The desktop app (Windows), `desktop/`: Mission Control in a native shell
+  (`docs/reference/desktop.md`). The page lives at an address of the app's own and its files
+  come from the server, or from a copy shipped in the app while the server is away; the shell
+  holds each server's session (encrypted on disk) and relays the API, so the page never sees
+  it. Several servers, each with its own storage. Uploads stream with their length and their
+  progress, whatever their size. No Satellite's own page runs in the app: one that has only its
+  own page shows a notice with a button to the browser. Closing the window while music plays
+  keeps it playing, with an icon in the notification area. The installer is not built yet.
+- Mission Control: `ui/host.js`, how the web client finds a host that shows it; inert in a
+  browser.
+
 ## 0.2.0 - 2026-12-02
 
 Add-on Satellites installed from a zip, home screen widgets on Android, Photos in justified rows

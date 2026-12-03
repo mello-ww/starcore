@@ -26,6 +26,10 @@ each step until then are in this file's history (`git log -p docs/project/roadma
   both clients, installed or updated from a `.zip` (dropped there, or sent from the Satellites
   page by the administrator) at the next start, its settings and data apart from its code
   (`docs/satellites/README.md`, "Add-ons"; the design: `docs/project/addons-design.md`).
+- **The desktop app** (since 0.2.0, not released yet): Mission Control in a native shell for
+  Windows, `desktop/` (`docs/reference/desktop.md`). It holds the session, relays the API,
+  streams uploads with their progress, runs no Satellite's own page, and keeps music playing
+  with the window closed. Its installer is described but not built yet.
 - 0.2.0 was released after its own pre-release audit (2026-12-02, below), as 0.1.0 was. What is still open is in
   `docs/project/remaining-work.md` and the sections below: verification on a physical phone and on
   Linux.
@@ -44,6 +48,9 @@ each step until then are in this file's history (`git log -p docs/project/roadma
 - Linux and macOS hosts for Locked Folder encryption; a real power cut, full disk or Windows
   password reset (simulated only).
 - iOS, which doesn't exist yet.
+- The desktop app (`docs/reference/desktop.md`), checked on the development build only: the
+  installer is not built yet, and frame pacing beside Edge, ten minutes of music with the window
+  closed, media keys, the system's save dialog and an `https` server are still to check by hand.
 - Add-ons, checked on Windows only (tests, an isolated demo on the web and the emulator):
   installing one on the Linux service (the service account's rights on `addons/`, a link at an
   add-on's folder there), "Install add-on" on a physical phone, and an add-on installed from a

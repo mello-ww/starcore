@@ -51,6 +51,10 @@ File Explorer's document, a preview until F6, is now its only interface on both 
 implementations are the behavioural reference for the capabilities still to come, not code
 to be thrown away.
 
+The desktop app (`docs/reference/desktop.md`) is not a renderer of its own: it is Mission
+Control's renderer in a host, with exactly the web client's capabilities, so nothing here
+changes for it.
+
 ## Two kinds of capability
 
 **Client capabilities** are what a client can do on its device beyond drawing blocks: native

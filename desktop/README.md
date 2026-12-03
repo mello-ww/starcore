@@ -5,8 +5,9 @@ server at its own address (`starcore://app/`), holds the session itself, and rel
 requests to the server. It is not a third renderer: it draws nothing of its own and claims the
 web client's capabilities.
 
-The design is `docs/project/desktop-design.md`; the plan it is built from is
-`docs/project/desktop-plan.md`. The app is not released yet.
+How it works, its rules and its measurements: `docs/reference/desktop.md`. The design is
+`docs/project/desktop-design.md`; the plan it is built from is `docs/project/desktop-plan.md`.
+The app is not released yet.
 
 ## Layout
 
