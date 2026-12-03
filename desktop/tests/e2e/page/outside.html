@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Outside</title>
+</head>
+<body>
+    <p>A page of another origin, for the shell's end-to-end run.</p>
+    <script>
+        // Framed by the app page, this page asks the app's own address for things in every way
+        // a page of another origin can, tells its parent what came back, then sends a form there.
+        (async () => {
+            const target = new URLSearchParams(location.search).get("target");
+            const tried = {};
+            const attempt = async (name, run) => {
+                try {
+                    tried[name] = await run();
+                } catch (error) {
+                    tried[name] = `refused: ${error.name}`;
+                }
+            };
+            await attempt("get", () => fetch(`${target}?from=outside-get`, { mode: "no-cors" }).then((answer) => answer.type));
+            await attempt("post", () => fetch(`${target}?from=outside-post`, { method: "POST", mode: "no-cors", body: "x" })
+                .then((answer) => answer.type));
+            await attempt("read", () => fetch(`${target}?from=outside-read`).then((answer) => answer.text()));
+            await attempt("image", () => new Promise((done) => {
+                const image = new Image();
+                image.onload = () => done("loaded");
+                image.onerror = () => done("error");
+                image.src = `${target}?from=outside-image`;
+            }));
+            parent.postMessage({ outside: tried }, "*");
+            const form = Object.assign(document.createElement("form"), { method: "post", action: `${target}?from=outside-form`, enctype: "text/plain" });
+            form.append(Object.assign(document.createElement("input"), { name: "x", value: "1" }));
+            document.body.append(form);
+            form.submit();
+        })();
+    </script>
+</body>
+</html>

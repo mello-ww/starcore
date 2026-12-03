@@ -534,12 +534,23 @@ API and keeps music playing with the window closed. Design, plan and reference:
       changed archive, loads from the server and falls back to its shipped copy
       (`tests/e2e/installed.mjs`, which replaces running `npm run e2e` against it: the fuses
       refuse the run's own code).
-- [ ] The security review of the finished app (as for every piece that touched sessions).
+- [x] The security review of the finished app (2026-12-03, the design's "Security review"):
+      seven things found and fixed, each with a check that failed first. The relay answers only
+      the app's own documents (the session went with any document's request inside the
+      window); a certificate error has no way round it (a switch and an environment variable
+      were two); the save dialog's file can be written, and nothing else (it could not, so a
+      download through Mission Control's queue failed, and a protected folder hung the
+      dialog); file windows and save dialogs have a limit; a reload keeps to the app page; a
+      path in disguise is refused; the installer packs no elevation helper. The system's file
+      dialogs are checked for real by `tests/e2e/save.mjs`.
+- [ ] Left open by the review: Electron 45.6.1 (out the day of the review; the app is built on
+      45.6.0), to take before an installer is given out; a server over `https` with a
+      certificate from the system's store, end to end (it needs a test certificate in the
+      user's store).
 - [ ] By hand, on the owner's machine: frame pacing in Edge beside the app's
       (`node tests/e2e/frames.mjs --edge` with Edge's window in front) and the viewer scenario
       on a server with photos; ten minutes of music with the window closed; the keyboard's media
-      keys; a download saved through the system's dialog (the app allows writing the one file
-      chosen there, which no automated run could choose); a server over `https`.
+      keys.
 - [ ] Follow-ups: `safeStorage`'s synchronous calls are deprecated in Electron 45 (move to the
       asynchronous ones); the session opened by first setup has no device name (the Engine's
       setup route takes none).

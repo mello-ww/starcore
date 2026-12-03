@@ -11,9 +11,12 @@ export const TRANSFER_HEADER = "x-starcore-transfer";
 // the number the shell knows the request by, so it can tell which one the page abandoned.
 export const REQUEST_HEADER = "x-starcore-request";
 export const SMALL_BODY_LIMIT = 1048576;
+// The origin of the app page: the only one whose documents the app's address answers.
+export const APP_ORIGIN = "starcore://app";
 
 const API_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const STATIC_METHODS = new Set(["GET", "HEAD"]);
+const READS = STATIC_METHODS;
 
 // The two requests that open a session: a token left from a session that died elsewhere must
 // not ride along with them.
@@ -45,12 +48,44 @@ function header(headers, name) {
     return found ? found[1] : undefined;
 }
 
+// A path that is not under /api/ as written, but would be once decoded or with its case
+// folded: a server or a proxy before it that reads it that way would answer from /api/ what
+// the rules here took for a static file.
+function apiInDisguise(pathname) {
+    let decoded;
+    try {
+        decoded = decodeURIComponent(pathname);
+    } catch {
+        return true;
+    }
+    return /^\/+api(\/|$)/i.test(decoded);
+}
+
 export function classify(method, pathname) {
     const verb = String(method).toUpperCase();
     if (pathname.startsWith("/api/")) {
         return API_METHODS.has(verb) ? { kind: "api" } : { kind: "refused", status: 405 };
     }
+    if (apiInDisguise(pathname)) return { kind: "refused", status: 404 };
     return STATIC_METHODS.has(verb) ? { kind: "static" } : { kind: "refused", status: 405 };
+}
+
+// Who may ask the app's address for anything. The session rides on every request the relay
+// forwards, so the relay answers only the app's own documents: the app page and what shares
+// its origin, by the origin the engine below says started the request. A request with no one
+// behind it is the shell's own (a window it loads or reloads) and only reads. Anything else
+// (a page of another site framed in the window, a document of the server that is sandboxed
+// and so has no origin of its own) is not answered at all: in a browser the session cookie
+// would not go with such a request either.
+export function askerAllowed(method, initiatorOrigin) {
+    if (initiatorOrigin === APP_ORIGIN) return true;
+    return initiatorOrigin === undefined && READS.has(String(method).toUpperCase());
+}
+
+// The engine below starts some requests without showing them to the shell's filter (a
+// download a page of the app's origin asks for): one the filter never judged can only read.
+export function unseenAllowed(method) {
+    return READS.has(String(method).toUpperCase());
 }
 
 // What the page may use an address for. Under /api/ a Satellite's files are served beside its

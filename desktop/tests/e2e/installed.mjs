@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { selfSigned } from "./certificate.mjs";
 import { startStandIn } from "./stand-in.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -167,6 +168,24 @@ async function controls() {
             await run.stop();
         }
     });
+
+    await check("control: the development Electron obeys --ignore-certificate-errors", async () => {
+        // an app that only loads the address it is given, since the shell's own code drops the switch
+        const loader = path.join(scratch, "control-loader");
+        fs.mkdirSync(loader);
+        fs.writeFileSync(path.join(loader, "package.json"), JSON.stringify({ name: "control-loader", main: "main.js" }));
+        fs.writeFileSync(path.join(loader, "main.js"), 'const { app, BrowserWindow } = require("electron");\n'
+            + "app.whenReady().then(() => new BrowserWindow({ show: false }).loadURL(process.env.STARCORE_CONTROL_URL).catch(() => {}));\n");
+        const standIn = startStandIn({ webClient: true, secure: selfSigned() });
+        const origin = await standIn.start();
+        const run = launch(devElectron, ["--ignore-certificate-errors", loader, `--user-data-dir=${profile()}`], { STARCORE_CONTROL_URL: `${origin}/` });
+        try {
+            await until("GET / on a server whose certificate no one knows", () => standIn.record.requests.some((request) => request.path === "/"), 20000);
+        } finally {
+            await run.stop();
+            await standIn.stop().catch(() => {});
+        }
+    });
 }
 
 async function fuses() {
@@ -229,12 +248,32 @@ async function shippedThenServed() {
     }
 }
 
+async function certificate() {
+    const standIn = startStandIn({ webClient: true, secure: selfSigned() });
+    const origin = await standIn.start();
+    const run = launch(installed, ["--ignore-certificate-errors", `--user-data-dir=${profile(oneServer(origin))}`]);
+    try {
+        await check("the installed app refuses a certificate the system does not know, even when started with --ignore-certificate-errors", async () => {
+            await until(`the title "${SHIPPED_TITLE}"`, () => windowTitle(run.pid) === SHIPPED_TITLE, 30000);
+            // the shell asks the server again every five seconds while its shipped copy shows
+            await sleep(7000);
+            const reached = standIn.record.requests.map((request) => `${request.method} ${request.path}`);
+            truthy(reached.length === 0, `the server was asked: ${reached.slice(0, 4).join(", ")}`);
+            truthy(windowTitle(run.pid) === SHIPPED_TITLE, "the page was loaded from the server after all");
+        });
+    } finally {
+        await run.stop();
+        await standIn.stop().catch(() => {});
+    }
+}
+
 console.log(`installed app: ${installed}`);
 try {
     await controls();
     await fuses();
     await served();
     await shippedThenServed();
+    await certificate();
 } finally {
     await sleep(1000);
     try {

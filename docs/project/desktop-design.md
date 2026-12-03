@@ -1,7 +1,7 @@
 # Design: the desktop app, Mission Control in a native shell
 
 Status: **approved** by the owner (2026-12-02), **built** (2026-12-03), the installer
-included; its full security review is still to do. The plan is `docs/project/desktop-plan.md`; the reference is
+included, and **security-reviewed** (2026-12-03, the last section). The plan is `docs/project/desktop-plan.md`; the reference is
 `docs/reference/desktop.md`. This is D0, the design and its security model. A new client
 folder (`desktop/`), small generic additions to Mission Control, no Engine change, no UI
 contract change.
@@ -191,7 +191,12 @@ counter, the installer.
 - A document under `/api/` of a type that can run script (HTML, SVG, XML) always gets
   `Content-Security-Policy: sandbox` from the relay, whether or not its route sent it.
 - A redirect to another origin is not followed. A certificate error is an error, with no way
-  round it. A plain `http://` server is allowed, as in the Android app.
+  round it: not a switch at start, not the environment. A plain `http://` server is allowed,
+  as in the Android app.
+- The relay answers only the app's own documents. The session goes with every request it
+  forwards, so a request made by anything else inside the window (a page of another site in a
+  frame, a sandboxed document of the server) never leaves the app, as a browser would not send
+  the session cookie with it. Added by the security review.
 - When the page abandons a request, the relay abandons the server's. The scheme's handler is
   never told; the partition's request events are, and the shell marks each request with a
   number of its own to know which one they mean.
@@ -258,7 +263,13 @@ The desktop host claims exactly the browser's client capabilities in this versio
 - "Open" on a file (a new tab in a browser) opens a second window of the same partition
   **without any preload script**: no bridge, no handle on the app window, navigation locked to
   that address.
-- A download asks where to save in the system's dialog. The page never names a path.
+- A download asks where to save in the system's dialog. The page never names a path. Where the
+  page itself asks for the dialog (Mission Control's download queue, which follows the
+  download and can stop it), it may write the file the dialog made and nothing else: not a
+  file picked to be opened, not a folder, not a place the system protects.
+- What a page can pile up without the person has a limit: file windows open at a time,
+  downloads waiting for their place.
+- A reload keeps a window to its address as a navigation does.
 - Web permissions are refused by default; the short list Mission Control needs today (writing
   to the clipboard, and whatever else the builder finds it uses) is allowed and written down in
   the reference document.
@@ -290,9 +301,10 @@ The desktop host claims exactly the browser's client capabilities in this versio
 | --- | --- | --- |
 | A server that is hostile or taken over | use the bridge, steal the token, leave the app's origin | the bridge has no path, program or address in it; the token never enters the page; navigation is locked |
 | An add-on Satellite | run its page module or an HTML file with the bridge | no script or stylesheet from `/api/`; active documents sandboxed; second windows have no preload |
+| A document inside the window that is not the app's (a framed page of another site, a sandboxed file) | use the owner's session through the relay | the app's address answers the app's own documents only |
 | Another program or user on the computer | call the relay, read the token | no port; the token is encrypted for the signed-in user. A program running as that same user is not defended against, as with a browser |
 | A web page in a browser | reach the app | no port, no system-wide scheme |
-| The network | read or change traffic | TLS checked on every path the relay uses when the server has it; no bypass |
+| The network | read or change traffic | TLS checked on every path the relay uses when the server has it; no bypass, by switch or by environment |
 | A dependency | run in the main process | Electron is the only runtime dependency |
 
 A security review of the finished version closes the work, as for every piece that touched
@@ -352,57 +364,135 @@ sessions.
 - `CLAUDE.md` and `AGENTS.md`: the new folder, its checks, and "no Satellite code with native
   reach" among the architectural rules.
 
-## Security review (2026-12-03, first pass)
+## Security review (2026-12-03)
 
-A first pass, made on Opus 5.5 at the end of the build, against the security table above; the
-review the plan asks for (on Fable 5.2, as every security review of this project) is still to
-do, and should read this section as a list of what to check again, not as its result. It covers
-the development build; the installed app's checks are at the end.
+The review the plan asks for, made on Fable 5.2 once the app and its installer were built. A
+first pass at the end of the build (Opus 5.5) had tried the plan's list of attacks and fixed
+three things; this review took that pass as a list of what to try again, not as a result, and
+went through the security table above one row at a time: reading the code, then attacking the
+running app from the page of a hostile stand-in server, from a page of another origin framed
+in it, and from outside the installed app.
 
-**What was tried**, each from the page of a hostile stand-in server in the end-to-end run
-(`desktop/tests/e2e/run.mjs`, checks 3, 6, 12 to 14, 18d) and by reading the code:
+Where each check lives: the rules' tests (`desktop/tests/*.test.mjs`), the end-to-end run
+(`desktop/tests/e2e/run.mjs`, checks 3, 6, 12 to 14 and 18d, 18e), the system's file dialogs
+answered for real (`desktop/tests/e2e/save.mjs`), and the installed app from outside
+(`desktop/tests/e2e/installed.mjs`). Every fix below has a check that failed before it.
+
+### What was tried
 
 | Attack | Outcome |
 | --- | --- |
-| Reach the bridge from a document under `/api/`: in a file window, in an iframe of the page | No bridge in a file window; a document under `/api/` that could run script is sandboxed, so it has no script and an opaque origin; the iframe cannot reach the page. |
-| Run script or style from `/api/`: a module, a classic script, a worker, a style sheet, every script type (`text/jscript`, `text/livescript`, odd case, two `Content-Type` headers) | Refused by resource type before the request leaves; code types come back as plain text anyway. |
-| Make a document under `/api/` run script by its type: `text/plain, text/html`, a type given twice, `multipart/x-mixed-replace`, no type, SVG | **Found**: a list of types, or a type given twice (which the engine below joins into one list), or a multipart stream escaped the sandbox, whose check read only the first type. **Fixed**: every type named counts, a list is always sandboxed, and anything with `html`, `xml`, `xsl`, `svg`, `wml` or `multipart` in it is too (relay-rules tests "a type the engine below could read as a document is sandboxed, however it is written", "a Content-Type given twice counts as both"). |
-| Make the relay talk to another origin: a redirect elsewhere, a `//host` path, an absolute URL as the path, a `Host` header, another host on the scheme | Redirects followed only on the server; the path is appended to the server's origin and refused if the address parser would rewrite it; `Host` is dropped; any host but `app` is a 404. |
-| Read the token: response headers, `document.cookie`, error text, progress events, `tokens.json` | Not found anywhere the page reads; on disk it is encrypted with DPAPI. |
-| Leave `starcore://app/`: a navigation to a file, to another site, to the servers page, a redirect of the page | Refused; the page's own requests never see a redirect. |
-| Malformed bridge messages: wrong types, 100,000-character strings, routes that are addresses or other schemes | Dropped or cleaned; **found**: a route that was not text was sent as `""`, which opened the server's home in the browser. **Fixed** in the preload: nothing is sent. |
-| A flood: 3,000 playback reports, 50 asks for the servers page, 20 links to another site at once | **Found**: each link and each ask acted (a desktop full of browser tabs, a window taking the focus again and again), and every report rebuilt the icon's menu. **Fixed**: a link to another site opens the browser at most once a second per window, the servers page shows at most once a second and the browser button once every two seconds per page, and the icon is only redrawn for a change (bridge-rules tests "an action a page can repeat passes once per interval", "a report that says the same as the last one is the same"; end-to-end check 18d). |
-| Open `file:`, `ms-settings:`, `javascript:`, `data:` or `starcore://shell/` through `window.open` or the browser button | Nothing opens. |
+| Reach the bridge from a document under `/api/`: in a file window, in an iframe of the page, in the app window itself | No bridge in a file window or a frame; a document under `/api/` that could run script is sandboxed (no script, no origin of its own). **Found**: the page can give itself another address without navigating (`history.pushState`), and the shell's own reload (F5, or the reload when a server returns) then loaded that address in the app window. No bridge is given there, but the window had left the app page. **Fixed** (5 below). |
+| Run script or style from `/api/`: a module, a classic script, a worker, a shared worker, an audio and a paint worklet, `importScripts` inside a worker, `object` and `embed`, a service worker, every script type | Refused by what the address is asked for, before the request leaves; a service worker cannot be registered on the app's address at all; code types come back as plain text anyway. |
+| Make a document under `/api/` run script by its type: a list of types, a type given twice, a multipart stream, no type, SVG | Sandboxed, however the type is written (the first pass's fix holds). |
+| Make the relay talk to another origin: a redirect elsewhere, a `//host` path, an absolute URL as the path, a `Host` header, another host on the scheme | Never. **Found** (no way to use it against the Engine, which reads a path as written): a path that is only under `/api/` once decoded or with its case folded (`/%61pi/...`, `/API/...`) was taken for a static file and sent on as it was. **Fixed** (6 below). |
+| Use the session from a document that is not the app's: a page of another origin framed in the app page (`fetch`, an image, a form sent to `starcore://app/api/...`), a sandboxed document of the server (its images, its frames) | **Found**: the relay put the session on every request made in a server's partition, whoever made it, and the server could not tell (the relay drops `Origin`). In a browser the session cookie (`SameSite=Lax`) goes with none of these. **Fixed** (1 below). |
+| Read the token: response headers, `document.cookie`, error text, progress events, `tokens.json`, another server's requests | Not found anywhere a page reads; on disk it is encrypted with DPAPI; a server never sees another server's. |
+| Leave `starcore://app/`: a navigation to a file, to another site, to the servers page, to another scheme (from the page and from a frame), a redirect of the page | Refused; a scheme of another program is refused as a permission (`openExternal`) and nothing starts. |
+| Malformed bridge messages and floods: wrong types, 100,000-character strings, 3,000 playback reports, 50 asks for the servers page, 20 links at once, 30 file windows at once, bursts of downloads | Messages dropped or cleaned, links and asks held to one per interval (the first pass's fixes hold). **Found**: every `window.open` on a file made a window (30 for 30), and every burst of downloads opened up to ten of the system's save dialogs, again and again. **Fixed** (4 below). |
+| Get past a certificate error: a server whose certificate the system does not know, the app started with `--ignore-certificate-errors`, `NODE_TLS_REJECT_UNAUTHORIZED=0` in the environment | **Found**: both worked. With the switch, the page loaded from that server; with the variable, every request that carries a body (sign-in, with the password; uploads, with the session) went to it. **Fixed** (2 below). |
+| The system's file dialogs, end to end: the save dialog and what the page can do with its file afterwards, a file picked to be opened, a folder picked, a place the system protects | **Found**: writing the file the person had just chosen was refused (the permission added during the build was never asked the way it expected), so a download through Mission Control's queue failed and left an empty file; and a place the engine below protects left the page's dialog open for ever. **Fixed** (3 below). Reading a picked file or folder this way, writing into a folder, renaming the saved file: refused. |
+| Every other permission a page can ask for: reading the clipboard, notifications, location, camera and microphone, the screen, USB, HID, serial, Bluetooth, MIDI, the keyboard lock, idle detection, the list of screens, persistent storage, local fonts | Refused, each one. |
+| Leave a request running on the server: a fetch, an upload, a media element, a file window closed while its document still arrives, a download the person cancels | Each ends on the server when it ends in the app. |
+| The installed app: its fuses read from the executable, its archive listed, its sockets counted, started with `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`, `--inspect`, `--remote-debugging-port`, `--ignore-certificate-errors` | Fuses as configured; the archive holds the shell's `src/`, `assets/` and `package.json` and nothing else; no socket; none of the five obeyed. **Found**: the installer shipped the builder's elevation helper, which the app never uses. **Fixed** (7 below). |
 
-**What holds** besides: no listening socket in any of the app's processes; no protocol
-registered with the system; every window sandboxed with context isolation, no Node, no
-`webview`; a window the shell did not open is closed; permissions refused but the clipboard
-write, full screen and writing the one file chosen in the save dialog; certificates checked on
-every path with no way round; no client certificate offered on its own; the shell's pages under
-a strict Content-Security-Policy.
+### What was found and fixed
 
-**Accepted, and why:**
+1. **The session went with any document's request.** The app's address now answers only the
+   app's own documents: the shell's filter refuses a request whose origin, as the engine below
+   reports it, is not the app page's, before it leaves the app. A request with no one behind
+   it is the shell's own (a window it loads or reloads) and may only read. One path does not
+   pass the filter at all (a download asked for by a document of the app's origin): a request
+   the filter never judged may only read too, and a mark the shell did not give out counts as
+   none. Tests: relay-rules "the app's address answers the app's own documents and the shell,
+   no one else", "a request the shell's filter never saw can only read"; end-to-end check 13a.
+2. **Two ways round a certificate error.** The shell drops `--ignore-certificate-errors` and
+   `--ignore-certificate-errors-spki-list` before Chromium reads them, and the path that sends
+   bodies asks for verification outright, so the environment cannot switch it off. Tests:
+   end-to-end check 18e (an `https` stand-in with a certificate made on the spot, the switch
+   and the variable both set); the installed app's check, with its control on the development
+   Electron.
+3. **The save dialog.** The engine below asks about a file by the page's origin, with no
+   window, for each use. The rule is now: the app's origin may write a file, not a folder,
+   that was empty when first asked about. That is what the save dialog leaves (it makes the
+   file, or empties the one the person agreed to replace), and it is what tells its file from
+   a file picked to be opened or a handle kept from an earlier run: the page never writes over
+   anything. A file let through stays writable while the app runs. A protected place is
+   answered by the shell ("StarCore cannot save here.", choose another place or cancel).
+   Tests: window-policy "the app page may write the file the save dialog just made, and
+   nothing else on the disk"; `save.mjs`, seven checks, the last one Mission Control's own
+   download queue.
+4. **Windows and dialogs without end.** At most eight file windows are open at a time, and at
+   most three downloads wait for their place at a time; beyond that a request does nothing.
+   Tests: window-policy "what a page can pile up has a limit"; end-to-end check 18d.
+5. **A reload could leave the app page.** A reload now goes through the same rule as a
+   navigation: a window whose address is no longer its own is loaded at its own address.
+   Tests: window-policy "a reload keeps a window to its one address"; end-to-end check 12a.
+6. **A path in disguise.** A path that is not under `/api/` as written but would be once
+   decoded or case-folded is refused (404) instead of being sent as a static file. Test:
+   relay-rules "a path that only another reading would put under /api/ is refused".
+7. **The elevation helper** is no longer packed in the installer (`packElevateHelper: false`).
+
+### What holds
+
+- No listening socket in any of the app's processes, no protocol registered with the system,
+  one instance, and a second start passes nothing on.
+- Every window sandboxed with context isolation, no Node, no `webview`; a window the shell did
+  not open is closed; the app window and the servers window keep to their one address, a file
+  window never navigates and opens nothing.
+- The bridge: three entries and two asks, no path, program or address in any; every message
+  checked in the main process against its sender (the app page itself, top of an app window)
+  and its shape. The servers page's four calls are checked the same way, and its own page
+  loads nothing but the app's files.
+- The relay: one server per partition, the session never in a header, a body, an error or an
+  event the page reads; redirects followed on the server only, never with a body; bodies sent
+  with their length and cut at it; nothing under `/api/` as script or style; active documents
+  sandboxed.
+- The store: the list of servers checked again on every read (an id that could not name a
+  partition, an address that is no origin are left out); tokens only ever written encrypted.
+- The shipped copy: a path is decoded once and cannot step out of its folder; the two sources
+  of a load never mix.
+- The installed app: fuses closed, archive checked, nothing beside the shell in it.
+
+### Accepted, and why
 
 - A program running as the same Windows user can read the token (DPAPI protects it from other
   users and from a copied disk, not from that user's programs), start the app with
-  `--devtools`, or change its files: the same as a browser's profile.
+  `--devtools` or with another of Chromium's switches (turning off its sandbox, say), set its
+  environment, or change its files, the shipped copy of Mission Control included: the same as
+  a browser's profile. Only two kinds of switch are dropped: the debugging port, which reaches
+  other accounts, and the certificate ones, which break a rule this design gives its word on.
 - The server's own Mission Control runs with the bridge: it is the server the owner added and
-  signs in to, and the bridge is built for a hostile page (no path, program or address, every
-  message checked).
+  signs in to, and the bridge is built for a hostile page.
 - A Satellite route that echoes the request's `Authorization` header back would show the token
   to the page, as one that echoed the `Cookie` header would in a browser. The Engine has none.
-- The installer is not signed; until it is, Windows warns at install.
-- Uploads do not use the system's proxy.
+- The page can have the system's browser opened at an address of its choosing once a second,
+  and the servers page shown once a second, also while its window is hidden: the same server
+  could send a browser anywhere, and Quit ends it.
+- A document of the server that is sandboxed (an HTML file opened from a Satellite) shows
+  without the images and frames it takes from `/api/`: they are no longer the app's own
+  requests. A browser shows the same, since the session cookie does not go with them.
+- A frame can still ask for a file of the server in a window of its own (`window.open`): the
+  shell loads it, with the session, as a browser sends the cookie with a link opened in a new
+  tab. The frame gets no handle on that window and cannot read it.
+- The file the save dialog made can be written again by the page while the app runs, and a
+  file picked to be opened can be written if it was empty. Nothing is lost either way.
+- The path that sends bodies trusts Node's own list of authorities plus the system's store,
+  not the browser engine's list: an authority one of the two has dropped and the other has
+  not would be judged differently by each. It also does not use the system's proxy.
+- Removing a server forgets its session in the app; the server keeps it until it expires or
+  is revoked in the server's own list of sessions.
+- The page has no Content-Security-Policy of its own (the Engine sends none for Mission
+  Control), and the installer is not signed: until it is, Windows warns at install.
 
-**The installed app** (2026-12-03, `desktop/tests/e2e/installed.mjs`, each probe first shown to
-work on the development Electron): it never runs as plain Node, ignores `NODE_OPTIONS` and
-`--inspect`, and listens on no port; by hand, a changed byte in its archive's header stops it at
-start, and an `app` folder put in place of the archive does not run. **Found**: started with
-`--remote-debugging-port`, it opened Chromium's debugging port on the loopback address, which
-no fuse closes and which drives every page of the app, bridge included, for any account of the
-machine that connects. **Fixed**: the shell drops that switch and `--remote-debugging-pipe`
-before Chromium reads them (the same script's port check, which failed before the fix).
+### Not checked, and what is open
 
-**Still to check** in the full review: the save dialog's file permission end to end, an `https`
-server with a certificate from the system's store, and the shell's requests to the server while
-the page is a file window.
+- An `https` server whose certificate comes from an authority in the system's store, end to
+  end: it needs a test certificate put in the user's store, which is the owner's to allow.
+  Checked instead: a certificate no store knows is refused on both paths, and the path that
+  sends bodies does read the system's store (94 authorities found on the review's machine).
+- Electron 45.6.1 came out on the day of the review (Chromium 156.0.8078.129, fixes brought
+  back from upstream); the app is built on 45.6.0. Take it before an installer is given out:
+  a download, then the three runs again.
+- What only a person can judge stays in `remaining-work.md`, section 12: frame pacing beside
+  Edge, ten minutes of music with the window closed, the keyboard's media keys.

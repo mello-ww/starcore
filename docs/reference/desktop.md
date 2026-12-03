@@ -24,6 +24,7 @@ From `desktop/`:
 | Short screens: every page reachable at 1280x360 | `npx electron tests/e2e/fit.mjs` (a real server: `FIT_ORIGIN`, `FIT_USERNAME`, `FIT_PASSWORD`; another size with `FIT_SIZE=1280x320`) |
 | The Windows installer | `npm run dist` (writes `dist/StarCore Setup <version>.exe`) |
 | The installed app, checked from outside | `node tests/e2e/installed.mjs "<the installed StarCore.exe>"` (about a minute; opens the app's windows) |
+| The system's file dialogs, answered for real | `npx electron tests/e2e/save.mjs` (about a minute; takes the focus, and works in a folder of its own in the home folder, which it removes) |
 
 Run the app against an isolated Engine with its own data directory and a test account, never
 against a real configuration. The end-to-end run starts its own stand-in server
@@ -32,11 +33,16 @@ against a real configuration. The end-to-end run starts its own stand-in server
 The end-to-end run loads the shell into an Electron of its own, which the installed
 executable's fuses refuse; so it runs on the development build (the same source, the same
 Electron), and `tests/e2e/installed.mjs` checks the installed app from outside, each time with
-a profile of its own: it never runs as plain Node, ignores `NODE_OPTIONS`, `--inspect` and
-`--remote-debugging-port`, listens on no port, loads Mission Control from the server, shows its shipped copy while the
-server is down and reloads from the server once it answers. It puts the development Electron
+a profile of its own: it never runs as plain Node, ignores `NODE_OPTIONS`, `--inspect`,
+`--remote-debugging-port` and `--ignore-certificate-errors`, listens on no port, loads Mission
+Control from the server, shows its shipped copy while the server is down and reloads from the
+server once it answers. It puts the development Electron
 through the same probes first, where the answer must differ, so a probe that could not fail is
 seen.
+
+`tests/e2e/save.mjs` is apart from both: it has the page ask for the system's save, open and
+folder dialogs and answers each one itself (`tests/e2e/dialog.ps1` drives the dialog's own
+controls), so it needs the desktop and is not part of `npm run e2e`.
 
 ## How it works
 
@@ -56,10 +62,12 @@ seen.
 ## The relay
 
 The handler of `starcore://app/` forwards `/api/` to the active server and nowhere else. Every
-other path is a static file, `GET` and `HEAD` only.
+other path is a static file, `GET` and `HEAD` only; a path that is not under `/api/` as written
+but would be once decoded or with its case folded is refused.
 
 | Rule | |
 | --- | --- |
+| Who is answered | Only the app's own documents: the app page and what shares its origin, by the origin the engine below says started the request. A request with no one behind it is the shell's own (a window it loads or reloads) and may only read, as may the one request the shell's filter does not see (a download the app page asks for). Anything else inside the window (a page of another site in a frame, a sandboxed document of the server) is not answered: the session goes with every request the relay forwards, and a browser would not send the session cookie with those either. |
 | The session | Taken from the `starcore_session` cookie of the server's sign-in or first-setup answer, held by the shell (encrypted on disk with the system's facility, DPAPI on Windows, or in memory only where there is none), sent as `Authorization: Bearer` on `/api/` requests except sign-in and first setup, forgotten at sign-out or when the server clears the cookie. The page never sees it. |
 | Going out | The page's `Cookie`, `Origin`, `Referer`, any `Authorization` it set and the shell's own headers are dropped, with what describes one connection. The sign-in request gains `device_name: "Desktop app"`. |
 | Coming back | `Set-Cookie` is dropped. Under `/api/`, code (JavaScript, CSS) comes back as plain text, every answer carries `X-Content-Type-Options: nosniff`, and an answer that could open as a document able to run script gets `Content-Security-Policy: sandbox`: HTML, XML and what derives from them, SVG, a multipart stream, no type, or a list of types (every type named counts, a header given twice too). |
@@ -67,7 +75,7 @@ other path is a static file, `GET` and `HEAD` only.
 | Redirects | Followed only while they stay on the server, five at most; a redirect of a request that carries a body is an error (502). |
 | Bodies | The server reads a body by its `Content-Length`. The page declares a file's length in `X-StarCore-Body-Length` (and an id in `X-StarCore-Transfer` for its progress); a body without a declared length is read up to 1 MB to learn it and refused beyond (413). A body shorter or longer than declared ends the request (502). Bodies are streamed in pieces of 256 KB, never held whole. |
 | Abandoned requests | When the page abandons a request (a cancelled upload, a media element that seeks, a window that closes), the server's side is abandoned too. |
-| Certificates | Checked on every path, with the system's store; no way round an error. A plain `http://` server is allowed, as in the Android app. |
+| Certificates | Checked on every path, with the system's store; no way round an error: the shell drops Chromium's switches that would ignore one, and the path that sends bodies does not let the environment turn the check off (`NODE_TLS_REJECT_UNAUTHORIZED`). A plain `http://` server is allowed, as in the Android app. |
 
 ## The bridge
 
@@ -92,7 +100,9 @@ page's main frame, in an app window. The servers page has its own bridge
 
 - The app window only ever shows `starcore://app/` (Mission Control routes by hash). A file
   opened from it ("Open" on a file) gets a window of its own, of the same partition, with no
-  bridge, no handle on the app window and no way to navigate. A link to another site goes to
+  bridge, no handle on the app window and no way to navigate; eight at most are open at a
+  time. A reload (F5, Ctrl+R, or the shell's own when a server returns) loads the window's own
+  address, whatever address the page has given itself. A link to another site goes to
   the system's browser (`http` and `https` only, at most once a second per window); anything
   else opens nothing. A window the
   shell did not open is closed.
@@ -100,9 +110,14 @@ page's main frame, in an app window. The servers page has its own bridge
   app. A Satellite that has only its own page shows a notice, "Not available in the desktop app",
   with a button that opens the server in the system's browser.
 - Permissions are refused unless listed: the app window may write to the clipboard
-  (`clipboard-sanitized-write`), go full screen, and write the one file the person chose in the
-  system's save dialog (`fileSystem`, writable, not a folder); a file window may go full screen.
-- A download asks where to save in the system's dialog.
+  (`clipboard-sanitized-write`) and go full screen; a file window may go full screen.
+- A download asks where to save in the system's dialog; three at most wait for their place at
+  a time. Where the page asks for the dialog itself (Mission Control's download queue), the app
+  page may write the file that dialog made (`fileSystem`): a file, not a folder, that is empty
+  when the engine below first asks about it, as the save dialog leaves it, and that file again
+  while the app runs. It cannot read it back, rename it, or use a file picked to be opened or
+  a folder this way. A place the system protects (its own folders, an app's data, this app's
+  included) is refused with a word from the shell and the choice of another place.
 - Closing the window while transfers run asks first ("Transfers are running. Close anyway?").
 - Closing it while audio plays only hides it: the music goes on and an icon in the notification
   area (Open StarCore, Play or Pause, Next, Previous, Servers, Quit) stays until Quit. Closing it
@@ -120,9 +135,12 @@ Every window has context isolation and the renderer sandbox on, Node integration
 client certificate is ever offered on its own. The app listens on no port: the shell drops
 Chromium's remote debugging switches (`--remote-debugging-port`, `--remote-debugging-pipe`),
 which no fuse closes and which would let any account of the machine drive the page through the
-loopback address. In an installed app the fuses are closed (`desktop/electron-builder.yml`): no
-running as plain Node, no Node options or inspector, only the app's own archive, checked;
-developer tools open only when it is started with `--devtools`.
+loopback address. It drops the switches that would make Chromium accept a certificate it cannot
+verify (`--ignore-certificate-errors`, `--ignore-certificate-errors-spki-list`) the same way.
+In an installed app the fuses are closed (`desktop/electron-builder.yml`): no running as plain
+Node, no Node options or inspector, only the app's own archive, checked; developer tools open
+only when it is started with `--devtools`. The installer packs nothing that asks for
+elevation.
 
 ## Known limits
 
@@ -137,14 +155,19 @@ developer tools open only when it is started with `--devtools`.
   in pieces, as Mission Control's upload helper does; a body built in the page's memory reaches
   the shell whole.
 - A session opened by first setup carries no device name (the Engine's setup route takes none).
+- A document of the server that is sandboxed (an HTML file of a Satellite, opened in its own
+  window) shows without the images it takes from `/api/`, as in a browser: they are not the
+  app's own requests.
+- Removing a server forgets its session in the app; the server keeps it until it expires or is
+  revoked in its own list of sessions.
 - The page has no Content-Security-Policy of its own (the Engine sends none for Mission Control).
 - `safeStorage`'s synchronous calls the shell uses are deprecated in Electron 45 in favour of
   asynchronous ones.
 
 ## Security review
 
-A first pass is in the design's "Security review" (`docs/project/desktop-design.md`); the full
-review is still to do.
+Done (2026-12-03): what was tried, what was found and fixed, what is accepted and what is still
+open are in the design's "Security review" (`docs/project/desktop-design.md`).
 
 ## Measurements
 
@@ -162,8 +185,9 @@ development build against an isolated Engine:
 The installer (2026-12-03, electron-builder 26.18.0, Electron 45.6.0): 116 MB, installed for the
 signed-in user without elevation; the archive holds the shell's `src/`, `assets/` and
 `package.json`, and the 62 files of Mission Control (its tests left out) lie beside it.
-`tests/e2e/installed.mjs` against the installed app: every check ok, the two controls
-included. By hand, on copies of the installed folder: an archive with one changed byte in its
+`tests/e2e/installed.mjs` against the installed app: every check ok, the three controls
+included; the fuses read back from the installed executable as configured. By hand, on copies
+of the installed folder: an archive with one changed byte in its
 header stops at start ("Integrity check failed for asar archive"); an `app` folder in place of
 the archive does not run (exit 1, its code never ran). Uninstalling removes the app, its
 shortcuts and its entry in the system's list.

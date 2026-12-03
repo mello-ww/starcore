@@ -32,6 +32,7 @@ Run them in `desktop/`.
 | Build the Windows installer | `npm run dist` (see below) |
 | Check the installed app | `node tests/e2e/installed.mjs "<the installed StarCore.exe>"` |
 | Check that every page fits a short screen | `npx electron tests/e2e/fit.mjs`, on an isolated Engine (`docs/reference/desktop.md`) |
+| Check the system's file dialogs, answered for real | `npx electron tests/e2e/save.mjs` (takes the focus while it runs) |
 
 Start the app against an isolated Engine with its own data directory and a test account, and
 give the app a profile of its own: `npm start -- --user-data-dir=<a temp folder>`.

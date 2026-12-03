@@ -29,11 +29,13 @@ win:
       arch:
         - x64
 
-# installed for the signed-in user only, never asking for elevation
+# installed for the signed-in user only, never asking for elevation, so the helper that
+# asks for it is not shipped either
 nsis:
   oneClick: true
   perMachine: false
   allowElevation: false
+  packElevateHelper: false
   artifactName: "StarCore Setup ${version}.${ext}"
 
 # The executable runs the app and nothing else: never plain Node, never with Node's options

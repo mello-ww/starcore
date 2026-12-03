@@ -34,7 +34,8 @@ let authorities = null;
 
 // Node does not read the system's certificate store by itself: a server whose certificate
 // comes from an authority the owner installed there must be trusted here as it is by the
-// browser engine. Nothing ever turns verification off.
+// browser engine. Nothing ever turns verification off: it is asked for outright below, since
+// Node would otherwise let the environment switch it off (NODE_TLS_REJECT_UNAUTHORIZED).
 function trusted() {
     if (authorities === null) {
         const system = typeof tls.getCACertificates === "function" ? tls.getCACertificates("system") : [];
@@ -141,7 +142,7 @@ function send({ url, method, headers, body, length, onSent, signal }) {
         const request = (secure ? https : http).request(url, {
             method,
             headers: { ...Object.fromEntries(headers), "content-length": String(length) },
-            ...(secure ? { ca: trusted() } : {}),
+            ...(secure ? { ca: trusted(), rejectUnauthorized: true } : {}),
         });
         let sent = 0;
         const fail = (response) => {

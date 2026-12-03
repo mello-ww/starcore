@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
@@ -89,14 +90,15 @@ function zeros(res, total, onClose) {
     write();
 }
 
-export function startStandIn({ token = TOKEN, webClient = false } = {}) {
+// `secure` is a `{ key, cert }` pair: the stand-in then answers over https with that certificate.
+export function startStandIn({ token = TOKEN, webClient = false, secure = null } = {}) {
     const record = { requests: [], signIns: [], openStreams: 0, uploadsCutShort: 0, cutAt: 0, cookiesSeen: 0 };
 
     function handle(req, res) {
         const url = new URL(req.url, "http://stand-in");
         const authorization = req.headers.authorization ?? null;
         if (req.headers.cookie !== undefined) record.cookiesSeen += 1;
-        record.requests.push({ method: req.method, path: url.pathname, authorization, headers: { ...req.headers } });
+        record.requests.push({ method: req.method, path: url.pathname, search: url.search, authorization, headers: { ...req.headers } });
 
         if (webClient) return webClientAnswer(req, res, url);
         if (!url.pathname.startsWith("/api/")) return staticFile(req, res, url);
@@ -131,10 +133,25 @@ export function startStandIn({ token = TOKEN, webClient = false } = {}) {
             res.writeHead(200, { "Content-Type": "application/javascript" });
             return res.end("window.ranClassicFromApi = true;");
         }
-        // a body of script served with whatever type the request names, for the checks on odd types
+        // a body of script served with whatever type the request names, for the checks on odd
+        // types; `body` replaces it with a document of the request's own
         if (url.pathname === "/api/typed") {
             res.writeHead(200, { "Content-Type": url.searchParams.get("type") ?? "" });
-            return res.end("<!doctype html><title>typed</title><script>document.title = 'ran'; window.ranTyped = true;</script>");
+            return res.end(url.searchParams.get("body")
+                ?? "<!doctype html><title>typed</title><script>document.title = 'ran'; window.ranTyped = true;</script>");
+        }
+        // text that never ends: a document a window is still reading
+        if (url.pathname === "/api/drip") {
+            res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+            record.openStreams += 1;
+            // enough at once for a window to start showing it, then a line at a time
+            res.write("drip\n".repeat(512));
+            const timer = setInterval(() => res.write("drip\n"), 50);
+            res.on("close", () => {
+                clearInterval(timer);
+                record.openStreams -= 1;
+            });
+            return undefined;
         }
         if (url.pathname === "/api/style.css") {
             res.writeHead(200, { "Content-Type": "text/css; charset=utf-8" });
@@ -253,13 +270,13 @@ export function startStandIn({ token = TOKEN, webClient = false } = {}) {
     let port = 0;
 
     async function start() {
-        server = http.createServer(handle);
+        server = secure ? https.createServer(secure, handle) : http.createServer(handle);
         await new Promise((resolve, reject) => {
             server.once("error", reject);
             server.listen(port, "127.0.0.1", resolve);
         });
         port = server.address().port;
-        return `http://127.0.0.1:${port}`;
+        return `${secure ? "https" : "http"}://127.0.0.1:${port}`;
     }
 
     async function stop() {

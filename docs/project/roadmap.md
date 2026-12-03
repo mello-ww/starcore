@@ -49,9 +49,9 @@ each step until then are in this file's history (`git log -p docs/project/roadma
   password reset (simulated only).
 - iOS, which doesn't exist yet.
 - The desktop app (`docs/reference/desktop.md`), checked on the development build and, from
-  outside, installed (fuses, ports, loading and falling back): frame pacing beside Edge, ten
-  minutes of music with the window closed, media keys, the system's save dialog and an `https`
-  server are still to check by hand.
+  outside, installed (fuses, ports, loading and falling back), and security-reviewed: frame
+  pacing beside Edge, ten minutes of music with the window closed and media keys are still to
+  check by hand, and an `https` server with a certificate from the system's store.
 - Add-ons, checked on Windows only (tests, an isolated demo on the web and the emulator):
   installing one on the Linux service (the service account's rights on `addons/`, a link at an
   add-on's folder there), "Install add-on" on a physical phone, and an add-on installed from a

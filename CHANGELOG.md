@@ -16,7 +16,9 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   own page shows a notice with a button to the browser. Closing the window while music plays
   keeps it playing, with an icon in the notification area. A Windows installer, for the
   signed-in user without elevation (not signed yet), with Electron's fuses closed and no
-  debugging port.
+  debugging port. Its security review is done (`docs/project/desktop-design.md`, "Security
+  review"): the relay answers only the app's own documents, a certificate error has no way
+  round it, and the page may write the file the system's save dialog made and nothing else.
 - Mission Control: `ui/host.js`, how the web client finds a host that shows it; inert in a
   browser.
 

@@ -3,11 +3,13 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
+    APP_ORIGIN,
     LENGTH_HEADER,
     REQUEST_HEADER,
     SESSION_COOKIE,
     SMALL_BODY_LIMIT,
     TRANSFER_HEADER,
+    askerAllowed,
     bodyPlan,
     classify,
     incomingHeaders,
@@ -16,6 +18,7 @@ import {
     resourceAllowed,
     sessionChange,
     shippedFile,
+    unseenAllowed,
     upstreamUrl,
     withDeviceName,
 } from "../src/core/relay-rules.js";
@@ -233,4 +236,37 @@ test("a Content-Type given twice counts as both", () => {
     assert.equal(back["content-security-policy"], "sandbox");
     const code = incomingHeaders([["Content-Type", "text/plain"], ["content-type", "text/javascript"]], { kind: "api" });
     assert.deepEqual(code.filter(([name]) => name.toLowerCase() === "content-type"), [["content-type", "text/plain; charset=utf-8"]]);
+});
+
+test("the app's address answers the app's own documents and the shell, no one else", () => {
+    assert.equal(APP_ORIGIN, "starcore://app");
+    // the app page, and what shares its origin
+    for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]) assert.equal(askerAllowed(method, APP_ORIGIN), true, method);
+    // the shell itself (a window it loads or reloads) has no one behind the request: it only reads
+    assert.equal(askerAllowed("GET", undefined), true);
+    assert.equal(askerAllowed("head", undefined), true);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) assert.equal(askerAllowed(method, undefined), false, method);
+    // a sandboxed document (an opaque origin), a page of another site framed in the window, the shell's own page
+    for (const other of ["null", "http://127.0.0.1:8090", "https://elsewhere.test", "starcore://shell", "starcore://app/", "starcore://app.evil",
+        "STARCORE://APP", "", null, 5]) {
+        assert.equal(askerAllowed("GET", other), false, String(other));
+        assert.equal(askerAllowed("POST", other), false, String(other));
+    }
+});
+
+test("a request the shell's filter never saw can only read", () => {
+    assert.equal(unseenAllowed("GET"), true);
+    assert.equal(unseenAllowed("head"), true);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", ""]) assert.equal(unseenAllowed(method), false, method);
+});
+
+test("a path that only another reading would put under /api/ is refused", () => {
+    for (const path of ["/%61pi/satellites/x/assets/page.js", "/API/x", "/Api/x", "/api%2Fx", "/%2Fapi/x", "/api", "/API", "/%61%70%69/x",
+        "/api%2f..%2fx", "/%E0%A4%A/x"]) {
+        assert.equal(classify("GET", path).kind, "refused", path);
+    }
+    assert.deepEqual(classify("GET", "/api/x"), { kind: "api" });
+    for (const path of ["/apiary", "/ui/api/x.js", "/media/host.js", "/icons/a%20b.svg", "/", "/api-docs.html"]) {
+        assert.deepEqual(classify("GET", path), { kind: "static" }, path);
+    }
 });

@@ -5,6 +5,8 @@
 export const APP_URL = "starcore://app/";
 export const SERVERS_URL = "starcore://shell/servers.html";
 
+const APP_ORIGIN = "starcore://app";
+
 const FILE_PREFIX = "starcore://app/api/";
 const URL_LIMIT = 2000;
 const ROUTE = /^#\/[A-Za-z0-9_\-.~%\/]{0,300}$/;
@@ -53,11 +55,39 @@ export function shellSender(sender) {
     return sender?.url === SERVERS_URL && sender?.isMainFrame === true;
 }
 
+// A reload keeps a window to its one address too. A page can change the address it shows
+// without navigating (the history API), and reloading would then load that address: the
+// window goes back to its own page instead. Returns that page's address, or null when a
+// plain reload does.
+export function reloadTarget(kind, currentUrl) {
+    if (kind === "app") return mayNavigate("app", currentUrl) ? null : APP_URL;
+    if (kind === "shell") return currentUrl === SERVERS_URL ? null : SERVERS_URL;
+    return null;
+}
+
+// What a page can pile up without the person: file windows, and downloads waiting for the
+// person to say where they go (each has a dialog of the system's open).
+const LIMITS = new Map([
+    ["fileWindows", 8],
+    ["savePrompts", 3],
+]);
+
+export function withinLimit(what, count) {
+    const limit = LIMITS.get(what);
+    return limit !== undefined && Number.isFinite(count) && count < limit;
+}
+
 // Saving a download where the person chose, in the system's own dialog (the page asks for the
-// dialog, never for a path): the app window may write that one file. Reading files or
-// folders this way, or any other window writing, stays refused.
-export function fileSystemAllowed(kind, details) {
-    return kind === "app" && details?.fileAccessType === "writable" && details?.isDirectory === false;
+// dialog, never for a path): the app page may write the file that dialog made. The engine
+// below asks for each use of a file, by the page's origin and with no window; what tells the
+// save dialog's file from any other a page may hold (one picked to be opened, one kept from
+// an earlier run) is that the dialog leaves it empty. `file` is what the shell knows of the
+// path: `empty` (a file with nothing in it), `saved` (already let through in this run).
+// So the page never writes over anything, and reading files or folders this way stays refused.
+export function fileSystemAllowed(origin, details, file) {
+    if (typeof origin !== "string" || (origin !== APP_ORIGIN && origin !== `${APP_ORIGIN}/`)) return false;
+    if (details?.fileAccessType !== "writable" || details?.isDirectory !== false) return false;
+    return file?.saved === true || file?.empty === true;
 }
 
 // Each window's designed size and the smallest it may become. The web client fits a window

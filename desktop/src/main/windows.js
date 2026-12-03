@@ -3,6 +3,7 @@
 // with no bridge), and the servers window (the shell's own page). A window of any other
 // origin is closed as soon as it appears.
 
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +12,9 @@ import { BrowserWindow, app, dialog, screen, session, shell, webContents } from 
 import { activeServer, partitionFor } from "../core/servers.js";
 import { closeAction } from "../core/tray-model.js";
 import { onceEvery, samePlayback } from "../core/bridge-rules.js";
-import { APP_URL, SERVERS_URL, fileSystemAllowed, mayNavigate, openDecision, permissionAllowed, windowSize } from "../core/window-policy.js";
+import {
+    APP_URL, SERVERS_URL, fileSystemAllowed, mayNavigate, openDecision, permissionAllowed, reloadTarget, windowSize, withinLimit,
+} from "../core/window-policy.js";
 import { serveBridge } from "./bridge.js";
 import { handleFor } from "./scheme.js";
 import { createTray } from "./tray.js";
@@ -50,6 +53,17 @@ function devToolsAllowed() {
     return !app.isPackaged || app.commandLine.hasSwitch("devtools");
 }
 
+// Reloads a window at its own address, whatever address its page shows by now.
+function reload(contents) {
+    const target = reloadTarget(kinds.get(contents), contents.getURL());
+    if (target) contents.loadURL(target).catch(() => {});
+    else contents.reload();
+}
+
+function fileWindows() {
+    return BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed() && kinds.get(window.webContents) === "file");
+}
+
 // Every web contents the app ever creates passes here first.
 function guard(_event, contents) {
     if (creating) kinds.set(contents, creating);
@@ -75,8 +89,9 @@ function guard(_event, contents) {
     contents.setWindowOpenHandler(({ url }) => {
         if (kinds.get(contents) === "app") {
             const decision = openDecision(url);
-            if (decision.action === "file") openFileWindow(BrowserWindow.fromWebContents(contents), decision.url);
-            else if (decision.action === "external") {
+            if (decision.action === "file") {
+                if (withinLimit("fileWindows", fileWindows().length)) openFileWindow(BrowserWindow.fromWebContents(contents), decision.url);
+            } else if (decision.action === "external") {
                 if (!externalGates.has(contents)) externalGates.set(contents, onceEvery(EXTERNAL_INTERVAL_MS));
                 if (externalGates.get(contents)()) shell.openExternal(decision.url).catch(() => {});
             }
@@ -109,7 +124,7 @@ function guard(_event, contents) {
         const modified = input.control || input.meta;
         if (key === "f5" || (modified && key === "r")) {
             event.preventDefault();
-            contents.reload();
+            reload(contents);
         } else if (devToolsAllowed() && (key === "f12" || (modified && input.shift && key === "i"))) {
             event.preventDefault();
             contents.toggleDevTools();
@@ -117,25 +132,92 @@ function guard(_event, contents) {
     });
 }
 
-// What every partition gets once: permissions by the policy, no device access, and file
-// windows that close once the download they turned into has its place on disk.
+function isEmptyFile(file) {
+    try {
+        const stat = fs.statSync(file);
+        return stat.isFile() && stat.size === 0;
+    } catch {
+        return false;
+    }
+}
+
+// What every partition gets once: permissions by the policy, no device access, a limit on
+// downloads waiting for their place, and file windows that close once the download they
+// turned into has its place on disk.
 function prepare(ses) {
-    const allowed = (contents, permission, details) => {
-        const kind = contents ? kinds.get(contents) : undefined;
-        return permission === "fileSystem" ? fileSystemAllowed(kind, details) : permissionAllowed(kind, permission);
+    // The files the app page may write: each was empty when the engine below first asked,
+    // as the save dialog leaves the file it makes (the policy says why that is the test).
+    const saved = new Set();
+    const writes = (origin, details) => {
+        const file = details?.filePath;
+        if (typeof file !== "string" || file === "") return false;
+        const known = saved.has(file);
+        if (!fileSystemAllowed(origin, details, { saved: known, empty: !known && isEmptyFile(file) })) return false;
+        if (!known) {
+            // the oldest goes first: a run keeps the last few hundred files it saved
+            if (saved.size >= 500) saved.delete(saved.values().next().value);
+            saved.add(file);
+        }
+        return true;
     };
     ses.setPermissionRequestHandler((contents, permission, callback, details) => {
-        callback(allowed(contents, permission, details));
+        const kind = contents ? kinds.get(contents) : undefined;
+        if (permission !== "fileSystem") return callback(permissionAllowed(kind, permission));
+        // asked with a window: only ever for the app page, as the top document of its window
+        const top = kind === "app" && details?.isMainFrame !== false && mayNavigate("app", contents.getURL());
+        return callback(top && writes(APP_URL, details));
     });
-    ses.setPermissionCheckHandler((contents, permission, _origin, details) => Boolean(contents) && allowed(contents, permission, details));
+    // The engine below checks a file's use by the page's origin alone, with no window.
+    ses.setPermissionCheckHandler((contents, permission, origin, details) => {
+        if (permission === "fileSystem") return writes(origin, details);
+        return Boolean(contents) && permissionAllowed(kinds.get(contents), permission);
+    });
     ses.setDevicePermissionHandler(() => false);
-    ses.on("will-download", (_event, item, contents) => {
-        if (!contents || kinds.get(contents) !== "file") return;
-        const carrier = BrowserWindow.fromWebContents(contents);
+    // The person chose, in a dialog a page asked for, a place the engine below keeps pages
+    // out of (the system's folders, an app's own data, this app's included): it stays kept.
+    // Left unanswered, the page's dialog would never return.
+    ses.on("file-system-access-restricted", (_event, _details, callback) => {
+        const owner = appWindow && !appWindow.isDestroyed() && appWindow.webContents.session === ses ? appWindow : null;
+        const options = {
+            type: "info",
+            buttons: ["Choose another place", "Cancel"],
+            defaultId: 0,
+            cancelId: 1,
+            noLink: true,
+            title: "StarCore",
+            message: "StarCore cannot save here.",
+            detail: "This folder holds the system's files or an app's own. Choose another place.",
+        };
+        const choice = owner ? dialog.showMessageBoxSync(owner, options) : dialog.showMessageBoxSync(options);
+        callback(choice === 0 ? "tryAgain" : "deny");
+    });
+    // A page can start downloads without the person, and each one asks where to save in a
+    // dialog of the system's: only a few wait for their answer at a time.
+    const waiting = new Set();
+    ses.on("will-download", (event, item, contents) => {
+        const carrier = contents && kinds.get(contents) === "file" ? BrowserWindow.fromWebContents(contents) : null;
+        if (!withinLimit("savePrompts", waiting.size)) {
+            event.preventDefault();
+            // a file window opened only to carry this download has nothing left to show
+            if (carrier && !carrier.isDestroyed() && contents.getURL() === "") carrier.destroy();
+            return;
+        }
+        waiting.add(item);
+        const placed = () => {
+            if (item.getState() === "progressing" && item.getSavePath() === "") return;
+            waiting.delete(item);
+            item.off("updated", placed);
+        };
+        item.on("updated", placed);
+        item.once("done", placed);
+        // once every listener has had the item: one of them may have given it its place
+        setImmediate(placed);
+
+        if (!carrier) return;
         const settle = () => {
             if (item.getState() === "progressing" && item.getSavePath() === "") return;
             item.off("updated", settle);
-            if (carrier && !carrier.isDestroyed() && contents.getURL() === "") carrier.destroy();
+            if (!carrier.isDestroyed() && contents.getURL() === "") carrier.destroy();
         };
         item.on("updated", settle);
         item.once("done", settle);
@@ -294,7 +376,7 @@ export function openAppWindow(server) {
         checking = true;
         try {
             const back = await context.probe();
-            if (back && !window.isDestroyed() && context.source.mode === "shipped") window.webContents.reload();
+            if (back && !window.isDestroyed() && context.source.mode === "shipped") reload(window.webContents);
         } finally {
             checking = false;
         }

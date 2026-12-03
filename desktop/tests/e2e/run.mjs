@@ -3,6 +3,7 @@
 // `npm run e2e` in desktop/. Exits non-zero when a check fails.
 
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -39,6 +40,11 @@ Tray.prototype.setContextMenu = function (menu) {
     menus.push(menu);
     return setContextMenu.call(this, menu);
 };
+
+// What a shortcut or a person's environment might carry to get past a certificate error: the
+// shell obeys neither (check 18e).
+app.commandLine.appendSwitch("ignore-certificate-errors");
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
 const standIn = startStandIn();
 const origin = await standIn.start();
@@ -488,6 +494,16 @@ async function run() {
         equal(win.webContents.getURL(), APP_URL, "after a navigation to another site");
     });
 
+    await check("12a. a reload brings the app window back to the app page, whatever address the page gave itself", async () => {
+        await js("history.pushState(null, '', '/api/doc.html'); null");
+        equal(win.webContents.getURL(), "starcore://app/api/doc.html", "the address the page gave itself");
+        win.webContents.sendInputEvent({ type: "keyDown", keyCode: "F5" });
+        await sleep(500);
+        await until("the reload", () => !win.webContents.isLoading(), 15000);
+        equal(win.webContents.getURL(), APP_URL, "the address after F5");
+        equal(await js("[window.standIn, typeof window.starcoreHost]"), [true, "object"], "the page after F5");
+    });
+
     await check("13. a file opens in a second window that has no bridge and goes nowhere", async () => {
         const before = windows().length;
         await js("window.open('/api/doc.html'); null");
@@ -513,6 +529,53 @@ async function run() {
         third.destroy();
     });
 
+    await check("13a. the app's address answers the app's own documents, not what is framed or opened beside them", async () => {
+        const before = record.requests.length;
+        // a page of another origin, framed in the app page: it asks for /api/ in every way it can
+        const told = await js(`new Promise((done) => {
+            addEventListener('message', (event) => { if (event.data && event.data.outside) done(event.data.outside); });
+            document.body.append(Object.assign(document.createElement('iframe'), { id: 'outside',
+                src: '${origin}/outside.html?target=' + encodeURIComponent('starcore://app/api/echo') }));
+            setTimeout(() => done('no word from the framed page'), 8000);
+        })`);
+        await sleep(800);
+        await js("document.getElementById('outside').remove(); null");
+        // a document of the server that could run script is sandboxed: what it loads is not the app's own either
+        const inside = (mark) => `<!doctype html><title>s</title><img src="/api/ping?from=${mark}-image"><iframe src="/api/echo?from=${mark}-frame"></iframe>`;
+        const address = (mark) => `/api/typed?type=text/html&body=${encodeURIComponent(inside(mark))}`;
+        await js(`window.open(${JSON.stringify(address("opened"))}); null`);
+        const second = await until("the file window", () => windows().find((window) => window !== win && loaded(window)));
+        await js(`new Promise((done) => {
+            document.body.append(Object.assign(document.createElement('iframe'), { id: 'inside', onload: done, src: ${JSON.stringify(address("framed"))} }));
+        })`);
+        await sleep(800);
+        second.destroy();
+        await js("document.getElementById('inside').remove(); null");
+        const reached = record.requests.slice(before).filter((request) => request.search.includes("from="))
+            .map((request) => `${request.method} ${request.path}${request.search} ${request.authorization === null ? "without" : "with"} the session`);
+        equal(reached, [], "requests of other documents that reached the server");
+        equal(told, { get: "refused: TypeError", post: "refused: TypeError", read: "refused: TypeError", image: "error" }, "what the framed page was told");
+        equal(await js("fetch('/api/echo', { method: 'POST', body: 'x' }).then((r) => r.status)"), 200, "the app page's own request");
+    });
+
+    await check("13b. a file window's document is asked with the session, and closing the window ends it on the server", async () => {
+        const before = record.openStreams;
+        await js("window.open('/api/drip'); null");
+        await until("the server's stream", () => record.openStreams === before + 1, 5000);
+        equal(record.requests.findLast((request) => request.path === "/api/drip").authorization, `Bearer ${TOKEN}`, "the session on the document's request");
+        const second = windows().find((window) => window !== win);
+        truthy(second, "no file window");
+        try {
+            await until("the document to show", () => second.webContents.getURL() === "starcore://app/api/drip", 5000);
+            // the document never ends, so it is asked through its frame, which does not wait for the load
+            equal(await second.webContents.mainFrame.executeJavaScript("[typeof window.starcoreHost, location.pathname]"),
+                ["undefined", "/api/drip"], "inside the file window");
+        } finally {
+            second.destroy();
+        }
+        await until("the server's stream to close", () => record.openStreams === before, 3000);
+    });
+
     await check("14. a link to another site goes to the system's browser, the rest nowhere", async () => {
         const before = windows().length;
         await js("window.open('https://example.invalid/page'); window.open('file:///C:/Windows/win.ini'); window.open('starcore://shell/servers.html'); null");
@@ -521,12 +584,12 @@ async function run() {
         equal(external, ["https://example.invalid/page"], "handed to the system's browser");
     });
 
-    await check("15. a download saves where it is told, from either window", async () => {
+    await check("15. a download saves where it is told, from either window, and ends on the server when cancelled", async () => {
         const saved = [];
         ses.on("will-download", (_event, item) => {
             const file = path.join(profile, `saved-${saved.length}.bin`);
             item.setSavePath(file);
-            const entry = { file, state: null };
+            const entry = { file, state: null, item };
             saved.push(entry);
             item.once("done", (_done, state) => { entry.state = state; });
         });
@@ -539,6 +602,13 @@ async function run() {
         await until("the second download", () => saved[1]?.state, 15000);
         equal([saved[1].state, fs.statSync(saved[1].file).size], ["completed", 5 * 1024 * 1024], "from a file window");
         await until("the file window to close itself", () => windows().length === before, 3000);
+        // a download the person cancels ends on the server too
+        const open = record.openStreams;
+        await js("Object.assign(document.createElement('a'), { href: '/api/stream?bytes=8589934592', download: '' }).click(); null");
+        await until("the third download", () => saved[2]?.item && record.openStreams === open + 1, 15000);
+        saved[2].item.cancel();
+        await until("the server's stream to close", () => record.openStreams === open, 5000);
+        equal(await until("the third download to end", () => saved[2].state, 5000), "cancelled", "the cancelled download");
     });
 
     await check("16. a window the shell did not open is closed", async () => {
@@ -676,6 +746,45 @@ async function run() {
         }
     });
 
+    await check("18e. a certificate the system does not know is an error on every path, whatever a switch or the environment says", async () => {
+        const { selfSigned } = await import("./certificate.mjs");
+        const secure = startStandIn({ token: "secure-token", secure: selfSigned() });
+        const secureOrigin = await secure.start();
+        const firstWindow = win;
+        let added = null;
+        try {
+            openServersWindow();
+            let page = await serversWindow();
+            added = await js(`window.starcoreShell.add('Secure', '${secureOrigin}')`, page);
+            equal(added.ok, true, "adding the https server");
+            js(`window.starcoreShell.open('${added.id}')`, page).catch(() => {});
+            win = await until("the https server's window", () => windows().find((window) => window !== firstWindow && loaded(window)), 20000);
+            equal(await js("[typeof window.standIn, !!document.querySelector('script[src$=\"app.js\"]')]"), ["undefined", true], "the page shown is the shipped copy");
+            equal(await js("fetch('/api/ping').then((r) => r.status)"), 502, "a request without a body");
+            equal(await js("fetch('/api/auth/login', { method: 'POST', body: '{}' }).then((r) => r.status)"), 502, "a request with a body");
+            equal(secure.record.requests.map((request) => `${request.method} ${request.path}`), [], "requests that reached the server");
+            openServersWindow();
+            page = await serversWindow();
+            const secureWindow = win;
+            js(`window.starcoreShell.open('${first}')`, page).catch(() => {});
+            win = await until("the first server's window again", () => windows().find((window) => window !== secureWindow && loaded(window)), 15000);
+            await until("the servers window to close", () => page.isDestroyed(), 3000);
+            equal(await js("window.standIn"), true, "back on the first server");
+        } finally {
+            if (added?.ok) {
+                openServersWindow();
+                const page = await serversWindow();
+                await js(`window.starcoreShell.remove('${added.id}')`, page);
+                if (win.isDestroyed()) {
+                    js(`window.starcoreShell.open('${first}')`, page).catch(() => {});
+                    win = await until("the first server's window", () => windows().find(loaded), 15000);
+                }
+                if (!page.isDestroyed()) page.destroy();
+            }
+            await secure.stop().catch(() => {});
+        }
+    });
+
     await check("18c. music goes on with the window closed; the icon shows what plays and controls it", async () => {
         // the page plays the stand-in's silent audio and reports it, as the web client's audio host does
         await js(`(async () => {
@@ -779,6 +888,32 @@ async function run() {
         equal(shells.length, 1, "servers windows after fifty asks");
         for (const window of shells) window.destroy();
         truthy(tooltips.every((tooltip) => tooltip.length <= 127), "a tooltip over the system's limit");
+        // file windows: as many as a person would open, not as many as a page can ask for
+        const beforeFiles = windows().length;
+        await js("for (let index = 0; index < 30; index += 1) window.open('/api/echo?n=' + index); null");
+        await sleep(2500);
+        const files = windows().filter((window) => window !== win);
+        const opened = windows().length - beforeFiles;
+        for (const window of files) window.destroy();
+        equal(opened, 8, "file windows after thirty asks");
+        // downloads the page starts each ask where to save in a dialog of the system's: three wait at most.
+        // Stand-ins for the engine's download items, so that no dialog opens here.
+        const waiting = () => Object.assign(new EventEmitter(), { state: "progressing", getState() { return this.state; }, getSavePath: () => "", setSavePath() {} });
+        const offer = (item) => {
+            let refused = false;
+            ses.emit("will-download", { preventDefault: () => { refused = true; } }, item, win.webContents);
+            return refused;
+        };
+        const items = Array.from({ length: 6 }, waiting);
+        equal(items.map(offer), [false, false, false, true, true, true], "downloads refused while three wait for their place");
+        for (const item of items) {
+            item.state = "cancelled";
+            item.emit("done", {}, "cancelled");
+        }
+        const later = waiting();
+        equal(offer(later), false, "a download once the others have their answer");
+        later.state = "cancelled";
+        later.emit("done", {}, "cancelled");
     });
 
     await check("18. sign-out forgets the token", async () => {

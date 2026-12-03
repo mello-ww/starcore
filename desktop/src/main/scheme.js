@@ -14,6 +14,7 @@ import { LoadSource } from "../core/load-source.js";
 import { progressGate } from "../core/progress.js";
 import {
     REQUEST_HEADER,
+    askerAllowed,
     bodyPlan,
     classify,
     incomingHeaders,
@@ -21,6 +22,7 @@ import {
     resourceAllowed,
     sessionChange,
     shippedFile,
+    unseenAllowed,
     withDeviceName,
 } from "../core/relay-rules.js";
 import { deviceName } from "./platform.js";
@@ -107,6 +109,9 @@ export function handleFor(ses, { server = null, store = null, shippedRoot = null
     const running = new Map();
     // ... and which page made each one, so an upload's progress goes back to that page only.
     const owners = new Map();
+    // The marks the shell gave out itself: a request that reaches the handler with one of
+    // them has been through the filter below, which judged what it is for and who asks.
+    const judged = new Set();
 
     function ownAddress(address) {
         try {
@@ -118,9 +123,14 @@ export function handleFor(ses, { server = null, store = null, shippedRoot = null
     }
 
     if (server) {
+        // What the app's address is asked for, and by whom: a use the rules refuse (a script
+        // or a style sheet from /api/), or a document that is not the app's own asking,
+        // never leaves the app.
         ses.webRequest.onBeforeRequest((details, callback) => {
             const url = ownAddress(details.url);
-            callback({ cancel: Boolean(url) && url.host === "app" && !resourceAllowed(url.pathname, details.resourceType) });
+            const refused = Boolean(url) && url.host === "app"
+                && !(resourceAllowed(url.pathname, details.resourceType) && askerAllowed(details.method, details.initiatorOrigin));
+            callback({ cancel: refused });
         });
         ses.webRequest.onBeforeSendHeaders((details, callback) => {
             if (!ownAddress(details.url)) return callback({});
@@ -129,18 +139,21 @@ export function handleFor(ses, { server = null, store = null, shippedRoot = null
                 if (name.toLowerCase() !== REQUEST_HEADER) requestHeaders[name] = value;
             }
             requestHeaders[REQUEST_HEADER] = String(details.id);
+            judged.add(String(details.id));
             if (Number.isInteger(details.webContentsId)) owners.set(String(details.id), details.webContentsId);
             return callback({ requestHeaders });
         });
         ses.webRequest.onCompleted((details) => {
             running.delete(String(details.id));
             owners.delete(String(details.id));
+            judged.delete(String(details.id));
         });
         ses.webRequest.onErrorOccurred((details) => {
             const mark = String(details.id);
             running.get(mark)?.abort();
             running.delete(mark);
             owners.delete(mark);
+            judged.delete(mark);
         });
     }
 
@@ -184,8 +197,11 @@ export function handleFor(ses, { server = null, store = null, shippedRoot = null
         if (server && url.host === "app") {
             const route = classify(request.method, url.pathname);
             if (route.kind === "refused") return refusal(route.status, "This request is not allowed here.");
+            // a mark the shell did not give out is no mark: the filter never saw this request
+            const stated = request.headers.get(REQUEST_HEADER);
+            const mark = stated !== null && judged.has(stated) ? stated : null;
+            if (mark === null && !unseenAllowed(request.method)) return refusal(403, "This request is not allowed here.");
             const control = new AbortController();
-            const mark = request.headers.get(REQUEST_HEADER);
             if (mark) running.set(mark, control);
             return route.kind === "api" ? api(request, url, control.signal, mark) : staticFile(request, url, control.signal);
         }

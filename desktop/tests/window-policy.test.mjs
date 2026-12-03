@@ -10,7 +10,9 @@ import {
     mayNavigate,
     openDecision,
     permissionAllowed,
+    reloadTarget,
     shellSender,
+    withinLimit,
 } from "../src/core/window-policy.js";
 
 test("the two addresses the shell shows", () => {
@@ -113,18 +115,52 @@ test("an area the system did not report leaves the designed size", () => {
     assert.equal(windowSize("unknown", { width: 1280, height: 400 }), null);
 });
 
-test("the app window may write the one file the person chose in the system's dialog, nothing more", () => {
-    assert.equal(fileSystemAllowed("app", { fileAccessType: "writable", isDirectory: false, filePath: "C:/x.bin" }), true);
-    for (const [kind, details] of [
-        ["app", { fileAccessType: "readable", isDirectory: false }],
-        ["app", { fileAccessType: "writable", isDirectory: true }],
-        ["app", { fileAccessType: "writable" }],
-        ["app", {}],
-        ["app", undefined],
-        ["file", { fileAccessType: "writable", isDirectory: false }],
-        ["shell", { fileAccessType: "writable", isDirectory: false }],
-        [undefined, { fileAccessType: "writable", isDirectory: false }],
+test("the app page may write the file the save dialog just made, and nothing else on the disk", () => {
+    const writable = { fileAccessType: "writable", isDirectory: false, filePath: "C:/x.bin" };
+    // the engine below asks with the page's origin and no window; the save dialog leaves its file empty
+    assert.equal(fileSystemAllowed("starcore://app/", writable, { empty: true }), true);
+    assert.equal(fileSystemAllowed("starcore://app", writable, { empty: true }), true);
+    // ... and asks again for each write to it: a file already let through stays so, whatever it holds by then
+    assert.equal(fileSystemAllowed("starcore://app/", writable, { saved: true, empty: false }), true);
+    // a file with something in it was not made by the save dialog (one picked to be opened, one kept from an earlier run)
+    assert.equal(fileSystemAllowed("starcore://app/", writable, { empty: false }), false);
+    assert.equal(fileSystemAllowed("starcore://app/", writable, {}), false);
+    assert.equal(fileSystemAllowed("starcore://app/", writable, undefined), false);
+    for (const [origin, details] of [
+        ["starcore://app/", { fileAccessType: "readable", isDirectory: false }],
+        ["starcore://app/", { fileAccessType: "writable", isDirectory: true }],
+        ["starcore://app/", { fileAccessType: "writable" }],
+        ["starcore://app/", {}],
+        ["starcore://app/", undefined],
+        ["starcore://shell/", writable],
+        ["starcore://app.evil/", writable],
+        ["starcore://app//", writable],
+        ["http://127.0.0.1:8090/", writable],
+        ["null", writable],
+        [undefined, writable],
     ]) {
-        assert.equal(fileSystemAllowed(kind, details), false, JSON.stringify([kind, details]));
+        assert.equal(fileSystemAllowed(origin, details, { empty: true, saved: true }), false, JSON.stringify([origin, details]));
     }
+});
+
+test("a reload keeps a window to its one address", () => {
+    assert.equal(reloadTarget("app", "starcore://app/"), null);
+    assert.equal(reloadTarget("app", "starcore://app/#/satellite/x"), null);
+    // a page can change its own address without navigating; reloading would then load that address
+    for (const moved of ["starcore://app/api/files/x.html", "starcore://app/index.html", "starcore://app/?x=1", "", undefined]) {
+        assert.equal(reloadTarget("app", moved), APP_URL, String(moved));
+    }
+    assert.equal(reloadTarget("shell", SERVERS_URL), null);
+    assert.equal(reloadTarget("shell", "starcore://shell/other.html"), SERVERS_URL);
+    assert.equal(reloadTarget("file", "starcore://app/api/files/x.pdf"), null);
+});
+
+test("what a page can pile up has a limit", () => {
+    assert.equal(withinLimit("fileWindows", 0), true);
+    assert.equal(withinLimit("fileWindows", 7), true);
+    assert.equal(withinLimit("fileWindows", 8), false);
+    assert.equal(withinLimit("savePrompts", 2), true);
+    assert.equal(withinLimit("savePrompts", 3), false);
+    assert.equal(withinLimit("anything else", 0), false);
+    assert.equal(withinLimit("fileWindows", NaN), false);
 });
