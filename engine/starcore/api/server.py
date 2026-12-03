@@ -625,28 +625,36 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             if not raw.finished:
                 self.close_connection = True
+                upload = self._discard_upload(upload)
                 try:
                     self._send_json({"error": "the zip did not arrive whole"}, status=400)
                 except OSError:
                     pass  # the client that stopped sending is most often gone
                 return
             try:
-                answer = engine.receive_package(upload)
+                answer, status = engine.receive_package(upload), 200
             except addon_packages.PackageConflict as error:
-                self._send_json({"error": str(error)}, status=409)
+                answer, status = {"error": str(error)}, 409
             except addon_packages.PackageError as error:
-                self._send_json({"error": str(error)}, status=400)
+                answer, status = {"error": str(error)}, 400
             except OSError:
-                self._send_json({"error": ADDONS_UNWRITABLE}, status=500)
-            else:
-                self._send_json(answer)
+                answer, status = {"error": ADDONS_UNWRITABLE}, 500
+            # the zip sent is gone before the answer leaves: what the client reads is already true
+            upload = self._discard_upload(upload)
+            self._send_json(answer, status=status)
         finally:
             self.connection.settimeout(None)
             if upload is not None:
-                try:
-                    upload.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                self._discard_upload(upload)
+
+    @staticmethod
+    def _discard_upload(upload):
+        """Removes what was stored of a sent zip; returns None, for the variable that held it."""
+        try:
+            upload.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
 
     def _drain_unread(self, raw: RawBody):
         """A route that answers before it has read the whole body (a conflict, a refusal, a write

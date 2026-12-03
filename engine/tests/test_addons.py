@@ -506,6 +506,24 @@ class UploadTest(AddonsTestCase):
         self.assertIn("zip", payload["error"])
         self.assertEqual(self._left(engine), [])
 
+    def test_nothing_of_the_zip_is_left_once_the_answer_goes(self):
+        # what the client reads must already be true: a test (or a client) that looks right
+        # after the answer must not find the zip still being removed
+        from starcore.api.server import RequestHandler
+        engine = self._server()
+        seen = []
+        send = RequestHandler._send_json
+
+        def watching(handler, payload, *args, **kwargs):
+            if handler.path == self.ENDPOINT:
+                seen.append(self._left(engine))
+            return send(handler, payload, *args, **kwargs)
+
+        with mock.patch.object(RequestHandler, "_send_json", watching):
+            self._post(engine, b"hello")
+            self._post(engine, self._organizer(name="Notes2"))
+        self.assertEqual(seen, [[], ["notes2.zip"]])
+
     def test_a_zip_named_like_an_official_satellite_is_a_conflict(self):
         engine = self._server(official=[("native", "notes", "Notes", {})])
         status, payload = self._post(engine, self._organizer(name="Notes"))

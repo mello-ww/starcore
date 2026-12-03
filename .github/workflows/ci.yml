@@ -27,6 +27,12 @@ jobs:
     defaults:
       run:
         working-directory: engine
+    # The Windows runner's own temp folder is named in its short form (RUNNER~1), which the
+    # Engine resolves to the long one: the tests' paths would differ from the Engine's. The
+    # runner's temp folder has a long name on both systems.
+    env:
+      TEMP: ${{ runner.temp }}
+      TMP: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@v4
         with:
