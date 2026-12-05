@@ -127,6 +127,20 @@ class GitignoreDoesNotHideSourceTest(unittest.TestCase):
         ]
         self.assertEqual(_ignored(paths), set(paths))
 
+    def test_a_local_obsidian_vault_over_docs_is_ignored(self):
+        # docs/ can be opened as an Obsidian vault: the app's settings and the
+        # notes written for the vault alone stay local, while the documentation
+        # beside them stays trackable (the next test lists some of it).
+        paths = [
+            "docs/.obsidian/app.json",
+            "docs/.obsidian/workspace.json",
+            ".obsidian/workspace.json",
+            "docs/_vault/Home.md",
+            "docs/_vault/registers/milestones.md",
+            "docs/_vault/canvas/architecture.canvas",
+        ]
+        self.assertEqual(_ignored(paths), set(paths))
+
     def test_tracked_source_and_configuration_files_are_never_ignored(self):
         paths = [
             "engine/starcore/auth.py",
@@ -154,6 +168,9 @@ class GitignoreDoesNotHideSourceTest(unittest.TestCase):
             "CHANGELOG.md",
             "docs/reference/ui-contract.md",
             "docs/reference/media-audio.md",
+            "docs/README.md",
+            "docs/project/roadmap.md",
+            "docs/assets/readme/screenshots/home.png",
         ]
         self.assertEqual(_ignored(paths), set())
 

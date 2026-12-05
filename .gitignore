@@ -128,6 +128,13 @@ desktop/dist/
 graphify-out/
 .graphify*
 
+# Obsidian - docs/ can be opened as a vault. The app's own settings and workspace (wherever a
+# folder was opened as one), and the notes, maps and canvases written for the vault alone,
+# stay local: the documentation itself is every other file under docs/, tracked as before
+# (see test_gitignore.py).
+.obsidian/
+docs/_vault/
+
 # AI coding agents' own instructions, settings and session state - kept locally for
 # Claude Code (CLAUDE.md, CLAUDE.local.md, .claude/, .mcp.json) and Codex (AGENTS.md,
 # .codex/), never published. Project documentation lives in README.md and docs/.
