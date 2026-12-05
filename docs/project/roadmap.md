@@ -8,20 +8,21 @@ planned. What was implemented but not verified is under "Not verified yet".
 
 ## Current state
 
-At 2026-11-27, release 0.1.0 (the first stable release), after the 0.1.0-alpha.1 Alpha and the stable checkpoint
-`checkpoint-2026-11-02` (the StarCore design-language redesign). The test runs recorded at
+At 2026-12-02, release 0.2.0, after 0.1.1 (2026-11-29), 0.1.0 (2026-11-27, the first stable
+release), the 0.1.0-alpha.1 Alpha and the stable checkpoint `checkpoint-2026-11-02` (the
+StarCore design-language redesign). The test runs recorded at
 each step until then are in this file's history (`git log -p docs/project/roadmap.md`).
 
 - **UI contract 1.2** (`starcore.ui/1.2`) is complete and released with 0.1.0 (`docs/reference/ui-contract.md`). It added media
   blocks and the shared viewer, `search` and `map`, `play`, `pick`, `own`, `secure`, `download`
-  and `share`, offline pages, the actions row, templates and capabilities; changes 1 to 17 are
-  listed there.
+  and `share`, offline pages, the actions row, templates and capabilities. Its numbered changes, 1 to 21
+  so far, are described there (19 came with 0.1.1, 20 and 21 with 0.2.0).
 - **Every Satellite is on its shared interface on both clients** (Status, File Explorer, Photos,
   the Locked Folder, Music): no Satellite has client code of its own, and the modularity guard's
   exception lists are empty (`docs/project/remaining-work.md`). Music plays through the shared audio
   host, with gapless playback on Android; Photos' phone backup, the Locked Folder's
   management and "Open with" / "Show in folder" between Satellites are done.
-- **Add-on Satellites** (since 0.1.0, not released yet): a Satellite installed from elsewhere
+- **Add-on Satellites** (released with 0.2.0): a Satellite installed from elsewhere
   lives in the data dir's `addons/`, marked as an add-on whose code StarCore has not verified on
   both clients, installed or updated from a `.zip` (dropped there, or sent from the Satellites
   page by the administrator) at the next start, its settings and data apart from its code

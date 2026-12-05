@@ -7,7 +7,7 @@ They are discovered, loaded and managed by the Engine through a common extension
 A Satellite can:
 
 - expose API endpoints
-- emit Signals
+- emit Signals (planned: the Signal Bus is not built yet, see the [Roadmap](../project/roadmap.md))
 - store data
 - describe its interface for every client (`ui.json` - see [UI contract](../reference/ui-contract.md))
 - provide capabilities other Satellites' interfaces can use (`[provides]`)
@@ -218,14 +218,13 @@ function, if any, is called when the user navigates away. An optional
 `mission_control/` is served read-only from `/api/satellites/<name>/assets/`.
 
 A `page.js` is a trusted, first-party extension for the web only: it runs with the full
-rights of the signed-in page, and the Android app can't use it. Music, Photo, the Locked
-Folder and File Explorer use one today. A new Satellite should describe its interface with
-`ui.json` instead (see "Describing an interface" above), and use `page.js` only for what the
-shared blocks can't express yet. If a Satellite ships both, both clients use `ui.json`; its
-`page.js` is Mission Control's fallback, and Developer Mode can switch to it. Photos works
-that way until its page is retired (Status, the first to move, no longer has one). File Explorer
-ships both with its document marked `preview`, so its `page.js` stays the web's default until
-the shared interface reaches parity.
+rights of the signed-in page, and neither the Android app nor the desktop app can use it. No
+Satellite shipped with StarCore has one any more: each is drawn from its `ui.json` alone. A
+new Satellite should describe its interface with `ui.json` (see "Describing an interface"
+above), and use `page.js` only for what the shared blocks can't express yet. If a Satellite
+ships both, both clients use `ui.json`; its `page.js` is Mission Control's fallback, and
+Developer Mode can switch to it. With its document marked `preview`, it is the other way
+round: the `page.js` stays the web's default until the shared interface reaches parity.
 
 A Satellite without a page still gets one: Mission Control renders whatever it publishes
 through `state.py` as generic labelled values. A Satellite that provides none of these is

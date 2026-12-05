@@ -47,6 +47,7 @@ The contracts every client and Satellite is written against.
 | [UI contract](reference/ui-contract.md) | How a Satellite describes its interface (`ui.json`) for every client |
 | [Audio playback](reference/media-audio.md) | The shared audio host and the `audio.library` and `audio.session` capabilities |
 | [Home screen widget](reference/android-widgets.md) | The Android widget that shows the summary a Satellite declares |
+| [Desktop app](reference/desktop.md) | Mission Control in a native shell for Windows: the relay, the bridge, its limits |
 
 ## Project
 
@@ -57,10 +58,23 @@ Where StarCore stands and how it ships.
 | [Roadmap](project/roadmap.md) | Current state, known limitations, the latest security review, what comes next |
 | [Remaining work](project/remaining-work.md) | The detailed list behind the shared interface |
 | [Releasing](project/releasing.md) | Versions, signing, publishing, updates, backups and rollback |
-| [Release notes](releases/v0.1.0.md) | 0.1.0, the first stable release ([0.1.0-alpha.1](releases/v0.1.0-alpha.1.md)) |
+| [Release notes](releases/v0.2.0.md) | 0.2.0, the latest release ([0.1.1](releases/v0.1.1.md), [0.1.0](releases/v0.1.0.md), [0.1.0-alpha.1](releases/v0.1.0-alpha.1.md)) |
 | [Changelog](../CHANGELOG.md) | Every change, release by release |
 | [Contributing](../CONTRIBUTING.md) | Setting up, the checks to run, and the rules a change must follow |
 | [Security policy](../SECURITY.md) | How to report a vulnerability |
+
+## Designs and plans
+
+The design of each larger piece (what was wanted, the approaches weighed, what was decided) and
+the plan it was built from.
+
+| Piece | Design | Plan |
+| --- | --- | --- |
+| Add-on Satellites | [Design](project/addons-design.md) | [Plan](project/addons-plan.md) |
+| Home screen widgets on Android | [Design](project/android-widgets-design.md) | |
+| The desktop app | [Design](project/desktop-design.md) | [Plan](project/desktop-plan.md) |
+| Justified rows and the date bar | [Design](project/media-grid-timeline-design.md) | [Plan](project/media-grid-timeline-plan.md) |
+| Lighter video versions | [Design](project/video-versions-design.md) | [Plan](project/video-versions-plan.md) |
 
 ## Archive
 

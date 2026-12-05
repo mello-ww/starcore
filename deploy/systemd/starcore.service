@@ -1,6 +1,6 @@
 [Unit]
 Description=StarCore
-Documentation=https://github.com/mello-ww/starcore/blob/main/docs/deployment.md
+Documentation=https://github.com/mello-ww/starcore/blob/main/docs/guide/deployment.md
 After=network-online.target
 Wants=network-online.target
 

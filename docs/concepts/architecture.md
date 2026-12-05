@@ -10,7 +10,7 @@ It coordinates the platform, exposes the public API, manages the lifecycle of Sa
 
 Satellites extend StarCore without modifying the Engine itself.
 
-Each Satellite is an independent module that can expose API endpoints, store data, emit Signals, describe its interface and provide capabilities to other Satellites.
+Each Satellite is an independent module that can expose API endpoints, store data, emit Signals, describe its interface and provide capabilities to other Satellites. Signals are the one part of that not built yet: the Signal Bus is on the [Roadmap](../project/roadmap.md).
 
 There are two categories of Satellites:
 
@@ -77,7 +77,7 @@ flowchart LR
     Android -- "actions and data" --> Routes
 ```
 
-**Today**, this runs alongside what came before it. Status (UI contract 1.1) is drawn from its `ui.json` alone, on both clients and on Home. Photos (1.2) is drawn from its `ui.json` alone on both clients; its previous page and screens are retired (P3). File Explorer (1.2) is drawn from its `ui.json` by default on both clients; its previous `page.js` is retired. Music and the Locked Folder keep their dedicated, hand-written screens on both clients (and their Mission Control `page.js`) until the shared blocks reach parity with them ([Remaining work](../project/remaining-work.md)). Those screens are the reference the shared components are extracted from, not code to discard. A handful of name-based couplings from before the contract remain, each listed in a test that only lets the list shrink. See "Current implementation and target" and "Migration" in [UI contract](../reference/ui-contract.md).
+**Today**, every first-party Satellite is drawn from its `ui.json` alone, on both clients: Status, Photos, File Explorer, Music and the Locked Folder, each a UI contract 1.2 document. Their previous pages and screens are removed, and no Satellite has client code of its own ([Remaining work](../project/remaining-work.md)). The name-based couplings from before the contract are gone too: the test that listed them (`engine/tests/test_client_modularity.py`) now has empty lists and keeps them empty. `page.js` stays as the web extension mechanism for a Satellite that needs a page of its own. See "Current implementation and target" and "Migration" in [UI contract](../reference/ui-contract.md).
 
 
 

@@ -1502,8 +1502,8 @@ navigation, detail pages, a form, a slider and the shared file browser. It lives
 
 | | Now (contract 1.2) | Target |
 |---|---|---|
-| Blocks | the 22 above, including `chart`, `table`, `image`, `media-list`, `media-grid`, `search`, `map` and `breadcrumb`; the `dashboard` template | more, minor by minor: `tabs`; templates `list-detail`, `settings`, `media-library` |
-| Satellite capabilities | `files.browse` (File Explorer), `audio.library` and `audio.session` (Music), `media.gallery` (Photo), `media.vault` (Locked Folder, `move_in` only through the `secure` action), `files.protected` (Locked Folder, asked by the Engine only), `media.sync` (Photo, a device's backup) | more pickable capabilities (files) |
+| Blocks | the 25 above, including `chart`, `table`, `image`, `media-list`, `media-grid`, `search`, `map` and `breadcrumb`; the `dashboard` template | more, minor by minor: `tabs`; templates `list-detail`, `settings`, `media-library` |
+| Satellite capabilities | `files.browse` (File Explorer), `files.open` (Photo for images and videos, Music for audio), `audio.library` and `audio.session` (Music), `media.gallery` (Photo), `media.vault` (Locked Folder, `move_in` only through the `secure` action), `files.protected` (Locked Folder, asked by the Engine only), `media.sync` (Photo, a device's backup) | more pickable capabilities (files) |
 | Client capabilities | `media.audio` on both clients (the shared audio host, [Audio playback](media-audio.md)), used by the `play` action; `media.picker` (the media picker), used by the `pick` action; each client's own unlock prompt for `media.vault`, used by the `secure` action and protected documents; `secure.screen` on Android; `device.media-sync` on Android (the app's background backup of the phone's media, opened by the `sync` action; [the parity audit](../archive/photos-parity-audit.md), S3); `device.transfers` on both clients (the transfers screen, change 19; on Android a notification with its progress); saving, sharing and opening files (`download`, `share`); sending files (`upload`) | |
 | Home | `widgets` in each document, drawn by both clients | |
 | Sections | `section_of` and the `section` action; a host lists its sections from the Engine's registry | |
@@ -1513,17 +1513,17 @@ navigation, detail pages, a form, a slider and the shared file browser. It lives
 
 ## Migration
 
-Every step replaces a hand-written screen only once the shared one reaches parity and the
-owner has validated it. Music keeps its dedicated screens until then. File Explorer
-and Status open their shared interfaces alone ([File Explorer's plan](../archive/file-explorer-migration.md),
-F1-F7 done), and Photos keeps its previous screens in Developer Mode until they are retired.
-Retiring all of them is planned in [Remaining work](../project/remaining-work.md).
+Every step replaced a hand-written screen only once the shared one reached parity and the
+owner had validated it. All of them are retired: Status, File Explorer, Photos, the Locked
+Folder and Music each open their shared interface alone
+([File Explorer's plan](../archive/file-explorer-migration.md), F1-F7; the rest in
+[Remaining work](../project/remaining-work.md)).
 
 1. **Done:** the first document format (a `mobile` route, removed since) and `page.js`; the modularity guard.
 2. **Done:** Engine metadata: `icon_name`, `provides`, `ui.json` with revisions and ETags,
    `catalog_revision`, `/api/catalog`, rediscovery, revalidating static files.
 3. **Done:** contract 1.0 and both renderers, proven by Showcase.
-4. **Partly done:** remove cheap couplings.
+4. **Done:** remove cheap couplings.
    - Done: icons come from `icon_name`; the folder picker uses `files.browse`; Home draws
      widgets instead of naming Status.
    - Done: a host's sections come from the Engine's registry; Photo's document names no
@@ -1546,8 +1546,8 @@ Retiring all of them is planned in [Remaining work](../project/remaining-work.md
    3. `audio.library` and `media.audio` from Music's player, queue and downloads, specified in
       [Audio playback](media-audio.md). **Done (1.2):** the shared audio host on both clients
       and the `play` action, which also plays a Satellite's own tracks (`tracks`, `route`).
-      Music's own library screens are still its default; its shared document is a preview
-      moving to parity milestone by milestone ([Audio playback](media-audio.md), A1 to A10).
+      Music's own interface is removed: its shared document is its only one, on both clients
+      ([Audio playback](media-audio.md), A1 to A10).
 
    Each becomes a shared block or module that any Satellite can use, and removes one name check
    from the clients.
