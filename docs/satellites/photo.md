@@ -501,15 +501,19 @@ screens keep their existing "add to album" from a photo.
 photo                          summary of the library
 photo list [count]             the most recent photos
 photo import <directory>       import a directory
-photo redate [--apply]         read each photo's EXIF date again; changes nothing without --apply
+photo redate [--apply]         read each photo's EXIF date, and each undated video's, again;
+                               changes nothing without --apply
 photo config                   show Photo's current settings
 photo config <key> <value>     change one, e.g. photo config trash_retention_days 14
 ```
 
 `photo redate` compares each stored photo's EXIF capture date with the one the library
 recorded and lists the differences, the EXIF date winning over one a phone sent; `--apply`
-records them. It also counts the items with no date of their own: the phone that backed them
-up dates them on its next run (`check`'s `taken`). Nothing is moved, deleted or sent again,
+records them. A video is read only when it has no date: its recording time (the MP4 `mvhd`
+box), else, for one imported from a folder on the server, its file's modification date, which
+an import keeps on the library's copy; a dated video keeps its date. It also counts the items
+with no date of their own: the phone that backed them up dates them on its next run
+(`check`'s `taken`). Nothing is moved, deleted or sent again,
 and running it twice changes nothing more. With StarCore running it runs inside it, through
 the one-shot CLI (`python -m starcore photo redate` from `engine/`).
 

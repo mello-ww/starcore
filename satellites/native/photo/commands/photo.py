@@ -199,10 +199,13 @@ COMMANDS = [
             examples=("photo scan", "photo scan \"D:\\Pictures\\Phone\"")),
     Command("import", "Import a directory's photos and videos into the library", import_photos, MANAGE,
             arguments=(DIRECTORY,), mutates=True, render=_render_import, examples=("photo import ~/Pictures",)),
-    Command("redate", "Read each photo's own capture date again (EXIF); a dry run without --apply", redate, MANAGE,
+    Command("redate", "Read each photo's own capture date again (EXIF), and each undated video's; a dry run "
+                      "without --apply", redate, MANAGE,
             description="Compares each stored photo's EXIF capture date with the date the library recorded and "
-                        "lists the differences. With --apply, records the EXIF date. Nothing is moved, deleted "
-                        "or uploaded again, and running it twice changes nothing more.",
+                        "lists the differences. A video with no date takes its recording time, else, when it "
+                        "was imported from a folder, its file's modification date. With --apply, records "
+                        "them. Nothing is moved, deleted or uploaded again, and running it twice changes "
+                        "nothing more.",
             options=(Option("apply", "record the dates instead of only listing them", flag=True),),
             mutates=True, render=_render_redate, examples=("photo redate", "photo redate --apply")),
     Command("config", "Show or change Photo settings", config, MANAGE,

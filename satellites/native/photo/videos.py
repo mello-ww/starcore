@@ -14,12 +14,14 @@ WEBM/Matroska video, so that format isn't read here; a WEBM file simply isn't
 recognized by probe() and is rejected the same way an unsupported image is.
 """
 
+from datetime import datetime
 from pathlib import Path
 import os
 import re
 import shutil
 import struct
 import subprocess
+import time
 
 FORMATS = {
     ".mp4": "mp4",
@@ -52,6 +54,10 @@ POSTER_OFFSET_SECONDS = 1.0
 
 _ffmpeg = None
 
+# an MP4 box counts time from 1904-01-01 UTC; a recording time before 1971 is a clock never set
+_MP4_EPOCH = 2082844800
+_EARLIEST = 365 * 86400
+
 
 class UnsupportedVideo(Exception):
     pass
@@ -83,7 +89,8 @@ def probe(path) -> dict:
     duration = _duration_seconds(moov)
     width, height = _track_size(moov)
 
-    return {"format": _format_for_brand(major_brand), "width": width, "height": height, "duration": duration}
+    return {"format": _format_for_brand(major_brand), "width": width, "height": height, "duration": duration,
+            "captured_at": _recorded_at(moov)}
 
 
 def _format_for_brand(major_brand: bytes) -> str:
@@ -408,6 +415,28 @@ def _duration_seconds(moov: bytes):
 
         return round(duration / timescale, 2) if timescale else None
 
+    return None
+
+
+def _recorded_at(moov: bytes):
+    """When the clip was recorded, from mvhd's creation time (seconds since 1904, UTC), as the
+    server's local time with no zone - the way an EXIF date and a phone's date are kept. None
+    when the box has no time: zero (an editor, a camera with no clock), before 1971 or in the
+    future (a clock that was never set)."""
+    for box_type, payload in _iter_boxes(moov):
+        if box_type != b"mvhd" or len(payload) < 4:
+            continue
+        try:
+            if payload[0] == 1:
+                created = struct.unpack(">Q", payload[4:12])[0]
+            else:
+                created = struct.unpack(">I", payload[4:8])[0]
+        except struct.error:
+            return None
+        unix = created - _MP4_EPOCH
+        if unix < _EARLIEST or unix > time.time() + 86400:
+            return None
+        return datetime.fromtimestamp(unix).isoformat(timespec="seconds")
     return None
 
 

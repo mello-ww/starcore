@@ -32,6 +32,11 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   signing in. The sidebar ends above the player's bar, and a Satellite's settings and the
   unlock prompt open above it. The desktop app's window fits the display it opens on and can
   be made as small as 380x360.
+- Photo dates a video by its recording time (the MP4 `mvhd` box), so a camera's clips no
+  longer show the day they were imported. A video imported from a folder on the server with
+  no recording time takes its file's modification date; an uploaded one keeps the date its
+  sender gives. `photo redate` now also dates the videos that have no date, and leaves a
+  dated one as it is.
 
 ## 0.2.0 - 2026-12-02
 

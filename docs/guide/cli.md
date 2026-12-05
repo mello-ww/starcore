@@ -170,7 +170,7 @@ Seek sent - Pixel Phone.
 | `photo albums` | albums and their photo counts | `photo.read` RO |
 | `photo scan [directory]` | preview what an import would add; imports nothing; terminal | `photo.manage` |
 | `photo import [directory]` | import a directory; terminal | `photo.manage` |
-| `photo redate [--apply]` | read each photo's EXIF capture date again and list what differs; records it only with `--apply`; terminal | `photo.manage` |
+| `photo redate [--apply]` | read each photo's EXIF capture date, and each undated video's recording date, again and list what differs; records it only with `--apply`; terminal | `photo.manage` |
 | `photo config [<key> <value>]` | show or change Photo's settings; terminal | `photo.manage` |
 
 Without a directory, scan and import use the configured `photo_directory`.

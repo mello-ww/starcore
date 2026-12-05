@@ -230,7 +230,7 @@ class PhotoLibrary:
     # ---------- import ----------
 
     def add_file(self, source, filename: str = None, save: bool = True, physical_path: str = None, private=None,
-                 captured_at: str = None, origin: str = None):
+                 captured_at: str = None, origin: str = None, file_dates: bool = False):
         """Takes a single file into the library.
 
         Returns the new record, or None when that exact image is already stored.
@@ -245,7 +245,12 @@ class PhotoLibrary:
         `sync_default_path` when it didn't (backup.py).
 
         `captured_at` (ISO, local time) is when the sender says the media was taken: used only
-        when the file's own metadata has no date, as for a video.
+        when the file's own metadata has no date (EXIF for a photo, the recording time for a
+        video).
+
+        `file_dates` says `source` is the file itself, not a copy made on the way (an upload):
+        a video with no date of its own or from its sender then takes the file's modification
+        time, when the camera finished writing it.
         A directory scan/import (scan()/import_directory()) never sets this;
         those photos simply have no physical album, exactly like a photo
         imported before this concept existed.
@@ -294,8 +299,12 @@ class PhotoLibrary:
         if media_type == "video":
             # a video carries no EXIF-style metadata this library reads yet
             # (no camera/GPS tags parsed from MP4 boxes) - every field here
-            # simply stays None, same as a photo none of these applied to
+            # simply stays None, same as a photo none of these applied to,
+            # except its recording time
             exif = dict.fromkeys(images.METADATA_FIELDS)
+            exif["captured_at"] = information.get("captured_at")
+            if not exif["captured_at"] and not captured_at and file_dates:
+                exif["captured_at"] = _modified_at(source)
             extension = videos.EXTENSIONS[information["format"]]
         else:
             exif = images.exif_metadata(source)
@@ -365,14 +374,17 @@ class PhotoLibrary:
         recorded date differs from it; with `apply`, records it. The file's own date wins over
         one a device sent. Items with no date of their own are counted as `undated`: a phone
         that backed them up gives theirs on its next run (backup.py's check). Nothing is moved,
-        deleted or sent again, and running it twice changes nothing more."""
+        deleted or sent again, and running it twice changes nothing more.
+
+        A video is read only when it has no date: its recording time, else, when it was taken
+        from a folder on the server (`origin`), its file's modification time (an import keeps
+        it on the copy). A dated video keeps its date, its sender's included."""
         changes, undated, missing = [], 0, 0
         with self._changing:
             photos = list(self._photos.values())
         for photo in photos:
-            if photo.get("media_type") == "video":
-                if not photo.get("captured_at"):
-                    undated += 1
+            video = photo.get("media_type") == "video"
+            if video and photo.get("captured_at"):
                 continue
             try:
                 path = self.original_path(photo)
@@ -381,7 +393,7 @@ class PhotoLibrary:
             if path is None or not path.is_file():
                 missing += 1
                 continue
-            own = images.exif_metadata(path)["captured_at"]
+            own = _video_date(path, photo) if video else images.exif_metadata(path)["captured_at"]
             if own is None:
                 if not photo.get("captured_at"):
                     undated += 1
@@ -433,7 +445,8 @@ class PhotoLibrary:
         for path in self._candidates(source, private):
             found += 1
             try:
-                photo = self.add_file(path, save=False, private=private, origin=str(path.parent))
+                photo = self.add_file(path, save=False, private=private, origin=str(path.parent),
+                                      file_dates=True)
             except (images.UnsupportedImage, OSError, ValueError) as error:
                 failed.append({"file": path.name, "reason": str(error)})
                 continue
@@ -690,6 +703,26 @@ def _digest(path: Path) -> str:
             digest.update(chunk)
 
     return digest.hexdigest()
+
+
+def _modified_at(path: Path):
+    """A file's modification time as the server's local time, the way capture dates are kept."""
+    try:
+        return datetime.fromtimestamp(Path(path).stat().st_mtime).isoformat(timespec="seconds")
+    except (OSError, OverflowError, ValueError):
+        return None
+
+
+def _video_date(path: Path, photo: dict):
+    """An undated video's date (redate()): its recording time, else its file's when it was
+    taken from a folder on the server; None when neither says."""
+    try:
+        recorded = videos.probe(path).get("captured_at")
+    except (videos.UnsupportedVideo, OSError):
+        recorded = None
+    if recorded:
+        return recorded
+    return _modified_at(path) if photo.get("origin") else None
 
 
 def _taken_at(photo: dict) -> str:

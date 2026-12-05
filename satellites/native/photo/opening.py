@@ -145,7 +145,7 @@ def add(request):
     photo_library = library(request.satellite)
     try:
         added = photo_library.add_file(source, filename=found["name"], private=policy(request.engine),
-                                       origin=str(PurePath(found["path"]).parent))
+                                       origin=str(PurePath(found["path"]).parent), file_dates=True)
     except images.UnsupportedImage:
         return error_response("that file isn't a picture or a video this library can keep", status=415)
     except PhotoImportError as error:

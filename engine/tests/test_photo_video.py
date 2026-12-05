@@ -39,16 +39,32 @@ def _tkhd(width: int, height: int, version: int = 0, rotation=None) -> bytes:
     return _box(b"tkhd", body)
 
 
-def _mvhd(timescale: int, duration: int, version: int = 0) -> bytes:
+def _mvhd(timescale: int, duration: int, version: int = 0, created: int = 0) -> bytes:
+    """`created` is the recording time as the box keeps it: seconds since 1904-01-01 UTC."""
     if version == 1:
-        body = bytes([1, 0, 0, 0]) + b"\x00" * 8 + b"\x00" * 8
+        body = bytes([1, 0, 0, 0]) + struct.pack(">Q", created) + struct.pack(">Q", created)
         body += struct.pack(">I", timescale) + struct.pack(">Q", duration)
         body += b"\x00" * 80
     else:
-        body = bytes([0, 0, 0, 0]) + b"\x00" * 4 + b"\x00" * 4
+        body = bytes([0, 0, 0, 0]) + struct.pack(">I", created) + struct.pack(">I", created)
         body += struct.pack(">II", timescale, duration)
         body += b"\x00" * 80
     return _box(b"mvhd", body)
+
+
+# 1904-01-01 to 1970-01-01, in seconds: how an MP4 box's time differs from Unix time
+_MP4_EPOCH = 2082844800
+
+
+def recorded(unix: int) -> int:
+    """A Unix time as an mvhd box writes it."""
+    return unix + _MP4_EPOCH
+
+
+def local(unix: float) -> str:
+    """A Unix time as the library keeps a capture date: the server's local time, no zone."""
+    from datetime import datetime
+    return datetime.fromtimestamp(unix).isoformat(timespec="seconds")
 
 
 def _hdlr(handler_type: bytes) -> bytes:
@@ -57,7 +73,7 @@ def _hdlr(handler_type: bytes) -> bytes:
 
 
 def mp4(width=1920, height=1080, timescale=600, duration=1800, major_brand=b"isom",
-        mvhd_version=0, tkhd_version=0, video_track=True, rotation=None) -> bytes:
+        mvhd_version=0, tkhd_version=0, video_track=True, rotation=None, created=0) -> bytes:
     """A minimal, synthetic but structurally real MP4: just enough of the
     ISOBMFF box tree (ftyp/moov/mvhd/trak/tkhd/mdia/hdlr) for videos.py's own
     parser to read - no encoded video frames, since probe() never looks at
@@ -67,7 +83,7 @@ def mp4(width=1920, height=1080, timescale=600, duration=1800, major_brand=b"iso
     hdlr = _hdlr(b"vide" if video_track else b"soun")
     mdia = _box(b"mdia", hdlr)
     trak = _box(b"trak", _tkhd(width, height, tkhd_version, rotation) + mdia)
-    moov = _box(b"moov", _mvhd(timescale, duration, mvhd_version) + trak)
+    moov = _box(b"moov", _mvhd(timescale, duration, mvhd_version, created) + trak)
     return ftyp + moov
 
 
@@ -114,6 +130,24 @@ class VideoProbeTest(unittest.TestCase):
 
         self.assertEqual((info["width"], info["height"]), (1920, 1080))
         self.assertEqual(info["duration"], 10.0)
+
+    def test_the_recording_date_is_read_from_the_video(self):
+        # an action camera's clip, 2024-12-28 11:52:36 UTC: the time its mvhd box records
+        shot = 1735386756
+        for version in (0, 1):
+            with self.subTest(version=version):
+                path = self.write("clip.mp4", mp4(mvhd_version=version, created=recorded(shot)))
+                self.assertEqual(self.videos.probe(path)["captured_at"], local(shot))
+
+    def test_a_video_without_a_recording_date_reports_none(self):
+        # a zero time is what an editor or a camera with no clock writes
+        self.assertIsNone(self.videos.probe(self.write("clip.mp4", mp4()))["captured_at"])
+        # and one before 1971 or in the future is a clock that was never set
+        before = self.write("before.mp4", mp4(created=recorded(-86400)))
+        self.assertIsNone(self.videos.probe(before)["captured_at"])
+        import time
+        future = self.write("future.mp4", mp4(created=recorded(int(time.time()) + 7 * 86400)))
+        self.assertIsNone(self.videos.probe(future)["captured_at"])
 
     def test_a_rotated_video_reports_the_size_it_is_shown_at(self):
         # a phone held upright stores a landscape frame and a 90 degree matrix; the
@@ -209,6 +243,63 @@ class VideoLibraryIngestionTest(unittest.TestCase):
         self.assertEqual(photo["format"], "mp4")
         self.assertEqual((photo["width"], photo["height"]), (640, 480))
         self.assertEqual(photo["duration"], 2.0)
+
+    def test_an_imported_video_is_dated_by_its_recording_date_then_its_files(self):
+        import os
+        shot, modified = 1735386756, 1720000000
+        self.write("dated.mp4", mp4(1280, 720, created=recorded(shot)))
+        undated = self.write("undated.mp4", mp4(640, 480))
+        os.utime(undated, (modified, modified))
+        # the file's modification date never wins over the video's own
+        os.utime(self.source / "dated.mp4", (modified, modified))
+
+        self.library.import_directory(self.source)
+
+        dates = {photo["filename"]: photo["captured_at"] for photo in self.library.all()}
+        self.assertEqual(dates, {"dated.mp4": local(shot), "undated.mp4": local(modified)})
+
+    def test_an_uploaded_video_is_not_dated_by_its_temp_file(self):
+        # an upload's own file was written as it arrived: its time says nothing of the clip
+        upload = self.write("07f3c9a1.part", mp4())
+        os_time = 1720000000
+        import os
+        os.utime(upload, (os_time, os_time))
+
+        photo = self.library.add_file(upload, filename="clip.mp4")
+
+        self.assertIsNone(photo["captured_at"])
+
+    def test_a_videos_own_date_wins_over_the_one_its_sender_gave(self):
+        shot = 1735386756
+        photo = self.library.add_file(self.write("clip.mp4", mp4(created=recorded(shot))),
+                                      captured_at="2020-01-01T00:00:00")
+        self.assertEqual(photo["captured_at"], local(shot))
+
+    def test_redate_dates_an_undated_video_and_leaves_a_dated_one(self):
+        import os
+        shot, modified = 1735386756, 1720000000
+        self.write("dated.mp4", mp4(1280, 720, created=recorded(shot)))
+        os.utime(self.write("undated.mp4", mp4(640, 480)), (modified, modified))
+        self.write("phone.mp4", mp4(320, 240, created=recorded(shot + 60)))
+        self.library.import_directory(self.source)
+        by_name = {photo["filename"]: photo for photo in self.library.all()}
+        # as an import before videos were dated recorded them, and a phone's own date kept
+        by_name["dated.mp4"]["captured_at"] = None
+        by_name["undated.mp4"]["captured_at"] = None
+        by_name["phone.mp4"]["captured_at"] = "2024-12-28T12:00:00"
+
+        report = self.library.redate()
+        self.assertEqual(sorted((entry["filename"], entry["before"], entry["after"]) for entry in report["changed"]),
+                         [("dated.mp4", None, local(shot)), ("undated.mp4", None, local(modified))])
+        self.assertEqual(report["undated"], 0)
+        self.assertIsNone(by_name["dated.mp4"]["captured_at"])  # a dry run changes nothing
+
+        self.library.redate(apply=True)
+        reloaded = self.library_module.PhotoLibrary(self.library.root)
+        dates = {photo["filename"]: photo["captured_at"] for photo in reloaded.all()}
+        self.assertEqual(dates, {"dated.mp4": local(shot), "undated.mp4": local(modified),
+                                 "phone.mp4": "2024-12-28T12:00:00"})
+        self.assertEqual(self.library.redate(apply=True)["changed"], [])  # twice changes nothing more
 
     def test_a_video_is_recognized_even_under_a_temp_filename(self):
         # add_file() (what sync.py calls) never trusts the caller's own
