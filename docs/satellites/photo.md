@@ -242,7 +242,8 @@ GET  /api/satellites/photo/originals/<id>     the stored original
 GET  /api/satellites/photo/versions/<id>/<name>   a video's lighter version (720p, 480p), served like the original;
                                               404 until it is made
 POST /api/satellites/photo/scan               preview a directory  {"source": "..."}; the answer includes a readable "message"
-POST /api/satellites/photo/import             import a directory   {"source": "..."}; the answer includes a readable "message"
+POST /api/satellites/photo/import             import a directory   {"source": "..."}; the answer includes a readable "message";
+                                              one at a time: another asked while one runs is refused (400)
 GET  /api/satellites/photo/configuration      current source_paths/sync_default_path/trash_retention_days/... settings
 POST /api/satellites/photo/configuration      change one            {"key": ..., "value": ...}; the answer's "message" says what was saved
 GET  /api/satellites/photo/albums             every physical album, Favorites, and every custom album

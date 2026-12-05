@@ -99,6 +99,9 @@ class PhotoLibrary:
         # held for every change of a photo's state (bin, restore, erase, purge, a move out of the
         # library), so a photo can't be binned between the last check and its removal
         self._changing = threading.RLock()
+        # held while a folder is imported: one asked again while it runs (a client that stopped
+        # waiting, a second click) would copy every file a second time beside the first
+        self._importing = threading.Lock()
         # videos ffmpeg couldn't render a frame for, by content-addressed id,
         # with the binary tried and when - so the grid doesn't re-run it on
         # every load, yet retries once ffmpeg is installed or a while has passed
@@ -436,6 +439,16 @@ class PhotoLibrary:
         return {"source": str(source), "found": found, "new": len(seen), "duplicates": duplicates}
 
     def import_directory(self, source, private=None) -> dict:
+        """Imports a folder's photos and videos, one import at a time: another asked while one
+        runs is refused (PhotoImportError)."""
+        if not self._importing.acquire(blocking=False):
+            raise PhotoImportError("an import is already running; wait for it to finish, then try again")
+        try:
+            return self._import_directory(source, private)
+        finally:
+            self._importing.release()
+
+    def _import_directory(self, source, private) -> dict:
         source = self._source(source, private)
         imported = []
         failed = []

@@ -258,6 +258,37 @@ class VideoLibraryIngestionTest(unittest.TestCase):
         dates = {photo["filename"]: photo["captured_at"] for photo in self.library.all()}
         self.assertEqual(dates, {"dated.mp4": local(shot), "undated.mp4": local(modified)})
 
+    def test_a_second_import_is_refused_while_one_runs(self):
+        # a long import answered late: the same folder asked again must not copy every file a
+        # second time beside the first
+        import threading
+        self.write("clip.mp4", mp4())
+        started, release = threading.Event(), threading.Event()
+        candidates = self.library._candidates
+
+        def slow(source, private):
+            started.set()
+            release.wait(10)
+            yield from candidates(source, private)
+
+        self.library._candidates = slow
+        results = []
+        first = threading.Thread(target=lambda: results.append(self.library.import_directory(self.source)))
+        first.start()
+        self.assertTrue(started.wait(10))
+        try:
+            with self.assertRaises(self.library_module.PhotoImportError) as refused:
+                self.library.import_directory(self.source)
+            self.assertIn("already running", str(refused.exception))
+        finally:
+            release.set()
+            first.join(10)
+        self.assertEqual(results[0]["imported"], 1)
+
+        # once it is done, the next import runs
+        self.library._candidates = candidates
+        self.assertEqual(self.library.import_directory(self.source)["duplicates"], 1)
+
     def test_an_uploaded_video_is_not_dated_by_its_temp_file(self):
         # an upload's own file was written as it arrived: its time says nothing of the clip
         upload = self.write("07f3c9a1.part", mp4())

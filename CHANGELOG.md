@@ -37,6 +37,9 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   no recording time takes its file's modification date; an uploaded one keeps the date its
   sender gives. `photo redate` now also dates the videos that have no date, and leaves a
   dated one as it is.
+- Photo imports one folder at a time: an import asked while another runs (a second click
+  while a long one was still copying) is refused, where it used to copy every file again
+  beside the first.
 
 ## 0.2.0 - 2026-12-02
 
