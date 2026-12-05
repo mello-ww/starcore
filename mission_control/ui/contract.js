@@ -1,4 +1,4 @@
-// StarCore UI contract 1.1 - Mission Control's side of the shared rules:
+// StarCore UI contract 1.2 - Mission Control's side of the shared rules:
 // bindings, route templates, route safety, formats and compatibility.
 // Pure functions, no DOM, so contracts/ui/tests/web.test.mjs can check them
 // against the same fixtures the Engine and the Android app use.

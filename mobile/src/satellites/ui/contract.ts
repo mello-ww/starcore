@@ -1,5 +1,5 @@
 /**
- * StarCore UI contract 1.1 - this app's side of the shared rules: bindings,
+ * StarCore UI contract 1.2 - this app's side of the shared rules: bindings,
  * route templates, route safety, formats and compatibility. Pure functions,
  * tested against the same fixtures (contracts/ui/) as the Engine and
  * Mission Control - see docs/reference/ui-contract.md. Nothing here ever evaluates

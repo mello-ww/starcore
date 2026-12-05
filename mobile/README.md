@@ -117,7 +117,7 @@ through StarCore Connect only runs while the app is in the foreground.
 
 ### Status
 
-Status's interface is its `ui.json` (UI contract 1.1), drawn by the shared
+Status's interface is its `ui.json` (UI contract 1.2), drawn by the shared
 `SatelliteUiScreen`: a dashboard with charts, tables, a period choice and a
 header, refreshed only while the screen is focused and the app is in the
 foreground; when a request fails, the last reading stays on screen under an

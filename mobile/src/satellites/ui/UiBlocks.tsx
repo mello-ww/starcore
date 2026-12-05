@@ -31,7 +31,7 @@ import type {GridPages} from './offline';
 const {palette, space, type, radii} = tokens;
 
 /**
- * This app's components for UI contract 1.1 blocks (docs/reference/ui-contract.md).
+ * This app's components for UI contract 1.2 blocks (docs/reference/ui-contract.md).
  * Each block is drawn with the app's own components and tokens; what it
  * shows comes from bindings into live data, and what it does is an action
  * the screen runs against the Satellite's own routes. No block knows which

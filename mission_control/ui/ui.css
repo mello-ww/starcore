@@ -1,4 +1,4 @@
-/* Mission Control's components for StarCore UI contract 1.1 (ui/renderer.js).
+/* Mission Control's components for StarCore UI contract 1.2 (ui/renderer.js).
    Built only from the shared tokens in tokens.css, so a declarative Satellite
    page looks like every other page - on Android the same blocks are drawn
    from the same tokens (mobile/src/theme/tokens.ts). */

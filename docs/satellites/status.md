@@ -11,7 +11,7 @@ all fed by the same snapshot:
 | Android app → Satellites → Status | the same sections |
 | CLI | `status`, `status hardware`, `status network`, `status services`, `status history` |
 
-Its interface is described once, in `ui.json` (UI contract 1.1, see
+Its interface is described once, in `ui.json` (UI contract 1.2, see
 [docs/reference/ui-contract.md](../reference/ui-contract.md)), and drawn by both clients' shared renderers: Status
 is the first existing Satellite migrated off client code of its own. See "Interface" below.
 
@@ -33,7 +33,7 @@ satellites/native/status/
     state.py      the Home summary, published with every satellite listing
     view.py       the snapshot shaped for display: what ui.json binds to
     api.py        metrics, history, diagnostics, view
-    ui.json       the interface, for every client (UI contract 1.1)
+    ui.json       the interface, for every client (UI contract 1.2)
     commands/status.py           the CLI namespace
     icons/logo.svg               its icon (no page of its own: the interface is ui.json)
 ```

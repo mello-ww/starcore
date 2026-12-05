@@ -36,7 +36,7 @@ Clients implement the UI contract and capability protocols, never a Satellite.
 
 | Satellite | Shared interface | Own code still used |
 |---|---|---|
-| Status | ✅ its only interface on both clients (1.1) | none |
+| Status | ✅ its only interface on both clients (1.2) | none |
 | Photos | ✅ its only interface on both clients (1.2) | none: `page.js` and `src/photo/` removed (P3) |
 | File Explorer | ✅ its shared interface alone on both clients (F1-F7): browsing, a file's page (open, download, share), management (new folder, rename, delete) and upload | none: its `page.js` and `page.css` are removed |
 | Music | ✅ its only interface on both clients (1.2, A1-A10): home, search, Your Library, album, artist, playlist, mix, radio and track pages, settings, stats, offline downloads, through the shared audio host | none: its `page.js` and `mobile/src/music/` are removed (A10) |

@@ -1,7 +1,7 @@
 {
   "contract": "starcore.ui",
   "version": "1.2",
-  "description": "The closed vocabulary of StarCore UI contract v1.1 - see docs/reference/ui-contract.md. The Engine (engine/starcore/ui_contract.py), Mission Control (mission_control/ui/contract.js) and the Android app (mobile/src/satellites/ui/contract.ts) each test that they implement exactly this list. 1.1 only adds to 1.0: every 1.0 document is a valid 1.1 document.",
+  "description": "The closed vocabulary of StarCore UI contract v1.2 - see docs/reference/ui-contract.md. The Engine (engine/starcore/ui_contract.py), Mission Control (mission_control/ui/contract.js) and the Android app (mobile/src/satellites/ui/contract.ts) each test that they implement exactly this list. 1.1 and 1.2 only add to 1.0: every 1.0 document is a valid 1.1 and 1.2 document.",
   "blocks": {
     "heading": {"required": ["text"], "optional": []},
     "text": {"required": ["text"], "optional": ["style"]},

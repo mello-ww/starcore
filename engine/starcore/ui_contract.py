@@ -1,4 +1,4 @@
-"""StarCore UI contract v1 (1.1) - the Engine's side.
+"""StarCore UI contract v1 (1.2) - the Engine's side.
 
 A Satellite describes its interface in a static `ui.json` next to its
 `satellite.toml`: pages, blocks, data bindings and actions, from the closed
