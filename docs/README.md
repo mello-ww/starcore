@@ -75,6 +75,7 @@ the plan it was built from.
 | The desktop app | [Design](project/desktop-design.md) | [Plan](project/desktop-plan.md) |
 | Justified rows and the date bar | [Design](project/media-grid-timeline-design.md) | [Plan](project/media-grid-timeline-plan.md) |
 | Lighter video versions | [Design](project/video-versions-design.md) | [Plan](project/video-versions-plan.md) |
+| Freeing space on the phone | [Design](project/phone-cleanup-design.md) | [Plan](project/phone-cleanup-plan.md) |
 
 ## Archive
 

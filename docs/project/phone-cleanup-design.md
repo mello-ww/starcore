@@ -1,6 +1,6 @@
 # Freeing space on the phone - design
 
-Status: design, 2026-12-12. Contract change 22. Nothing built yet.
+Status: design, 2026-12-12. Contract change 22. Plan: [`phone-cleanup-plan.md`](phone-cleanup-plan.md). Nothing built yet.
 
 ## Intent
 
@@ -58,7 +58,7 @@ SHA-256, what the server confirmed. Nothing can delete anything yet.
 
 The list of files is the client's own screen, opened by an action, rather than a new block.
 That way, file names never leave the phone, and the web needs no renderer for a list it could
-never fill. This is the pattern of the `sync` action and its client screen.
+never fill. This is the `sync` action and its client screen, used as it is.
 
 ## Contract change 22
 
@@ -87,8 +87,8 @@ check.)
 It allows device credentials (`device_credentials: true`), limited to these routes:
 
 - `rules`: `GET -> {kinds: ["video"] | ["video", "image"], min_bytes, keep_days}`. This
-  controls what the app's screen lists. `min_bytes` is at least 1 MB and `keep_days` is
-  from 0 to 365. The app applies only these bounds, whatever the provider sends.
+  controls what the app's screen lists. `min_bytes` is at least 1 MiB (1048576) and
+  `keep_days` is from 0 to 365. The app applies these bounds whatever the provider sends.
 - `report`: `POST` a device's summary (below) -> `{}`. The provider treats it as input from
   another party: it enforces a size limit and accepts only known keys, each with its type and
   range.
@@ -101,8 +101,9 @@ Optional:
 
 A provider keys each device by the opaque id of the credential that sent the report
 (`AuthStore.caller`), never by the name the device gives, which is only a label. This is how
-Photo keys its backups. It shows a person only the devices whose credentials belong to them.
-(A design call, made after the builder check.)
+Photo keys its backups. StarCore has one account, so there is no per-person filter. A provider
+stamps a report with its own clock, never the device's. (Design calls, made after the builder
+check and while planning.)
 
 The summary:
 
@@ -131,11 +132,14 @@ The summary:
 - "Backed up" means the index's done state. The summary never holds a file name, URI or
   digest.
 
-### Client capability `device.media-cleanup` and action `cleanup`
+### Client capability `device.media-cleanup`, opened by the `sync` action
 
-- **The action.** `{type: "cleanup", cleanup: {capability: "media.cleanup"}}` opens the
-  client's own clean-up screen, for the document's own Satellite, which must provide
-  `media.cleanup`. It works like `sync`: the document supplies no list, route or text.
+- **The action.** `{sync: {capability: "media.cleanup"}}` opens the client's own clean-up
+  screen, for the document's own Satellite, which must provide `media.cleanup`. No new action:
+  the `sync` action already opens "the client's own screen for a capability" (the backup, the
+  tracks kept on the phone), with the checks this needs - the document supplies no list, route
+  or text, and it is refused in a selection. The vocabulary's `sync_capabilities` gains
+  `media.cleanup -> device.media-cleanup`. (A design call, made while planning.)
 - **On clients without the capability.** A client without `device.media-cleanup` hides the
   control. Mission Control and the desktop app say nothing more, and the page's text says the
   list is in the Android app.
@@ -161,7 +165,7 @@ read with the person's session, and `held`.
 **Android version.** Deletion is offered from Android 11 (API 30, `createDeleteRequest`). On an
 older phone, the screen says that deletion needs Android 11, and the summary still works.
 
-**The screen** (opened by `cleanup`):
+**The screen** (opened by the `sync` action):
 
 1. It reads `rules` and lists the index's done items, under these conditions:
    - their kind is in `kinds`;
@@ -204,8 +208,9 @@ This is a native add-on that provides `media.cleanup`. It is installed from a `.
 - the rules, as settings: `kinds` (default `["video"]`), `min_bytes` (default 100 MB) and
   `keep_days` (default 30).
 
-Its page, from existing blocks, for the device chosen in a `dropdown` (the latest by
-default):
+Its page, from existing blocks, for the device that reported last, or the one picked in a
+list of the devices under the charts (a `choice` takes fixed options only, so the list opens
+the same page with the device as a param):
 
 | What | Block |
 | --- | --- |
@@ -215,7 +220,7 @@ default):
 | Free space, last 30 days | `chart`, `columns` |
 | Space freed per week, last 12 weeks | `chart`, `columns` |
 | By folder: size and the share backed up | `table`, a bar for size, a `tone` for the share |
-| Choose what to delete | `button` with the `cleanup` action (Android only) |
+| Choose what to delete | `button` with the `sync` action for `media.cleanup` (Android only) |
 
 ## Security
 
