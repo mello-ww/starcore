@@ -83,6 +83,13 @@ describe('the rules, in words', () => {
 describe('the clean-up screen', () => {
   let tree: ReturnType<typeof renderer.create> | null = null;
   const navigate = jest.fn();
+  let focus: (() => void) | null = null;
+  const addListener = jest.fn((event: string, callback: () => void) => {
+    if (event === 'focus') {
+      focus = callback;
+    }
+    return () => {};
+  });
 
   afterEach(() => {
     act(() => tree?.unmount());
@@ -90,6 +97,7 @@ describe('the clean-up screen', () => {
     mockSync = null;
     mockCleanup = null;
     navigate.mockReset();
+    focus = null;
     jest.restoreAllMocks();
   });
 
@@ -113,7 +121,7 @@ describe('the clean-up screen', () => {
     (useServers as jest.Mock).mockReturnValue({activeServer: {id: 's1', name: 'Home', baseUrl: 'https://home.example'}});
     await act(async () => {
       tree = renderer.create(
-        <MediaCleanupScreen route={{params: {satellite: 'Tidy', capability: 'media.cleanup'}}} navigation={{navigate}} />,
+        <MediaCleanupScreen route={{params: {satellite: 'Tidy', capability: 'media.cleanup'}}} navigation={{navigate, addListener}} />,
       );
     });
     await act(async () => {});
@@ -144,6 +152,22 @@ describe('the clean-up screen', () => {
     expect(byId('cleanup-delete')).toHaveLength(0);
     await press('cleanup-open-backup');
     expect(navigate).toHaveBeenCalledWith('MediaSync', {capability: 'media.sync'});
+    // a summary goes to the backup's own server: nothing to turn on before there is one
+    expect(switchOf('cleanup-report')).toBeUndefined();
+  });
+
+  it('reads everything again when the person comes back to it', async () => {
+    const sync = fakeSync(NOT_SET_UP);
+    const cleanup = fakeCleanup();
+    await open({cleanup, sync});
+    expect(cleanup.candidates).not.toHaveBeenCalled();
+    // they set the backup up on the screen it sent them to, and came back
+    (sync.state as jest.Mock).mockResolvedValue(SET_UP);
+    await act(async () => focus?.());
+    await act(async () => {});
+    expect(cleanup.candidates).toHaveBeenCalledTimes(1);
+    expect(byId('cleanup-item')).toHaveLength(3);
+    expect(byId('cleanup-blocked')).toHaveLength(0);
   });
 
   it('offers no list when the server has no held', async () => {
@@ -255,6 +279,18 @@ describe('the clean-up screen', () => {
       sessionId: 'session-9',
     });
     expect(switchOf('cleanup-report').props.value).toBe(true);
+  });
+
+  it('leaves no credential behind when the phone cannot keep it', async () => {
+    const cleanup = fakeCleanup({enableReport: jest.fn().mockRejectedValue(new Error('no backup on this phone'))});
+    const client = await open({cleanup});
+    await act(async () => {
+      await switchOf('cleanup-report').props.onValueChange(true);
+    });
+    expect(client.post).toHaveBeenCalledWith('/api/auth/devices', {capability: 'media.cleanup', device_name: 'Phone'});
+    expect(client.post).toHaveBeenCalledWith('/api/auth/sessions/revoke', {session_id: 'session-9'});
+    expect(switchOf('cleanup-report').props.value).toBe(false);
+    expect(text()).toContain('no backup on this phone');
   });
 
   it('revokes it when turned off', async () => {

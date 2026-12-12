@@ -20,7 +20,10 @@ const {palette, radii, space, type} = tokens;
 
 type Props = {
   route: {params?: {satellite?: string; capability?: string}};
-  navigation?: {navigate: (screen: string, params?: object) => void};
+  navigation?: {
+    navigate: (screen: string, params?: object) => void;
+    addListener?: (event: 'focus', callback: () => void) => () => void;
+  };
 };
 
 /** Why there is no list: the backup is not set up, the server can't say what it holds, or it
@@ -66,11 +69,13 @@ export function MediaCleanupScreen({route, navigation}: Props) {
   const [reporting, setReporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
+  const reading = useRef(false);
 
   const load = useCallback(async () => {
-    if (!native || !sync) {
+    if (!native || !sync || reading.current) {
       return;
     }
+    reading.current = true;
     try {
       const [state, providers, report] = await Promise.all([
         sync.state(serverId),
@@ -105,11 +110,15 @@ export function MediaCleanupScreen({route, navigation}: Props) {
         setNotice(error?.message || 'The list could not be read.');
       }
     } finally {
+      reading.current = false;
       if (mounted.current) {
         setLoading(false);
       }
     }
   }, [api, capability, native, satellite, serverId, sync]);
+
+  // coming back to the screen (from the backup's, which it sends the person to) reads it again
+  useEffect(() => navigation?.addListener?.('focus', () => void load()), [load, navigation]);
 
   useEffect(() => {
     mounted.current = true;
@@ -300,7 +309,7 @@ export function MediaCleanupScreen({route, navigation}: Props) {
 
   const footer = (
     <View style={styles.footer}>
-      {provider?.operations?.report && (
+      {provider?.operations?.report && blocked !== 'backup' && (
         <Surface style={styles.card}>
           <View style={styles.row}>
             <View style={styles.rowText}>

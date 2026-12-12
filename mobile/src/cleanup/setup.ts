@@ -39,12 +39,21 @@ export async function enableReport({
   if (status < 200 || status >= 300 || typeof body?.token !== 'string') {
     throw new CleanupSetupError(body?.error || 'The server did not let this phone send a summary.');
   }
-  return native.enableReport(serverId, {
-    satellite: provider.satellite,
-    routes: {rules, report},
-    token: body.token,
-    sessionId: typeof body.session_id === 'string' ? body.session_id : null,
-  });
+  const sessionId = typeof body.session_id === 'string' ? body.session_id : null;
+  try {
+    return await native.enableReport(serverId, {
+      satellite: provider.satellite,
+      routes: {rules, report},
+      token: body.token,
+      sessionId,
+    });
+  } catch (error) {
+    // the phone could not keep it: the credential just made is not left on the server
+    if (sessionId) {
+      await client.post(REVOKE, {session_id: sessionId}).catch(() => {});
+    }
+    throw error;
+  }
 }
 
 /**
