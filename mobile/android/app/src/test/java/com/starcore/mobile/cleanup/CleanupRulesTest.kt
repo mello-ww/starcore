@@ -164,6 +164,24 @@ class CleanupRulesTest {
     }
 
     @Test
+    fun aNameHoldsNothingAProviderWouldRefuse() {
+        // what is invisible or not a plain space goes, by code point: a provider that takes
+        // printable characters only would otherwise refuse the whole summary, every time
+        val all = listOf(
+            entry(1, "video", "b1", "Fam\u200Dily \uD83C\uDFD6", 9),   // a joiner, then an emoji that stays
+            entry(2, "video", "b2", "A\u00A0B\u2003C", 8),              // other spaces become plain ones
+            entry(3, "video", "b3", "\u202ECamera\u200B", 7),           // direction and zero-width marks
+            entry(4, "video", "b4", "x".repeat(79) + "\uD83C\uDFD6\uD83C\uDFD6", 6),   // cut between characters
+            entry(5, "video", "b5", "\uD83C", 5),                        // half a character alone: no name left
+        )
+        val names = CleanupRules.summary(all, emptySet(), emptySet(), emptyList()).folders.map { it.name }
+        assertEquals(listOf("Family \uD83C\uDFD6", "A B C", "Camera", "x".repeat(79) + "\uD83C\uDFD6", "Unnamed folder"), names)
+        val device = CleanupRules.reportBody("Pho\u200Bne\u00A0X\u0007", now, false, 1, 1,
+            CleanupRules.summary(emptyList(), emptySet(), emptySet(), emptyList()), 0, 0).getString("device")
+        assertEquals("Phone X", device)
+    }
+
+    @Test
     fun theReportHoldsNoNameUriOrDigest() {
         val all = listOf(entry(1, "video", "b1", "Camera", 10), entry(2, "image", "b2", "Private", 7))
         val candidates = listOf(item(1, size = 10))

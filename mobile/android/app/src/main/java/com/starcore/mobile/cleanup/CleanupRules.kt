@@ -189,7 +189,24 @@ object CleanupRules {
             .ifEmpty { clean(entry.folder.trim('/').substringAfterLast('/'), NAME_LENGTH) }
             .ifEmpty { "Unnamed folder" }
 
-    /** A name without control characters, trimmed and cut: what a provider accepts. */
-    private fun clean(value: String, limit: Int): String =
-        value.filterNot { it.isISOControl() }.trim().take(limit).trim()
+    /** A name as plain text a provider accepts: by code point, without control, invisible,
+     * private or unassigned characters or half a character, every kind of space a plain one,
+     * trimmed, and cut to `limit` characters (never through one). */
+    private fun clean(value: String, limit: Int): String {
+        val kept = StringBuilder()
+        var index = 0
+        while (index < value.length) {
+            val point = value.codePointAt(index)
+            index += Character.charCount(point)
+            when (Character.getType(point).toByte()) {
+                Character.CONTROL, Character.FORMAT, Character.SURROGATE, Character.PRIVATE_USE,
+                Character.UNASSIGNED, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> Unit
+                Character.SPACE_SEPARATOR -> kept.append(' ')
+                else -> kept.appendCodePoint(point)
+            }
+        }
+        val text = kept.toString().trim()
+        val end = text.offsetByCodePoints(0, minOf(limit, text.codePointCount(0, text.length)))
+        return text.substring(0, end).trim()
+    }
 }

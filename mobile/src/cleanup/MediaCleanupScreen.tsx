@@ -12,6 +12,7 @@ import type {CapabilityProvider} from '../satellites/ui/contract';
 import {syncProvider} from '../satellites/ui/sync';
 import {useServers} from '../servers/ServersContext';
 import {nativeSync} from '../sync/native';
+import {isPlainHttp} from '../sync/state';
 import {TOUCH_TARGET, tokens, useAccent} from '../theme';
 import {nativeCleanup, type CleanupItem, type CleanupList, type CleanupNative, type CleanupResult} from './native';
 import {CleanupSetupError, describeRules, disableReport, enableReport} from './setup';
@@ -56,6 +57,7 @@ export function MediaCleanupScreen({route, navigation}: Props) {
   const native = useMemo(() => nativeCleanup(), []);
   const sync = useMemo(() => nativeSync(), []);
   const serverId = activeServer?.id ?? 'default';
+  const origin = activeServer?.baseUrl ?? '';
   const api = useMemo(() => new UiApi(client, serverId), [client, serverId]);
 
   const [loading, setLoading] = useState(true);
@@ -251,6 +253,12 @@ export function MediaCleanupScreen({route, navigation}: Props) {
           <Text style={type.caption}>
             Backed up on this server and still on this phone. Deleting here keeps the server's copy.
           </Text>
+          {isPlainHttp(origin) && (
+            <Text style={styles.warning} testID="cleanup-http">
+              This server is reached over plain HTTP: its answer about what it holds can't be trusted on a network
+              you don't control.
+            </Text>
+          )}
           {list.access !== 'full' && (
             <Text style={styles.warning}>
               This app can't see all your photos and videos, so only some are listed. Allow them in Phone backup.

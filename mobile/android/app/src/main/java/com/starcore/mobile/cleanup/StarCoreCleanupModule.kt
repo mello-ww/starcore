@@ -261,9 +261,11 @@ class StarCoreCleanupModule(context: ReactApplicationContext) :
         val ticked = asked.mapNotNull { id -> id?.let { known[it] } }
         val unknown = asked.size - ticked.size
 
-        val current = current(server, config)
         val held = held(SyncClient(config, token), heldRoute, ticked.mapNotNull { it.sha256 }.distinct())
             ?: throw Refused("server", "the server could not say what it holds")
+        // read after the server's answer, right before the system is asked: what changed on the
+        // phone while the question travelled is not deleted either
+        val current = current(server, config)
         val kept = CleanupRules.keep(ticked, current, held).let { it.copy(changed = it.changed + unknown) }
         if (kept.delete.isEmpty()) {
             promise.resolve(result(0, 0, kept, cancelled = false))

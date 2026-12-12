@@ -106,7 +106,8 @@ describe('the clean-up screen', () => {
     sync = fakeSync(SET_UP),
     backup = [BACKUP],
     providers = [RULES_PROVIDER],
-  }: {cleanup?: CleanupNative | null; sync?: SyncNative | null; backup?: any[]; providers?: any[]} = {}) {
+    baseUrl = 'https://home.example',
+  }: {cleanup?: CleanupNative | null; sync?: SyncNative | null; backup?: any[]; providers?: any[]; baseUrl?: string} = {}) {
     mockCleanup = cleanup;
     mockSync = sync;
     const client = {
@@ -118,7 +119,7 @@ describe('the clean-up screen', () => {
       post: jest.fn().mockResolvedValue({status: 200, body: {token: 't0k', session_id: 'session-9'}}),
     };
     (useAuth as jest.Mock).mockReturnValue({client});
-    (useServers as jest.Mock).mockReturnValue({activeServer: {id: 's1', name: 'Home', baseUrl: 'https://home.example'}});
+    (useServers as jest.Mock).mockReturnValue({activeServer: {id: 's1', name: 'Home', baseUrl}});
     await act(async () => {
       tree = renderer.create(
         <MediaCleanupScreen route={{params: {satellite: 'Tidy', capability: 'media.cleanup'}}} navigation={{navigate, addListener}} />,
@@ -255,6 +256,16 @@ describe('the clean-up screen', () => {
     expect(byId('cleanup-delete')).toHaveLength(0);
     expect(text()).toContain('Deleting needs Android 11.');
     expect(byId('cleanup-item')).toHaveLength(3);
+  });
+
+  it('warns when the server is reached over plain HTTP', async () => {
+    // what is deleted rests on the server's answer, which anyone on the network could forge
+    await open({baseUrl: 'http://192.0.2.10:8090'});
+    expect(byId('cleanup-http')).toHaveLength(1);
+    expect(text()).toContain("its answer about what it holds can't be trusted on a network you don't control");
+    act(() => tree?.unmount());
+    await open();
+    expect(byId('cleanup-http')).toHaveLength(0);
   });
 
   it('says when nothing matches the rules', async () => {
