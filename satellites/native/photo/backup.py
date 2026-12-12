@@ -64,7 +64,7 @@ class CannotTell(Exception):
 
 
 def route(request):
-    """backup/status, backup/check, backup/upload/<sha256>, backup/devices."""
+    """backup/status, backup/check, backup/upload/<sha256>, backup/devices, backup/held."""
     path = tuple(request.path)
     if path == ("status",):
         return status(request)
@@ -72,6 +72,8 @@ def route(request):
         return check(request)
     if path == ("devices",):
         return devices(request)
+    if path == ("held",):
+        return held(request)
     if len(path) == 2 and path[0] == "upload":
         return upload(request, path[1])
     return error_response(f"unknown endpoint 'backup/{'/'.join(path)}'")
@@ -207,6 +209,29 @@ def upload(request, digest: str):
         return store.take_in(request, caller, partial, digest, size)
 
 
+def held(request):
+    """POST {items: [sha256]} -> {held: [sha256]}: the digests the library holds now, in the
+    order asked, each once. What a device asks right before it deletes its own copy of a file,
+    so the answer is the opposite of check's: the recycle bin, an erased digest, a file missing
+    from the disk and a protected store that can't say are all left out, never an error. It
+    records nothing of the caller."""
+    if request.method != "POST":
+        return error_response("only POST is supported here", status=405)
+    body = request.body if isinstance(request.body, dict) else {}
+    items = body.get("items")
+    if not isinstance(items, list):
+        return error_response("'items' must be a list of SHA-256 digests", status=400)
+    if len(items) > MAX_CHECK:
+        return error_response(f"at most {MAX_CHECK} items at once", status=400)
+    for index, digest in enumerate(items):
+        if not isinstance(digest, str) or not DIGEST.match(digest):
+            return error_response(f"item {index} must be 64 lowercase hex digits", status=400)
+
+    store = backup(request.satellite)
+    answer = [digest for digest in dict.fromkeys(items) if store.holds(request.engine, digest)]
+    return json_response({"held": answer})
+
+
 def devices(request):
     """GET -> {devices: [{name, kind, last_seen, received, current}]}, newest first; refused to a
     device credential, which reads nothing."""
@@ -258,6 +283,18 @@ class Backup:
         if state is None:
             raise CannotTell()
         return state
+
+    def holds(self, engine, digest: str) -> bool:
+        """Whether the server has this file now, so a device may delete its own copy: in the
+        library with its original on disk, or moved into a protected store that says so. A
+        store that can't say is a no here, where it is CannotTell for `known`: a wrong yes
+        would lose the file."""
+        if self.library.holds(digest):
+            return True
+        try:
+            return policy(engine).sealed_state(digest) is True
+        except Exception:
+            return False
 
     # ---------- unfinished uploads ----------
 

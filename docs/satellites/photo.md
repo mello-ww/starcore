@@ -298,6 +298,7 @@ POST /api/satellites/photo/backup/check       media.sync's check: {items: [{sha2
 GET  /api/satellites/photo/backup/upload/<sha256>    media.sync's upload: the offset held for this file
 POST /api/satellites/photo/backup/upload/<sha256>    ?offset=&size=&name=&folder=&taken= and the raw bytes from offset
 GET  /api/satellites/photo/backup/devices     media.sync's devices: who backs up here (refused to a device credential)
+POST /api/satellites/photo/backup/held        media.sync's held: {items: [sha256]} -> {held}, what the library holds now
 ```
 
 A photo id that is currently in the recycle bin behaves as if it doesn't exist anywhere except
@@ -566,6 +567,18 @@ phone sync - a standalone listener with one shared token, and `sync_upload` - is
   `sync_default_path`); `taken` (Unix seconds) dates media whose file has no date of its own.
 - **`devices`** (`GET`) -> `{devices: [{name, kind, last_seen, received, current}]}`, newest
   first, for a status page. A device credential gets `403`: it reads nothing.
+- **`held`** (`POST {items: [sha256]}`, at most 500) -> `{held: [sha256]}`, in the order
+  asked, each once (contract change 22). It is what a device asks right before it deletes its
+  own copy of a file ([Freeing space on the phone](../project/phone-cleanup-design.md)), so it
+  answers the opposite way from `check`:
+  - held: a photo in the library, out of the recycle bin, whose original is on disk at the
+    size it was taken in with (a `stat`, not a new hash), or media a protected store says it
+    holds (`sealed`, true);
+  - not held: the recycle bin, a digest erased from it, an unknown one, a file missing or
+    shorter on disk, a disk that is not there, and a protected store that can't say. None of
+    these is an error: the digest is left out, and the device keeps its file.
+
+  It records nothing of the caller, and tells it no more than `check` does.
 
 Partial files live in `backup/partials/<caller>/` under the storage folder, keyed by the
 caller's opaque session or device id: at most 4 per caller (a fifth drops the oldest), and

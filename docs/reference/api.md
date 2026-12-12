@@ -383,7 +383,8 @@ POST /api/auth/devices   { "capability": "media.sync", "device_name": "..." }
 
 A device credential lets a device do one job in the background without a session that ends
 after 7 days: it is limited to one Satellite capability whose vocabulary entry says
-`"device_credentials": true` (so far only `media.sync`, a phone's backup). Only a signed-in
+`"device_credentials": true` (`media.sync`, a phone's backup, and `media.cleanup`, the summary
+a phone sends of its storage). Only a signed-in
 session may ask for one (`401` otherwise, a device credential included); a capability that
 allows none gets `400`, one nothing provides `404`, and past 32 at once `409`. The token is in
 this answer only and is stored as its SHA-256.

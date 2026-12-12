@@ -169,6 +169,21 @@ class PhotoLibrary:
         photo_id = str(digest)[:ID_LENGTH]
         return photo_id in self._photos or photo_id in self._erased
 
+    def holds(self, digest: str) -> bool:
+        """Whether the library has media with this SHA-256 now - what a device asks before it
+        deletes its own copy (backup.py's held). Only a photo that is listed, out of the recycle
+        bin, and whose original is on disk at the size it was taken in with: the bin, an erased
+        or unknown digest, a missing or shorter file and a disk that is not there all answer no.
+        The file is not hashed again; it was when the library took it in."""
+        photo = self.get(str(digest)[:ID_LENGTH])
+        if photo is None:
+            return False
+        try:
+            path = self.original_path(photo)
+            return path.is_file() and path.stat().st_size == photo["size"]
+        except (OSError, PhotoImportError, KeyError, TypeError):
+            return False
+
     def original_path(self, photo: dict) -> Path:
         path = (self.root / photo["path"]).resolve()
         if not path.is_relative_to(self.root):

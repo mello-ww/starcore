@@ -120,7 +120,7 @@ class PhotoBackupTest(unittest.TestCase):
         provided = self.photo.manifest.provides.get("media.sync")
         self.assertIsNotNone(provided)
         self.assertEqual(provided["version"], 1)
-        self.assertEqual(set(provided["operations"]), {"status", "check", "upload", "devices"})
+        self.assertEqual(set(provided["operations"]), {"status", "check", "upload", "devices", "held"})
 
     def test_status_says_what_it_takes_and_names_the_device(self):
         status, payload = self.backup("status?device=Pixel%208")
@@ -146,6 +146,79 @@ class PhotoBackupTest(unittest.TestCase):
         status, payload = self.backup("check", {"device": "Pixel 8", "items": items})
         self.assertEqual(status, 200)
         self.assertEqual(payload, {"known": [sha(kept), sha(binned), sha(erased)], "wanted": [sha(new)]})
+
+    # ---------- held: what a device may delete its own copy of ----------
+
+    def held(self, *digests, token=None):
+        return self.backup("held", {"items": list(digests)}, token)
+
+    def original(self, data: bytes) -> Path:
+        photo_library = self.library()
+        return photo_library.original_path(photo_library.get(sha(data)[:16]))
+
+    def test_held_names_what_the_library_has_now(self):
+        first, second, unknown = (png(8 + index, 9, bytes([index * 40, 10, 200])) for index in range(3))
+        self.import_files(first, second)
+        status, payload = self.held(sha(second), sha(unknown), sha(first), sha(second))
+        self.assertEqual(status, 200)
+        # in the order asked, each once
+        self.assertEqual(payload, {"held": [sha(second), sha(first)]})
+
+    def test_held_leaves_out_the_bin_and_what_was_erased(self):
+        kept, binned = png(8, 10, b"\x10\x20\x30"), png(9, 10, b"\x40\x50\x60")
+        ids = self.import_files(kept, binned)
+        items = [{"sha256": sha(data), "size": len(data)} for data in (kept, binned)]
+        self.assertEqual(self.request(f"/api/satellites/photo/trash/{ids['IMG_1.png']}", "POST", {})[0], 200)
+        # check still says known - the device must not send it again - and held does not
+        self.assertEqual(self.backup("check", {"items": items})[1]["known"], [sha(kept), sha(binned)])
+        self.assertEqual(self.held(sha(kept), sha(binned)), (200, {"held": [sha(kept)]}))
+
+        self.assertEqual(self.request(f"/api/satellites/photo/trash/{ids['IMG_1.png']}/erase", "POST", {})[0], 200)
+        self.assertEqual(self.backup("check", {"items": items})[1]["known"], [sha(kept), sha(binned)])
+        self.assertEqual(self.held(sha(kept), sha(binned)), (200, {"held": [sha(kept)]}))
+
+    def test_held_leaves_out_a_file_missing_or_cut_short_on_disk(self):
+        whole, missing, short = (png(8 + index, 11, bytes([7, index * 60, 99])) for index in range(3))
+        self.import_files(whole, missing, short)
+        self.original(missing).unlink()
+        path = self.original(short)
+        path.write_bytes(path.read_bytes()[:-1])
+        digests = [sha(whole), sha(missing), sha(short)]
+        self.assertEqual(self.held(*digests), (200, {"held": [sha(whole)]}))
+        # the library still lists all three: only the device is told not to count on them
+        self.assertEqual(self.library().count, 3)
+
+    def test_held_counts_what_a_protected_store_holds_and_not_what_it_cannot_tell(self):
+        sealed, unsure = sha(png(8, 12, b"\x01\x02\x03")), sha(png(9, 12, b"\x04\x05\x06"))
+        private_media = module("photo.private_media")
+        with mock.patch.object(private_media, "sealed_state", side_effect=lambda engine, value: value == sealed):
+            self.assertEqual(self.held(sealed, unsure), (200, {"held": [sealed]}))
+        # a store that can't say: an answer all the same, and never "held"
+        with mock.patch.object(private_media, "sealed_state", return_value=None):
+            self.assertEqual(self.held(sealed, unsure), (200, {"held": []}))
+
+    def test_held_refuses_what_is_not_a_list_of_digests(self):
+        digest = "a" * 64
+        limit = module("photo.backup").MAX_CHECK
+        for items in ([digest] * (limit + 1), digest, {"sha256": digest}, [digest[:-1]], [digest.upper()],
+                      [{"sha256": digest}], [None], None):
+            self.assertEqual(self.backup("held", {"items": items})[0], 400, str(items)[:80])
+        self.assertEqual(self.backup("held", {})[0], 400)
+        self.assertEqual(self.backup("held")[0], 405)
+        self.assertEqual(self.held(*[digest] * limit), (200, {"held": []}))
+
+    def test_a_device_credential_reaches_held(self):
+        data = png(8, 13, b"\x0a\x1b\x2c")
+        self.import_files(data)
+        token = self.device()[1]["token"]
+        self.assertEqual(self.held(sha(data), token=token), (200, {"held": [sha(data)]}))
+        self.assertEqual(self.request("/api/satellites/photo/backup/held", "POST", {"items": []}, token="none")[0],
+                         401)
+
+    def test_held_records_nothing_of_the_caller(self):
+        token = self.device("Phone")[1]["token"]
+        self.assertEqual(self.held("b" * 64, token=token)[0], 200)
+        self.assertEqual(self.backup("devices")[1]["devices"], [])
 
     def test_check_dates_what_was_backed_up_without_a_date_and_only_that(self):
         # backed up before the app sent a date for files that have none of their own
