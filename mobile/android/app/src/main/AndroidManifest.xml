@@ -34,7 +34,10 @@
          sync screen can tell "selected photos only" apart, which is not enough for a backup),
          sends originals with their position (ACCESS_MEDIA_LOCATION), and shows its progress as
          a dataSync foreground job. All of them are asked for when the person turns the backup
-         on, never from the background. Nothing on the phone is ever written or deleted. -->
+         on, never from the background. The backup never writes or deletes anything on the
+         phone. The clean-up screen (src/cleanup/, the Kotlin cleanup package) deletes the
+         backed-up media the person ticks, with no permission of its own: only through
+         MediaStore.createDeleteRequest, the system's own confirmation, from Android 11. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />

@@ -9,6 +9,7 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.load
 import com.facebook.react.defaults.DefaultReactNativeHost
 import com.facebook.soloader.SoLoader
 import com.brentvatne.react.ReactNativeVideoManager
+import com.starcore.mobile.cleanup.CleanupPackage
 import com.starcore.mobile.files.StarCoreFilesPackage
 import com.starcore.mobile.glyph.GlyphPackage
 import com.starcore.mobile.media.MediaPackage
@@ -36,7 +37,7 @@ class MainApplication : Application(), ReactApplication {
 
     override val reactNativeHost: ReactNativeHost =
         object : DefaultReactNativeHost(this) {
-            override fun getPackages(): List<ReactPackage> = PackageList(this).packages + MediaPackage() + PrivacyPackage() + BuildInfoPackage() + StarCoreFilesPackage() + SyncPackage() + GlyphPackage() + StarCoreWidgetsPackage()
+            override fun getPackages(): List<ReactPackage> = PackageList(this).packages + MediaPackage() + PrivacyPackage() + BuildInfoPackage() + StarCoreFilesPackage() + SyncPackage() + CleanupPackage() + GlyphPackage() + StarCoreWidgetsPackage()
 
             override fun getJSMainModuleName(): String = "index"
 

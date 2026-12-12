@@ -15,7 +15,7 @@ data class SyncResponse(val code: Int, val body: JSONObject?) {
 }
 
 /**
- * Calls the provider's media.sync v1 operations (status, check, upload) on the server's own
+ * Calls the provider's media.sync v1 operations (status, check, upload, held) on the server's own
  * origin, with the device credential as a Bearer header. Redirects are never followed: an
  * answer that points elsewhere ends the run. A cut connection throws, and the run is
  * rescheduled.
@@ -37,7 +37,14 @@ class SyncClient(private val config: SyncConfig, private val token: String) {
     /** Sends `length` bytes from `offset`, written by `write`. */
     fun chunk(item: IndexedItem, digest: String, offset: Long, length: Long, write: (OutputStream) -> Unit): SyncResponse {
         val query = SyncRules.uploadQuery(offset, item.size, item.name, item.folder, item.taken)
-        return request("POST", url(config.uploadRoute, "/${checked(digest)}?$query"), "application/octet-stream", length, write)
+        return request("POST", url(config.uploadRoute, "/${checked(digest)}?$query"), "application/octet-stream", length, write = write)
+    }
+
+    /** media.sync's optional `held`: which of these digests the provider holds now, asked
+     * before the phone's own copies are deleted. `route` is the provider's, from the catalog. */
+    fun held(route: String, digests: List<String>): SyncResponse {
+        val bytes = JSONObject().put("items", JSONArray(digests.map { checked(it) })).toString().toByteArray(Charsets.UTF_8)
+        return request("POST", url(route), "application/json", bytes.size.toLong(), ASK_TIMEOUT) { it.write(bytes) }
     }
 
     private fun checked(digest: String): String {
@@ -53,13 +60,14 @@ class SyncClient(private val config: SyncConfig, private val token: String) {
         url: String,
         type: String? = null,
         length: Long = 0,
+        timeout: Int = 120_000,
         write: ((OutputStream) -> Unit)? = null,
     ): SyncResponse {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             instanceFollowRedirects = false
             connectTimeout = 15_000
-            readTimeout = 120_000
+            readTimeout = timeout
             useCaches = false
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Accept", "application/json")
@@ -98,5 +106,7 @@ class SyncClient(private val config: SyncConfig, private val token: String) {
     private companion object {
         /** a check of 500 digests answers under 40 KiB */
         const val MAX_ANSWER = 1 shl 20
+        /** how long a question asked with the person waiting may take, in milliseconds */
+        const val ASK_TIMEOUT = 30_000
     }
 }

@@ -135,10 +135,27 @@ class SyncStore(context: Context) {
         prefs.edit().putInt("$server.dates", version).apply()
     }
 
+    /** What the person deleted from the phone since the last storage summary that went through:
+     * bytes and files. */
+    fun freed(server: String): Pair<Long, Int> =
+        prefs.getLong("$server.freed.bytes", 0) to prefs.getInt("$server.freed.count", 0)
+
+    fun addFreed(server: String, bytes: Long, count: Int) = synchronized(FREED) {
+        val (heldBytes, heldCount) = freed(server)
+        prefs.edit().putLong("$server.freed.bytes", heldBytes + bytes).putInt("$server.freed.count", heldCount + count).commit()
+    }
+
+    /** A summary carried these: what was freed meanwhile stays for the next one. */
+    fun takeFreed(server: String, bytes: Long, count: Int) = synchronized(FREED) {
+        val (heldBytes, heldCount) = freed(server)
+        prefs.edit().putLong("$server.freed.bytes", maxOf(heldBytes - bytes, 0))
+            .putInt("$server.freed.count", maxOf(heldCount - count, 0)).commit()
+    }
+
     /** Everything kept for a server: its settings, credential, run state, scan state and dates sent. */
     fun forget(server: String) {
         prefs.edit().remove("$server.config").remove("$server.token").remove("$server.run").remove("$server.scanned")
-            .remove("$server.dates").apply()
+            .remove("$server.dates").remove("$server.freed.bytes").remove("$server.freed.count").apply()
     }
 
     private fun key(): SecretKey {
@@ -160,5 +177,6 @@ class SyncStore(context: Context) {
         private const val KEYSTORE = "AndroidKeyStore"
         private const val ALIAS = "starcore.sync.credential"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private val FREED = Any()
     }
 }
