@@ -1,6 +1,9 @@
 # Freeing space on the phone - design
 
-Status: design, 2026-12-12. Contract change 22. Plan: [`phone-cleanup-plan.md`](phone-cleanup-plan.md). Nothing built yet.
+Status: built, 2026-12-12 (contract change 22), checked on the emulator against an isolated
+Engine. Plan: [`phone-cleanup-plan.md`](phone-cleanup-plan.md). What the build changed in this
+design is in "What the build settled", at the end; the owner's phone and the production server
+remain ([`remaining-work.md`](remaining-work.md), section 13).
 
 ## Intent
 
@@ -192,8 +195,9 @@ The screen uses the shared layout: `FloatingPlayerInset`, the tokens, and pill c
 
 ## The add-on (its own repository)
 
-It lives in a new local repository beside StarCore's, `starcore-phone-cleanup` (folder
-`phonecleanup`, name "Phone Cleanup"), with no remote. Its layout and its tests follow
+It lives in a new local repository beside StarCore's, `starcore-phone-cleanup` (name "Phone
+Cleanup", installed as `phone_cleanup`: the Engine names an add-on's folder from its name), with
+no remote. Its layout and its tests follow
 MusicOrganizer's: the Satellite in `satellite/`, unit tests with stubs for the Engine's request
 and caller, and a zip built from `git archive HEAD:satellite`. StarCore's own tests do not need
 it: they use a small `media.cleanup` provider in the shared fixtures, for the contract and for
@@ -255,6 +259,51 @@ A security review comes after the build, as for every change that deletes.
 - The screen's exact layout within the tokens, and its empty and error states.
 - How the add-on stores its history (one JSON file is enough at this size).
 - The page's wording.
+
+## What the build settled
+
+Calls made while building, where the design said otherwise or said nothing.
+
+**The app.**
+
+- **The list never writes to the backup's index.** The screen scans MediaStore and keeps the
+  index's done items whose size, date and generation are the ones they were indexed at
+  (`CleanupRules.current`, tested on the JVM). Reconciling the index from the screen, as the
+  design implied, could mark an item done after a running backup had reset its digest.
+- **Only what was listed can be deleted.** The module remembers the last list it gave the
+  screen, with each item's digest; `delete` takes ids of that list and nothing else. The
+  screen itself never holds a digest.
+- **`held` is asked with the backup's own credential, on the backup's own origin and
+  Satellite.** The screen passes only the route. An answer counts only for the digests that
+  were asked, and one failed call deletes nothing.
+- **Limits.** A list holds the 2000 largest files (its count and size are of all); one
+  confirmation deletes at most 500; the screen ticks no more.
+- **After an accepted deletion** the module scans again: what the phone no longer has is what
+  counts as freed, and those rows leave the index.
+- **The summary** goes after a backup run, when it is turned on, and after a deletion, at most
+  once an hour. "Backed up" in it means done and unchanged. Its switch shows once a backup is
+  set up; a credential the phone could not keep is revoked at once; signing out revokes it.
+- **One backup run at a time for a server** (`RunGate`). The emulator run found the periodic
+  run and the one asked for starting together and sending the same files; an item one of them
+  had to hash again was marked done by the other, without its digest, and such an item is
+  never offered. A run that finds another going comes back a minute later, and an item done
+  without a digest is hashed and asked about again.
+- **A Satellite's name may hold spaces** in the app's sync rules: it is encoded in the path.
+
+**The add-on.**
+
+- **Its page.** The entry page can't take params, so the list of phones opens a second page,
+  `device`, with the same blocks (a test keeps them equal). A table's bar binds its `max`
+  inside the row, so each row carries the largest value. Settings is a tab.
+- **What it keeps.** Per device: its last summary whole, and one point per report (free space,
+  what was freed) for the charts; a thinned-out point takes over what the ones it replaces
+  freed. Not every summary whole, which could have reached tens of megabytes.
+- **A phone listed twice.** Turning the summary off and on gives the phone a new credential,
+  so the add-on sees a new device. A phone's page has **Forget this phone** (a session's
+  `POST forget`), and a device silent for 90 days leaves the list. Merging by name was not
+  done: a name is a label, and two phones may share one.
+- **`rules` keeps the kinds it is given**: photos alone is possible for a provider, though this
+  add-on always lists videos.
 
 ## Model and effort
 

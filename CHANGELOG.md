@@ -26,8 +26,24 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   the shared `upload` action (`POST upload?name=`). No copy is kept beside the library's own; a
   file already there is answered as such, one in the recycle bin is brought back.
 
+- Freeing space on the phone (contract change 22, `docs/project/phone-cleanup-design.md`). The
+  Android app has a **Free up space** screen: the photos and videos already backed up and
+  still on the phone, largest first, to tick and delete from the phone. A file goes only when
+  it is unchanged since its backup, the server confirms it holds it now (not in its recycle
+  bin), and Android's own confirmation is accepted (Android 11 or later). The contract gains
+  `held`, an optional operation of `media.sync` that Photos answers, a `media.cleanup`
+  Satellite capability (the rules of what may be listed, a device's storage summary) and the
+  client capability `device.media-cleanup`, opened by the `sync` action. No official Satellite
+  provides `media.cleanup`: an add-on in a repository of its own does, with the rules, the
+  history and a page of charts. The storage summary (sizes and folder names, never a file's
+  name) is off until the person turns it on.
+
 ### Fixed
 
+- The phone backup ran twice at once for a server (its periodic run beside the one asked for),
+  sent the same files twice and could leave a file marked as backed up without its digest.
+  One run at a time now, and such a file is hashed and asked about again; nothing is sent
+  twice. A Satellite whose name holds a space can be a backup's provider.
 - Mission Control fits a short window (under 560 pixels high, a 1280x400 display for one): the
   top bar, the sidebar's entries and the player's bar are slimmer, the sidebar scrolls as a
   whole, tiles take a narrow screen's sizes, covers keep to a share of the height, and the

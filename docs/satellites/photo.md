@@ -578,7 +578,8 @@ phone sync - a standalone listener with one shared token, and `sync_upload` - is
     shorter on disk, a disk that is not there, and a protected store that can't say. None of
     these is an error: the digest is left out, and the device keeps its file.
 
-  It records nothing of the caller, and tells it no more than `check` does.
+  It records nothing of the caller. What it adds to `check`'s answer is small: for a digest
+  the caller already has, whether the media is still in the library or was binned or erased.
 
 Partial files live in `backup/partials/<caller>/` under the storage folder, keyed by the
 caller's opaque session or device id: at most 4 per caller (a fifth drops the oldest), and

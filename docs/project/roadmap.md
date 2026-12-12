@@ -15,8 +15,8 @@ each step until then are in this file's history (`git log -p docs/project/roadma
 
 - **UI contract 1.2** (`starcore.ui/1.2`) is complete and released with 0.1.0 (`docs/reference/ui-contract.md`). It added media
   blocks and the shared viewer, `search` and `map`, `play`, `pick`, `own`, `secure`, `download`
-  and `share`, offline pages, the actions row, templates and capabilities. Its numbered changes, 1 to 21
-  so far, are described there (19 came with 0.1.1, 20 and 21 with 0.2.0).
+  and `share`, offline pages, the actions row, templates and capabilities. Its numbered changes, 1 to 22
+  so far, are described there (19 came with 0.1.1, 20 and 21 with 0.2.0, 22 is not released yet).
 - **Every Satellite is on its shared interface on both clients** (Status, File Explorer, Photos,
   the Locked Folder, Music): no Satellite has client code of its own, and the modularity guard's
   exception lists are empty (`docs/project/remaining-work.md`). Music plays through the shared audio
@@ -31,6 +31,11 @@ each step until then are in this file's history (`git log -p docs/project/roadma
   Windows, `desktop/` (`docs/reference/desktop.md`). It holds the session, relays the API,
   streams uploads with their progress, runs no Satellite's own page, and keeps music playing
   with the window closed. Its Windows installer is built (`npm run dist`, not signed).
+- **Freeing space on the phone** (since 0.2.0, not released yet; contract change 22): the
+  Android app's Free up space screen deletes from the phone the backed-up media the person
+  ticks, once the server confirms it holds each one and Android asks; an add-on in its own
+  repository provides `media.cleanup` (the rules, a storage summary's history, charts). Checked
+  on the emulator against an isolated Engine (`docs/project/remaining-work.md`, section 13).
 - 0.2.0 was released after its own pre-release audit (2026-12-02, below), as 0.1.0 was. What is still open is in
   `docs/project/remaining-work.md` and the sections below: verification on a physical phone and on
   Linux.
@@ -53,6 +58,8 @@ each step until then are in this file's history (`git log -p docs/project/roadma
   outside, installed (fuses, ports, loading and falling back), and security-reviewed: frame
   pacing beside Edge, ten minutes of music with the window closed and media keys are still to
   check by hand, and an `https` server with a certificate from the system's store.
+- Freeing space on the phone, checked on the emulator only: a physical phone (the real
+  library's size, the space Android reports as gained), and the add-on on the Linux service.
 - Add-ons, checked on Windows only (tests, an isolated demo on the web and the emulator):
   installing one on the Linux service (the service account's rights on `addons/`, a link at an
   add-on's folder there), "Install add-on" on a physical phone, and an add-on installed from a

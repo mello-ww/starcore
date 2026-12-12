@@ -555,6 +555,63 @@ API and keeps music playing with the window closed. Design, plan and reference:
       asynchronous ones); the session opened by first setup has no device name (the Engine's
       setup route takes none).
 
+## 13. Freeing space on the phone (asked on 2026-12-12)
+
+The phone fills up with media the server already holds. The Android app lists the backed-up
+photos and videos still on the phone, largest first, and deletes the ones the person ticks;
+an add-on in a repository of its own keeps the rules and draws the phone's storage. Contract
+change 22 (`media.sync`'s `held`, `media.cleanup`, `device.media-cleanup`); the design and the
+plan: [`phone-cleanup-design.md`](phone-cleanup-design.md),
+[`phone-cleanup-plan.md`](phone-cleanup-plan.md).
+
+- [x] The contract: the vocabulary, both clients' mirrors, the shared fixture, the Engine's
+      checks that a device credential for `media.cleanup` reaches its routes and nothing else.
+- [x] Photo answers `held`: in the library, out of the recycle bin, with the original on disk
+      at its recorded size, or held by a protected store; anything else is left out.
+- [x] The app: the rules (JVM tests), the module that lists and deletes, the storage summary,
+      the Free up space screen (a new APK).
+- [x] The add-on (its own repository, not in this one): settings and rules, the summaries and
+      their history, its page, its zip.
+- [x] The whole thing on the emulator against an isolated Engine with the add-on installed
+      from its zip (2026-12-12):
+  - the add-on's page shows the figures on both clients; Mission Control shows no button, no
+    list and nothing that deletes; the app shows the button;
+  - the screen lists the backed-up videos largest first, with thumbnails and nothing ticked;
+  - a video moved to the server's recycle bin is not deleted ("1 skipped: not on the server
+    any more"), and no confirmation is shown;
+  - a file replaced on the phone under the same name leaves the list;
+  - Android's confirmation is shown for two files: refusing changes nothing, accepting removes
+    both and says what was freed;
+  - with the Engine stopped, nothing is deleted and the screen says the server couldn't be
+    asked;
+  - the summary, once turned on, reaches the add-on with no file name; a folder kept out of
+    the backup is counted without its name; turning it off removes its credential, and so
+    does signing out.
+- [x] What that run found, each fixed with a test that failed first where one can show it:
+  - the backup started two runs together, which left files done without a digest: those were
+    never offered (3 of 7 videos were listed). One run at a time, and such a file is hashed
+    again (`RunGate`, `SyncIndex.requeueUnhashed`; the repair itself was checked on the
+    emulator, which held exactly that state);
+  - a Satellite's name with a space was refused by the app's sync rules;
+  - a credential asked for the summary stayed on the server when the phone could not keep it;
+  - the screen was not read again on coming back from Phone backup, and offered the summary
+    before any backup was set up;
+  - turning the summary off and on lists the same phone twice in the add-on (a new
+    credential): a phone's page has Forget this phone, and one silent for 90 days leaves.
+- [ ] The security review (the plan's Task 11).
+- [ ] On the owner's phone: install the new APK; the first backup run after it hashes again
+      the files left without a digest (it reads them, sends nothing), which can take a while
+      on a large library; then the list, a deletion, the space gained as Android reports it.
+- [ ] On the production server: update it (Photo's `held`), install the add-on's zip, restart.
+- [ ] Small, not done:
+  - a file in the server's recycle bin stays in the list until it is ticked and refused;
+  - the list holds the 2000 largest files and one confirmation deletes at most 500;
+  - files in the root of the phone's storage are reported under "Unnamed folder";
+  - a summary is sent after a backup run, when it is turned on and after a deletion, at most
+    once an hour: the page can lag by that much;
+  - `setUpSync` (the backup's own setup) can leave a credential behind the same way the
+    summary's did.
+
 ## Outside this migration
 
 Tracked in [`roadmap.md`](roadmap.md), not here: what has not been verified (the Python tests
