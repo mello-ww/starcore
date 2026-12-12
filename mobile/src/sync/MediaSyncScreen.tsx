@@ -241,7 +241,8 @@ export function MediaSyncScreen({route}: Props) {
             <View style={styles.rowText}>
               <Text style={type.title}>Back up this phone</Text>
               <Text style={type.caption}>
-                Sends new photos and videos to this server in the background. Nothing is ever deleted from this phone.
+                Sends new photos and videos to this server in the background. The backup never deletes anything from this
+                phone.
               </Text>
             </View>
             <StarSwitch value={enabled} onValueChange={toggle} disabled={busy} testID="sync-enabled" />

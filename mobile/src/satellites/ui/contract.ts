@@ -42,11 +42,12 @@ export const ICONS = new Set([
 /** Device features this app offers a document beyond its blocks: the shared audio host
  * (src/media/), which the play action plays through, the media picker the pick action chooses
  * through, a window that can't be captured (every protected document has it), the
- * background backup of the phone's media (src/sync/), which the sync action opens, and its own
- * transfers screen (src/transfers/), which a document's `transfers` asks for. */
+ * background backup of the phone's media (src/sync/) and the clean-up of what is backed up
+ * (src/cleanup/), which the sync action opens, and its own transfers screen (src/transfers/),
+ * which a document's `transfers` asks for. */
 export const CLIENT_CAPABILITIES = new Set<string>([
-  'device.media-sync', 'device.transfers', 'media.audio', 'media.audio-gapless', 'media.audio-offline', 'media.picker',
-  'secure.screen',
+  'device.media-cleanup', 'device.media-sync', 'device.transfers', 'media.audio', 'media.audio-gapless',
+  'media.audio-offline', 'media.picker', 'secure.screen',
 ]);
 
 /** Whether a document's downloads, shares and uploads go through the app's transfers screen

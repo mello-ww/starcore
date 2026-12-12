@@ -1,5 +1,7 @@
 import type {StarCoreClient} from '../api/client';
 import type {CapabilityProvider} from '../satellites/ui/contract';
+import {nativeCleanup} from '../cleanup/native';
+import {disableReport} from '../cleanup/setup';
 import type {SyncNative, SyncState} from './native';
 
 /** A setup step that failed, with words for the person. */
@@ -53,10 +55,12 @@ export async function setUpSync({
 
 /**
  * Signing out: everything the backup kept for this server goes (its work, settings, index and
- * credential), and the credential is revoked while the session still can. Never throws: signing
- * out goes on whatever happens here.
+ * credential), and the credential is revoked while the session still can - the storage
+ * summary's first, which the clean-up screen may have turned on. Never throws: signing out goes
+ * on whatever happens here.
  */
 export async function forgetSync(native: SyncNative | null, serverId: string, client?: StarCoreClient): Promise<void> {
+  await disableReport({client, native: nativeCleanup(), serverId});
   if (!native) {
     return;
   }

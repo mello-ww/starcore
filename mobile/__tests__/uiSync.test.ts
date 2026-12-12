@@ -40,6 +40,17 @@ describe('the sync action', () => {
     expect(SYNC_SCREENS['audio.library']).toBe('AudioDownloads');
   });
 
+  it("opens the clean-up screen only for the document's own media.cleanup provider", () => {
+    const rules = {satellite: 'Gallery', version: 1, enabled: true, operations: {rules: 'rules', report: 'report'}};
+    const cleanup = {sync: {capability: 'media.cleanup'}};
+    expect(CLIENT_CAPABILITIES.has('device.media-cleanup')).toBe(true);
+    expect(syncTarget(cleanup, {'media.cleanup': [rules]}, 'Gallery')).toEqual({provider: rules, capability: 'media.cleanup'});
+    expect(syncTarget(cleanup, {'media.cleanup': [rules]}, 'Elsewhere')).toBeNull();
+    // a backup provider is not one
+    expect(syncTarget(cleanup, {'media.sync': [OWN]}, 'Gallery')).toBeNull();
+    expect(SYNC_SCREENS['media.cleanup']).toBe('MediaCleanup');
+  });
+
   describe('without the sync screen', () => {
     beforeEach(() => CLIENT_CAPABILITIES.delete('device.media-sync'));
     afterEach(() => CLIENT_CAPABILITIES.add('device.media-sync'));

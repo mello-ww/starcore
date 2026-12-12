@@ -22,6 +22,14 @@ Mobile UI  ->  Existing StarCore API  ->  StarCore Engine  ->  Satellites
 - The phone's background backup (`src/sync/` and the Kotlin `sync` package), client
   capability `device.media-sync`: any server's `media.sync` provider, reached from a
   document's `sync` action or Settings' "Phone backup" (`docs/archive/photos-parity-audit.md`).
+- Freeing space on the phone (`src/cleanup/` and the Kotlin `cleanup` package), client
+  capability `device.media-cleanup`: the backed-up photos and videos a server's
+  `media.cleanup` provider's rules list, largest first, to tick and delete from the phone.
+  Reached from a document's `sync` action. A file goes only when it was listed, is unchanged
+  since it was backed up, the `media.sync` provider answers `held` for it right before, and
+  Android's own confirmation is accepted (Android 11 or later). The provider gets no list and
+  no file name; when the person turns it on, it gets a storage summary in sizes and folder
+  names after each backup run (`docs/project/phone-cleanup-design.md`).
 - Developer Mode (`src/developer/`): the terminal icon at the top right of each tab, or the
   switch in Settings. Off by default and remembered per server on this device; it shows the
   Console and Config tabs and anything a Satellite marks `developer: true`. A display
@@ -233,7 +241,7 @@ empty and must stay so.
 mobile/
 ├── android/              native Android project, with the app's own Kotlin
 │                         modules (audio, downloads, files, privacy, build info,
-│                         sync)
+│                         sync, cleanup)
 ├── src/
 │   ├── api/              the StarCore API client (sign-in, sessions)
 │   ├── auth/             SessionManager (framework-free), AuthContext, app lock
@@ -252,6 +260,8 @@ mobile/
 │   ├── files/            saving, sharing and opening files
 │   ├── sync/             the phone's background backup: its screen, state
 │   │                     line, permissions and setup
+│   ├── cleanup/          freeing space on the phone: its screen and the
+│   │                     storage summary's setup
 │   ├── components/       shared UI (cards, pills, sliders, charts, TopBarSlot,
 │   │                     FloatingPlayerInset, ZoomableImage)
 │   ├── theme/            tokens.ts (kept in sync with
@@ -310,8 +320,8 @@ The Jest suites in `__tests__/` cover sessions and the app lock (with
 in-memory fakes from `__tests__/fakes.ts`, so a stored token is never trusted
 without the live server), the UI contract against the shared fixtures in
 `contracts/ui/` (`uiContract.test.ts`), the shared renderer and its blocks,
-offline pages, the audio host, files, the sync screen, and the Satellite-specific screens. Run
-`npm run typecheck` and `npm run lint` as well. The Kotlin sync rules have JVM tests:
+offline pages, the audio host, files, the sync screen, the clean-up screen, and the Satellite-specific screens. Run
+`npm run typecheck` and `npm run lint` as well. The Kotlin sync and clean-up rules have JVM tests:
 `cd android && ./gradlew :app:testReleaseUnitTest` (with a JDK 17).
 
 ## Release builds
