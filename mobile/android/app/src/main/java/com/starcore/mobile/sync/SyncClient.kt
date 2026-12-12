@@ -47,6 +47,15 @@ class SyncClient(private val config: SyncConfig, private val token: String) {
         return request("POST", url(route), "application/json", bytes.size.toLong(), ASK_TIMEOUT) { it.write(bytes) }
     }
 
+    /** media.cleanup's `rules`, on this client's Satellite: which backed-up media may be listed. */
+    fun rules(route: String): SyncResponse = request("GET", url(route), timeout = ASK_TIMEOUT)
+
+    /** media.cleanup's `report`: the phone's storage summary. */
+    fun report(route: String, body: JSONObject): SyncResponse {
+        val bytes = body.toString().toByteArray(Charsets.UTF_8)
+        return request("POST", url(route), "application/json", bytes.size.toLong(), ASK_TIMEOUT) { it.write(bytes) }
+    }
+
     private fun checked(digest: String): String {
         require(SyncRules.validDigest(digest)) { "invalid digest" }
         return digest

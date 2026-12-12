@@ -1,6 +1,7 @@
 package com.starcore.mobile.sync
 
 import android.content.Context
+import com.starcore.mobile.cleanup.CleanupReport
 import java.io.IOException
 import java.io.InputStream
 
@@ -122,6 +123,9 @@ class SyncRun(
         }
         sendDates(client, index, server)
         store.saveRun(server, Phases.IDLE, wanted.size, wanted.size, finished = true)
+        // the phone's storage summary, when the person turned it on: at most once an hour, and
+        // a failure of it never fails the backup
+        CleanupReport(context, store, config).sendIfDue(System.currentTimeMillis())
     }
 
     /** Once per server and DATES_VERSION: what the provider already has is checked again with its

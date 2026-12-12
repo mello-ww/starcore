@@ -196,7 +196,8 @@ class StarCoreSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
     }
 
     /** Removes everything kept for a server's backup (signing out): its work, settings,
-     * credential and index. Resolves with the credential's session id, for the app to revoke. */
+     * credential and index, and the storage summary's with them (the app revokes that
+     * credential first). Resolves with the credential's session id, for the app to revoke. */
     @ReactMethod
     fun forget(server: String, promise: Promise) = background(promise) {
         val sessionId = store.config(server)?.sessionId

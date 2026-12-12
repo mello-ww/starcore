@@ -20,6 +20,7 @@ import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.uimanager.ViewManager
+import com.starcore.mobile.sync.CleanupConfig
 import com.starcore.mobile.sync.IndexedItem
 import com.starcore.mobile.sync.MediaAccess
 import com.starcore.mobile.sync.MediaScanner
@@ -132,6 +133,40 @@ class StarCoreCleanupModule(context: ReactApplicationContext) :
             putInt("count", all.size)
             putDouble("bytes", all.sumOf { it.size }.toDouble())
         }
+    }
+
+    /** Turns the storage summary on for a server that has a backup: {satellite, routes: {rules,
+     * report}, token, sessionId}, a media.cleanup provider from the catalog and a device
+     * credential limited to it. A first summary goes at once. Resolves as reportState. */
+    @ReactMethod
+    fun enableReport(server: String, options: ReadableMap, promise: Promise) = background(promise) {
+        val config = config(server)
+        val satellite = options.getString("satellite") ?: ""
+        val routes = options.getMap("routes") ?: throw IllegalArgumentException("routes are missing")
+        val rules = routes.getString("rules") ?: ""
+        val report = routes.getString("report") ?: ""
+        if (!SyncRules.validRoute(satellite, rules) || !SyncRules.validRoute(satellite, report)) {
+            throw IllegalArgumentException("the provider's operations are invalid")
+        }
+        val token = options.getString("token")?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("the credential is missing")
+        val sessionId = if (options.hasKey("sessionId")) options.getString("sessionId") else null
+        store.saveCleanup(server, CleanupConfig(satellite, rules, report, sessionId), token)
+        CleanupReport(reactApplicationContext, store, config).sendIfDue(System.currentTimeMillis())
+        reportState(server)
+    }
+
+    /** Turns the summary off. Resolves the session id of its credential, for the app to revoke. */
+    @ReactMethod
+    fun disableReport(server: String, promise: Promise) = background(promise) { store.forgetCleanup(server) }
+
+    /** {enabled, sentAt}: whether a summary is sent, and when the last one went through. */
+    @ReactMethod
+    fun reportState(server: String, promise: Promise) = background(promise) { reportState(server) }
+
+    private fun reportState(server: String): WritableMap = Arguments.createMap().apply {
+        putBoolean("enabled", store.cleanup(server) != null && store.cleanupToken(server) != null)
+        putDouble("sentAt", store.cleanupSentAt(server).toDouble())
     }
 
     /** A small picture of a listed item, as a file:// URI in the app's cache, or null when the
@@ -289,6 +324,10 @@ class StarCoreCleanupModule(context: ReactApplicationContext) :
                     }
                 }
                 deletion.promise.resolve(result(gone.size, bytes, deletion.kept, cancelled = false))
+                // what was freed reaches the summary's provider with the next report that is due
+                store.config(deletion.server)?.let {
+                    CleanupReport(reactApplicationContext, store, it).sendIfDue(System.currentTimeMillis())
+                }
             } catch (error: Exception) {
                 deletion.promise.reject("cleanup", error.message ?: "the clean-up failed", error)
             } finally {

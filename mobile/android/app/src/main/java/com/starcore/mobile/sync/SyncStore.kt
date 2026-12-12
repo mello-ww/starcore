@@ -58,12 +58,30 @@ data class SyncConfig(
     }
 }
 
+/** Where a server's storage summary goes: the media.cleanup provider found in the server's
+ * catalog (on the backup's own origin), and the session id of the credential it is sent with. */
+data class CleanupConfig(val satellite: String, val rulesRoute: String, val reportRoute: String, val sessionId: String?) {
+    fun toJson(): JSONObject = JSONObject().put("satellite", satellite).put("rules", rulesRoute)
+        .put("report", reportRoute).put("sessionId", sessionId ?: JSONObject.NULL)
+
+    companion object {
+        fun fromJson(json: JSONObject): CleanupConfig? {
+            val satellite = json.optString("satellite")
+            val rules = json.optString("rules")
+            val report = json.optString("report")
+            if (!SyncRules.validRoute(satellite, rules) || !SyncRules.validRoute(satellite, report)) return null
+            return CleanupConfig(satellite, rules, report, if (json.isNull("sessionId")) null else json.optString("sessionId"))
+        }
+    }
+}
+
 /** What the last run reported, for the screen. */
 data class RunState(val phase: String, val done: Int, val total: Int, val lastRun: Long, val updated: Long)
 
 /**
  * The backup's settings, its credential and its last run's state, per server, in the app's
- * private SharedPreferences. The credential (a device credential limited to one capability) is
+ * private SharedPreferences, with the storage summary's beside them. A credential (a device
+ * credential limited to one capability) is
  * encrypted with an AES key kept in the Android Keystore, which never leaves it; it is readable
  * without the person present, since the backup runs in the background.
  */
@@ -81,16 +99,47 @@ class SyncStore(context: Context) {
         prefs.edit().putString("${config.server}.config", config.toJson().toString()).apply()
     }
 
-    fun saveToken(server: String, token: String) {
+    fun saveToken(server: String, token: String) = seal("$server.token", token)
+
+    fun token(server: String): String? = unseal("$server.token")
+
+    /** A server's storage summary (the clean-up's): where it goes, or null while it is off. */
+    fun cleanup(server: String): CleanupConfig? {
+        val raw = prefs.getString("$server.cleanup", null) ?: return null
+        return try { CleanupConfig.fromJson(JSONObject(raw)) } catch (_: Exception) { null }
+    }
+
+    fun saveCleanup(server: String, config: CleanupConfig, token: String) {
+        seal("$server.cleanup.token", token)
+        prefs.edit().putString("$server.cleanup", config.toJson().toString()).remove("$server.cleanup.sent").apply()
+    }
+
+    fun cleanupToken(server: String): String? = unseal("$server.cleanup.token")
+
+    /** Turns the summary off: resolves the session id of its credential, for the app to revoke. */
+    fun forgetCleanup(server: String): String? {
+        val sessionId = cleanup(server)?.sessionId
+        prefs.edit().remove("$server.cleanup").remove("$server.cleanup.token").remove("$server.cleanup.sent").apply()
+        return sessionId
+    }
+
+    /** When the last summary went through, in milliseconds (0: never). */
+    fun cleanupSentAt(server: String): Long = prefs.getLong("$server.cleanup.sent", 0)
+
+    fun saveCleanupSentAt(server: String, at: Long) {
+        prefs.edit().putLong("$server.cleanup.sent", at).apply()
+    }
+
+    private fun seal(key: String, token: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val sealed = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
         val value = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(sealed, Base64.NO_WRAP)
-        prefs.edit().putString("$server.token", value).apply()
+        prefs.edit().putString(key, value).apply()
     }
 
-    fun token(server: String): String? {
-        val value = prefs.getString("$server.token", null) ?: return null
+    private fun unseal(key: String): String? {
+        val value = prefs.getString(key, null) ?: return null
         return try {
             val (iv, sealed) = value.split(":", limit = 2).map { Base64.decode(it, Base64.NO_WRAP) }
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -152,10 +201,12 @@ class SyncStore(context: Context) {
             .putInt("$server.freed.count", maxOf(heldCount - count, 0)).commit()
     }
 
-    /** Everything kept for a server: its settings, credential, run state, scan state and dates sent. */
+    /** Everything kept for a server: its settings, credential, run state, scan state and dates
+     * sent, and the storage summary's (where it goes, its credential, what was freed). */
     fun forget(server: String) {
         prefs.edit().remove("$server.config").remove("$server.token").remove("$server.run").remove("$server.scanned")
-            .remove("$server.dates").remove("$server.freed.bytes").remove("$server.freed.count").apply()
+            .remove("$server.dates").remove("$server.freed.bytes").remove("$server.freed.count")
+            .remove("$server.cleanup").remove("$server.cleanup.token").remove("$server.cleanup.sent").apply()
     }
 
     private fun key(): SecretKey {
