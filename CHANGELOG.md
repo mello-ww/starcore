@@ -21,6 +21,10 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
   round it, and the page may write the file the system's save dialog made and nothing else.
 - Mission Control: `ui/host.js`, how the web client finds a host that shows it; inert in a
   browser.
+- Photos: **Add from this device** on Library sends photos and videos from the computer (the
+  browser or the desktop app) or the phone straight into the library, several at once, through
+  the shared `upload` action (`POST upload?name=`). No copy is kept beside the library's own; a
+  file already there is answered as such, one in the recycle bin is brought back.
 
 ### Fixed
 

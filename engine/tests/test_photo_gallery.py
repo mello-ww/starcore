@@ -88,6 +88,12 @@ class PhotoUiDocumentTest(unittest.TestCase):
         library = self.document["pages"]["library"]["blocks"]
         self.assertIn({"navigate": "import"}, [block.get("action") for block in library if block["type"] == "button"])
 
+    def test_the_library_takes_files_sent_from_the_device(self):
+        library = self.document["pages"]["library"]["blocks"]
+        actions = [block["action"] for block in library if block["type"] == "button" and "upload" in block["action"]]
+        self.assertEqual(actions, [{"upload": {"multiple": True}, "route": "upload?name={$value.name}",
+                                    "then": "refresh"}])
+
     def test_an_album_is_one_grid_in_its_own_order_not_grouped_by_month(self):
         # its photos come in the order they were added, so month headings would repeat
         grid = next(block for block in self.document["pages"]["album"]["blocks"] if block["type"] == "media-grid")

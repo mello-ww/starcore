@@ -100,6 +100,17 @@ reported and skipped; it never stops the rest of the import.
 `scan` performs the same walk without writing anything, which is what the Mission Control
 import panel uses to preview a folder.
 
+### From a device
+
+**Add from this device** on Library sends files from the computer or the phone (the shared
+`upload` action, several at once) to `upload`, one per request. Each is written aside under the
+library's own storage (`incoming/`) and taken in as an import would be, then that copy is
+removed whatever happens: the library's copy is the only one kept. A file already in the
+library is answered `409` ("already in Photos"), and so is one moved into the Locked Folder,
+word for word, so nothing tells the sender where it went; one in the recycle bin is brought
+back. It has no folder of its own (`origin`), and a video with no recording time of its own
+stays undated: the file's modification time on the device does not travel with it.
+
 ## Metadata
 
 Every record (photo or video) also carries `media_type` (`"photo"` or `"video"`) and
@@ -244,6 +255,8 @@ GET  /api/satellites/photo/versions/<id>/<name>   a video's lighter version (720
 POST /api/satellites/photo/scan               preview a directory  {"source": "..."}; the answer includes a readable "message"
 POST /api/satellites/photo/import             import a directory   {"source": "..."}; the answer includes a readable "message";
                                               one at a time: another asked while one runs is refused (400)
+POST /api/satellites/photo/upload?name=       a file from a device as the raw body -> {id, added}; 409 when it is
+                                              already in the library, 415 when it is neither a photo nor a video
 GET  /api/satellites/photo/configuration      current source_paths/sync_default_path/trash_retention_days/... settings
 POST /api/satellites/photo/configuration      change one            {"key": ..., "value": ...}; the answer's "message" says what was saved
 GET  /api/satellites/photo/albums             every physical album, Favorites, and every custom album
@@ -369,6 +382,7 @@ What it covers:
 | Map: located photos, opening the viewer | yes | yes (see below) |
 | Map clustering | web only, by rounded coordinates | both clients, a grid about 64 px wide on screen |
 | Import from a folder on the server: check, then import | web only | yes, both clients ("Import from a folder" on Library) |
+| Send files from this device into the library | no | yes, both clients and the desktop app ("Add from this device" on Library, the shared `upload` action) |
 | Settings: phone folders (`source_paths`), the default album for synced photos, the recycle bin's retention, the default import folder | yes | yes, both clients: Settings on Albums, one form each, the phone folders as repeatable rows (see below) |
 | Phone sync | removed (S0) | removed (S0); its new form comes in S1 to S4 of [the parity audit](../archive/photos-parity-audit.md) |
 | Locked Folder | yes | its tile among the folders on Albums (a lock, shown while the Locked Folder is enabled) opens it with the `section` action: its shared interface, its only one ([the Locked Folder](locked_folder.md#shared-interface)) |
@@ -602,8 +616,9 @@ included in the Albums screen purely as a UI convenience so all four kinds live 
 ## Ingestion
 
 `PhotoLibrary.add_file()` takes a single file (photo or video) into the library and returns
-its record, or `None` when the exact same content is already stored. Directory import and a
-file moved back out of the Locked Folder are built on it, and the new phone sync will be:
+its record, or `None` when the exact same content is already stored. Directory import, a file
+sent from a device, a file moved back out of the Locked Folder and the phone backup are built
+on it:
 everything that enters the library goes through the same storage layout, identifiers,
 deduplication and metadata, whichever door it came in through. What kind of file it is, is
 decided from its content (see "Supported formats"), never from its name - which is what lets an

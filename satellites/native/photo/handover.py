@@ -4,10 +4,12 @@ for good once a verified copy lives elsewhere, and taking a file back in.
 This is how a protected store (a media.vault provider) moves media into and out of the library
 without importing it: it asks through the Engine (starcore.capabilities.call), which sets the
 request's caller. A client's request never has one, so each operation here refuses clients.
+take_in(), the way a file arrives, is shared with Photo's own upload route (api.py).
 This module names no other Satellite and knows nothing of the store beyond the capability.
 """
 
 from pathlib import Path
+import errno
 import hashlib
 import os
 import secrets
@@ -114,37 +116,63 @@ def adopt(request):
         return refused
     if request.method != "POST":
         return error_response("only POST is supported here", status=405)
-    raw = request.raw
-    if raw is None or getattr(raw, "length", 0) <= 0:
-        return error_response("expected the file as a raw body", status=400)
-    filename = safe_filename(request.query.get("name"))
+    try:
+        photo, state = take_in(library(request.satellite), request.raw, request.query.get("name"),
+                               policy(request.engine), modified=request.query.get("modified"))
+    except NotTakenIn as error:
+        return error_response(str(error), status=error.status)
 
-    photo_library = library(request.satellite)
+    if photo is None:
+        # refused as a duplicate would be, with nothing in the library: a protected store holds it
+        return error_response("this file is held elsewhere, so it was not taken in", status=409)
+    return json_response({"id": photo["id"], "kind": _kind(photo), "added": state == ADDED})
+
+
+# what take_in() did with a file
+ADDED, RESTORED, PRESENT = "added", "restored", "present"
+
+
+class NotTakenIn(Exception):
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.status = status
+
+
+def take_in(photo_library, raw, name, private, modified=None):
+    """Takes a raw body into the library as an import would, through the same checks: written
+    aside under the library's own storage first, and removed again whatever happens, so the
+    library's copy is the only one left. -> (photo, state): the library's item for that content
+    (None when a protected store holds it) and ADDED, RESTORED (the same item was in the recycle
+    bin: brought back rather than leave the only copy there) or PRESENT. `name` is metadata only.
+    Raises NotTakenIn with the status to answer."""
+    if raw is None or getattr(raw, "length", 0) <= 0:
+        raise NotTakenIn("expected the file as a raw body", 400)
+
     incoming = photo_library.root / INCOMING
     incoming.mkdir(parents=True, exist_ok=True)
     partial = incoming / f"{secrets.token_hex(8)}.part"
     try:
         full_digest = _receive(raw, partial)
         if full_digest is None:
-            return error_response("the file was cut short, so nothing was taken in", status=400)
-        _keep_modified(partial, request.query.get("modified"))
-        try:
-            added = photo_library.add_file(partial, filename=filename, private=policy(request.engine))
-        except UnsupportedImage as error:
-            return error_response(str(error), status=415)
-        except PhotoImportError as error:
-            return error_response(str(error), status=400)
+            raise NotTakenIn("the file was cut short, so nothing was taken in", 400)
+        _keep_modified(partial, modified)
+        added = photo_library.add_file(partial, filename=safe_filename(name), private=private)
+    except UnsupportedImage as error:
+        raise NotTakenIn(str(error), 415) from None
+    except PhotoImportError as error:
+        raise NotTakenIn(str(error), 400) from None
+    except OSError as error:
+        raise NotTakenIn(f"the file could not be stored ({error.strerror or type(error).__name__})",
+                         507 if error.errno == errno.ENOSPC else 500) from None
     finally:
         partial.unlink(missing_ok=True)
 
-    photo = added or photo_library.get_any(full_digest[:ID_LENGTH])
-    if photo is None:
-        # refused as a duplicate would be, with nothing in the library: a protected store holds it
-        return error_response("this file is held elsewhere, so it was not taken in", status=409)
-    if photo.get("trashed_at"):
-        # the same item was in the recycle bin: bring it back rather than leave the only copy there
-        photo = photo_library.restore(photo["id"])
-    return json_response({"id": photo["id"], "kind": _kind(photo), "added": added is not None})
+    if added is not None:
+        return added, ADDED
+    photo = photo_library.get_any(full_digest[:ID_LENGTH])
+    if photo is not None and photo.get("trashed_at"):
+        return photo_library.restore(photo["id"]), RESTORED
+    return photo, PRESENT
 
 
 def _receive(raw, partial: Path):

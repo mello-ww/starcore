@@ -25,6 +25,8 @@ def routes() -> dict:
         "versions": versions_route,
         "scan": scan,
         "import": import_directory,
+        # the shared upload action: a file sent from a device, straight into the library
+        "upload": upload,
         "albums": albums_route,
         "trash": trash_route,
         # read-only: the library shaped for ui.json's shared gallery (see gallery.py);
@@ -223,6 +225,27 @@ def import_directory(request):
     message = f"Imported {_count(report['imported'], 'item')}, {report['duplicates']} already in the library"
     message += f", {failed} failed." if failed else "."
     return json_response({**report, "message": message})
+
+
+ALREADY_HERE = "this file is already in Photos"
+
+
+def upload(request):
+    """POST upload?name= with the file as the raw body (the shared upload action) -> {id, added}:
+    taken in as an import would be, with the library's copy the only one kept. A file already in
+    the library answers 409, and so does one moved into a protected store, word for word, so
+    nothing tells the sender where it went; one in the recycle bin is brought back."""
+    if request.method != "POST":
+        return error_response("only POST is supported here", status=405)
+    try:
+        photo, state = handover.take_in(library(request.satellite), request.raw, request.query.get("name"),
+                                        policy(request.engine))
+    except handover.NotTakenIn as error:
+        return error_response(str(error), status=error.status)
+
+    if photo is None or state == handover.PRESENT:
+        return error_response(ALREADY_HERE, status=409)
+    return json_response({"id": photo["id"], "added": state == handover.ADDED})
 
 
 def _count(number: int, noun: str) -> str:
