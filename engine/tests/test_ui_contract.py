@@ -188,6 +188,20 @@ class DocumentFixturesTest(unittest.TestCase):
         self.assertTrue(any("media.sync" in error for error in errors), errors)
         self.assertTrue(ui_contract.validate(document, {}))
 
+    def test_a_cleanup_screen_opens_only_the_satellites_own_provider(self):
+        # change 22: the same action opens the client's own clean-up screen, for the document's
+        # own Satellite, which must provide media.cleanup - a media.sync provider is not one
+        document = next(case["document"] for case in fixture("documents.json")["valid"]
+                        if case["name"] == "sync-action-cleanup")
+        cleanup = {"media.cleanup": {"version": 1, "operations": {"rules": "rules", "report": "report"}}}
+        self.assertEqual(ui_contract.validate(document, cleanup), [])
+        sync = {"media.sync": {"version": 1, "operations": {"status": "backup/status", "check": "backup/check",
+                                                            "upload": "backup/upload"}}}
+        errors = ui_contract.validate(document, sync)
+        self.assertTrue(any("media.cleanup" in error for error in errors), errors)
+        errors = ui_contract.validate(document, {})
+        self.assertTrue(any("media.cleanup" in error for error in errors), errors)
+
     def test_playing_tracks_plays_only_the_satellites_own_library(self):
         # known only at load, from the Satellite's manifest: the host resolves the ids a page
         # hands it through the document's own Satellite, so it must provide audio.library
@@ -232,7 +246,8 @@ class DocumentFixturesTest(unittest.TestCase):
 
     def test_every_sync_capability_opens_a_reserved_client_capability(self):
         self.assertEqual(ui_contract.SYNC_CAPABILITIES, {"media.sync": "device.media-sync",
-                                                         "audio.library": "media.audio-offline"})
+                                                         "audio.library": "media.audio-offline",
+                                                         "media.cleanup": "device.media-cleanup"})
         for name, client in ui_contract.SYNC_CAPABILITIES.items():
             self.assertIn(name, ui_contract.SATELLITE_CAPABILITIES)
             self.assertIn(client, ui_contract.VOCABULARY["client_capabilities"]["reserved"])
@@ -314,6 +329,27 @@ class ProvidesTest(unittest.TestCase):
             provides, problems = ui_contract.normalise_provides(broken)
             self.assertEqual(provides, {}, broken)
             self.assertTrue(problems, broken)
+
+    def test_media_cleanup_needs_rules_and_report_and_may_offer_history(self):
+        operations = {"rules": "rules", "report": "report"}
+        for complete in (operations, {**operations, "history": "history"}):
+            provides, problems = ui_contract.normalise_provides({"media.cleanup": {"version": 1,
+                                                                                   "operations": complete}})
+            self.assertEqual(problems, [], complete)
+            self.assertEqual(provides["media.cleanup"]["operations"], complete)
+        for broken in ({"rules": "rules"}, {**operations, "delete": "delete"}):
+            provides, problems = ui_contract.normalise_provides({"media.cleanup": {"version": 1,
+                                                                                   "operations": broken}})
+            self.assertEqual(provides, {}, broken)
+            self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(ui_contract.SATELLITE_CAPABILITIES["media.cleanup"]["device_credentials"])
+
+    def test_media_sync_may_offer_held(self):
+        operations = {"status": "backup/status", "check": "backup/check", "upload": "backup/upload",
+                      "held": "backup/held"}
+        provides, problems = ui_contract.normalise_provides({"media.sync": {"version": 1, "operations": operations}})
+        self.assertEqual(problems, [])
+        self.assertEqual(provides["media.sync"]["operations"], operations)
 
     def test_a_files_open_provider_says_what_it_opens(self):
         provides, problems = ui_contract.normalise_provides({"files.open": {

@@ -78,6 +78,9 @@ test("an opener's or locate's answer opens only a page of the provider, with str
 test("a sync action opens only a sync screen this client has", () => {
     // Mission Control can't back a device up in the background: it has no such screen
     assert.equal(contract.canOpenSync({ sync: { capability: "media.sync" } }), false);
+    // nor can it delete a device's media: the clean-up screen (change 22) is not one of its own
+    assert.equal(contract.canOpenSync({ sync: { capability: "media.cleanup" } }), false);
+    assert.equal(contract.SYNC_CAPABILITIES["media.cleanup"], "device.media-cleanup");
     assert.equal(contract.canOpenSync({ sync: { capability: "toString" } }), false);
     assert.equal(contract.canOpenSync({ sync: "media.sync" }), false);
     assert.equal(contract.canOpenSync({ navigate: "home" }), false);

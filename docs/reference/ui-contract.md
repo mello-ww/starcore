@@ -999,20 +999,27 @@ The rules are `mission_control/ui/forms.js` and `mobile/src/satellites/ui/forms.
     and as a viewer field's `action`, since change 18 (see
     [The player's additions](#the-players-additions) and `viewer` under Media).
 - **`sync`** (1.2), on its own: `{"sync": {"capability": "media.sync"}}` opens the **client's own
-  sync screen** for the document's own provider of that capability, and nothing else.
-  - The vocabulary's `sync_capabilities` names which screen: `media.sync` opens
-    `device.media-sync`, the client's background backup of the device's media, and
-    `audio.library` (change 10) opens `media.audio-offline`, the tracks the client keeps on the
-    device (jobs, progress, kept songs with their size, removal, the download settings).
+  screen** for the document's own provider of that capability, and nothing else.
+  - The vocabulary's `sync_capabilities` names which screen:
+    - `media.sync` opens `device.media-sync`, the client's background backup of the device's
+      media;
+    - `audio.library` (change 10) opens `media.audio-offline`, the tracks the client keeps on
+      the device (jobs, progress, kept songs with their size, removal, the download settings);
+    - `media.cleanup` (change 22) opens `device.media-cleanup`, the client's clean-up screen:
+      the device's backed-up media that the provider's rules list, largest first, which the
+      person ticks and the client deletes from the device. The list, the file names and the
+      deletion never leave the client; see `media.cleanup` under
+      [Shared blocks and Satellite capabilities](#shared-blocks-and-satellite-capabilities).
   - The document's own Satellite must provide the capability (checked at load, from its
     manifest); the client takes its enabled provider from the catalog, never another
     Satellite's.
-  - The document supplies no text, route or setting of the sync: the screen is the client's,
-    and reaches the provider through the capability's operations alone.
+  - The document supplies no text, route, file or setting: the screen is the client's, and
+    reaches the provider through the capability's operations alone.
   - A client without that client capability hides the control, and says so as a notice if the
     action runs from elsewhere (a list row). Mission Control has none (a browser can't back up
-    in the background); the app's comes with its sync screen (S3 of
-    [the parity audit](../archive/photos-parity-audit.md)).
+    in the background, nor delete a device's media); the app's come with its sync screen (S3 of
+    [the parity audit](../archive/photos-parity-audit.md)) and its clean-up screen
+    ([Freeing space on the phone](../project/phone-cleanup-design.md)).
   - Not in a selection or a tile's quick actions.
 - **`download`** and **`share`** (1.2): `{"download": "originals/{$.id}", "name": "$.title"}`
   fetches one of the Satellite's own routes with the client's own session, then saves the file
@@ -1255,7 +1262,8 @@ says so in place, and a document that `requires` it is not opened.
 | `audio.session` | 1 | `queue`; optional `history`, `radio`, `preferences`, `favorites`, `stream`, `connect` - see [Audio playback](media-audio.md) | none; the audio host uses it beside the same Satellite's `audio.library` |
 | `media.vault` | 1 | `status`, `unlock` (`for` asks for a single-use grant for one move; without it, an unlock of this session that ends after `idle_seconds` without use), `lock`, `move_in` (`{items: [reference], grant?}`); optional `keep` (`POST` -> `{expires_at}`, restarts the idle time), `biometric` (`challenge {key_id, for?}`: the purpose is fixed with the challenge, never beside the signature) and, for the server alone, `sealed` (`GET /<sha256>` -> `{sealed}`, asked of every provider by `starcore.capabilities.sealed`) - see "Moves from a shared interface" in [the Locked Folder](../satellites/locked_folder.md) | none: the `secure` action and protected documents use it, through each client's own unlock prompt. It has no operation that lists or reads what it holds |
 | `files.protected` | 1 | `check`: `GET ?path=<absolute path>[&tree=1]` -> `{protected, open, message?}`: whether the path is in a protected area (with `tree=1`, or contains one), and whether this session may reach it now - see "Every Satellite asks the Engine" in [the Locked Folder](../satellites/locked_folder.md) | none: server-side only, and `check` refuses a client's request (`403`). The Engine asks every provider, enabled or not (`starcore.capabilities.protection`), before File Explorer, Photo or Music touch a path; a provider that fails keeps the path closed |
-| `media.sync` | 1 | `status` (`GET ?device=` -> `{accepts, max_bytes, chunk_bytes, device}`), `check` (`POST {items: [{sha256, size}]}`, at most 500 -> `{known, wanted}`), `upload` (`GET /<sha256>` -> `{offset}`; `POST /<sha256>?offset=&size=&name=&folder=&taken=` with raw bytes -> `{offset}`, or at the last byte `{status, id, offset}`); optional `devices` (`GET` -> `{devices}`). `"device_credentials": true`: the Engine issues a credential that reaches only these routes - see "Phone backup" in [Photo](../satellites/photo.md) | none; the `sync` action opens the client's own sync screen for it (`device.media-sync`, the Android app's, `mobile/src/sync/`) |
+| `media.sync` | 1 | `status` (`GET ?device=` -> `{accepts, max_bytes, chunk_bytes, device}`), `check` (`POST {items: [{sha256, size}]}`, at most 500 -> `{known, wanted}`), `upload` (`GET /<sha256>` -> `{offset}`; `POST /<sha256>?offset=&size=&name=&folder=&taken=` with raw bytes -> `{offset}`, or at the last byte `{status, id, offset}`); optional `devices` (`GET` -> `{devices}`) and `held` (change 22: `POST {items: [sha256]}`, at most 500 -> `{held}`, the digests the provider holds now: in its library with the file on its disk, or moved somewhere protected; never one in its bin, erased, unknown, or that a protected store can't answer for). `"device_credentials": true`: the Engine issues a credential that reaches only these routes - see "Phone backup" in [Photo](../satellites/photo.md) | none; the `sync` action opens the client's own sync screen for it (`device.media-sync`, the Android app's, `mobile/src/sync/`). A client asks `held` before it deletes its own copy of a file, and offers no deletion to a provider without it |
+| `media.cleanup` | 1 | `rules` (`GET` -> `{kinds, min_bytes, keep_days}`: which of a device's backed-up media its clean-up screen may list; `kinds` is `["video"]` or `["video", "image"]`, and a client keeps `min_bytes` at 1 MiB or more and `keep_days` within 0 to 365 whatever is answered), `report` (`POST` a device's storage summary -> `{}`: `{device, at, partial, storage: {total, free}, media: {video, image: {backed_up, not_backed_up}}, folders: [{name, bytes, backed_up_bytes}], reclaimable: {bytes, count}, freed: {bytes, count}}`, sizes and counts and at most 21 folders, never a file's name; the folders kept out of the backup are one row whose `name` is null); optional `history` (`GET ?device=` -> the provider's own shape, for its own page; refused to a device credential). `"device_credentials": true`, as `media.sync`'s. A provider keys a device by the credential that reports, stamps a report with its own clock, and checks a summary as another party's input - see [Freeing space on the phone](../project/phone-cleanup-design.md) | none; the `sync` action opens the client's own clean-up screen for it (`device.media-cleanup`, the Android app's, `mobile/src/cleanup/`). The provider chooses the rules and keeps the summaries: it never sees the list, a file's name or a digest, and deletes nothing |
 
 | `files.open` | 1 | `open`: `POST {path}` -> `{page, params}`, the provider's page showing that file, `404` when it can't open it or the user may not read it. The provider also declares `types` (required: kinds from the vocabulary's `file_kinds`, `image`, `video`, `audio`), `extensions` (optional, in place of the kinds' lists: a dot and 1 to 10 lower-case letters or digits, at most 64) and `label` (optional, 1 to 40 characters), which the catalog publishes with it | `openers` (change 16). Any number of Satellites may provide it |
 
@@ -1437,7 +1445,9 @@ capability protocol versions). Clients check a document's `requires` against the
 capabilities and the catalog's providers. Both clients claim `media.audio` (the `play` action),
 `media.picker` (the `pick` action) and `device.transfers` (a document's `transfers`); the app
 also claims `secure.screen`, a window that can't
-be captured, which it applies to every protected document. Both claim `media.audio-gapless`
+be captured, which it applies to every protected document, `device.media-sync` (its background
+backup) and `device.media-cleanup` (change 22: its clean-up screen, which deletes from the
+device the media a `media.sync` provider holds). Both claim `media.audio-gapless`
 (the next track starts the moment one ends). Mission Control alone claims the rest of what its
 audio host does beyond playing: `media.audio-crossfade`, `media.audio-theme`,
 `media.audio-density` and `media.audio-visualizer` (its player's looks); a block names them in
@@ -1503,8 +1513,8 @@ navigation, detail pages, a form, a slider and the shared file browser. It lives
 | | Now (contract 1.2) | Target |
 |---|---|---|
 | Blocks | the 25 above, including `chart`, `table`, `image`, `media-list`, `media-grid`, `search`, `map` and `breadcrumb`; the `dashboard` template | more, minor by minor: `tabs`; templates `list-detail`, `settings`, `media-library` |
-| Satellite capabilities | `files.browse` (File Explorer), `files.open` (Photo for images and videos, Music for audio), `audio.library` and `audio.session` (Music), `media.gallery` (Photo), `media.vault` (Locked Folder, `move_in` only through the `secure` action), `files.protected` (Locked Folder, asked by the Engine only), `media.sync` (Photo, a device's backup) | more pickable capabilities (files) |
-| Client capabilities | `media.audio` on both clients (the shared audio host, [Audio playback](media-audio.md)), used by the `play` action; `media.picker` (the media picker), used by the `pick` action; each client's own unlock prompt for `media.vault`, used by the `secure` action and protected documents; `secure.screen` on Android; `device.media-sync` on Android (the app's background backup of the phone's media, opened by the `sync` action; [the parity audit](../archive/photos-parity-audit.md), S3); `device.transfers` on both clients (the transfers screen, change 19; on Android a notification with its progress); saving, sharing and opening files (`download`, `share`); sending files (`upload`) | |
+| Satellite capabilities | `files.browse` (File Explorer), `files.open` (Photo for images and videos, Music for audio), `audio.library` and `audio.session` (Music), `media.gallery` (Photo), `media.vault` (Locked Folder, `move_in` only through the `secure` action), `files.protected` (Locked Folder, asked by the Engine only), `media.sync` (Photo, a device's backup, and `held` for a device about to delete its copy), `media.cleanup` (no official Satellite: an add-on provides it) | more pickable capabilities (files) |
+| Client capabilities | `media.audio` on both clients (the shared audio host, [Audio playback](media-audio.md)), used by the `play` action; `media.picker` (the media picker), used by the `pick` action; each client's own unlock prompt for `media.vault`, used by the `secure` action and protected documents; `secure.screen` on Android; `device.media-sync` on Android (the app's background backup of the phone's media, opened by the `sync` action; [the parity audit](../archive/photos-parity-audit.md), S3); `device.media-cleanup` on Android (the app's clean-up screen, opened by the `sync` action for `media.cleanup`, change 22); `device.transfers` on both clients (the transfers screen, change 19; on Android a notification with its progress); saving, sharing and opening files (`download`, `share`); sending files (`upload`) | |
 | Home | `widgets` in each document, drawn by both clients | |
 | Sections | `section_of` and the `section` action; a host lists its sections from the Engine's registry | |
 | Icons | the shared set; from 1.2 a Satellite's own (`icons/`, validated by the Engine, drawn as paths), with `icon_name` or a neutral circle as fallback | |

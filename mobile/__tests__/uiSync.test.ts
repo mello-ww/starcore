@@ -27,7 +27,8 @@ describe('the sync action', () => {
   it('has the sync screen for media.sync v1, and the Downloads screen for audio.library v1', () => {
     expect(CLIENT_CAPABILITIES.has('device.media-sync')).toBe(true);
     expect(CLIENT_CAPABILITIES.has('media.audio-offline')).toBe(true);
-    expect(SYNC_VERSIONS).toEqual({'media.sync': [1], 'audio.library': [1]});
+    expect(SYNC_VERSIONS).toEqual({'media.sync': [1], 'audio.library': [1], 'media.cleanup': [1]});
+    expect(SYNC_CAPABILITIES['media.cleanup']).toBe('device.media-cleanup');
     expect(Object.keys(SYNC_SCREENS).sort()).toEqual(Object.keys(SYNC_CAPABILITIES).sort());
   });
 
