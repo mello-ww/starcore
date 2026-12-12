@@ -74,6 +74,14 @@ class SyncIndex(context: Context, server: String) : Closeable {
         }
     }
 
+    /** Items marked done without a digest go back to pending: two runs once sent the same
+     * file, and the one that had to hash it again lost to the one that finished it. Without
+     * its digest an item can't be asked about (check's dates, held), so it is hashed again. */
+    fun requeueUnhashed() {
+        db.update(TABLE, ContentValues().apply { reset(this) }, "state = ? AND sha256 IS NULL",
+            arrayOf(ItemState.DONE.code))
+    }
+
     /** Failed items whose backoff is over go back to pending. */
     fun releaseDue(now: Long) {
         db.update(TABLE, ContentValues().apply { put("state", ItemState.PENDING.code); putNull("reason") },

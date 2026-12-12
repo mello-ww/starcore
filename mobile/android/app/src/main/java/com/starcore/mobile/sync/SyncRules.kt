@@ -45,6 +45,25 @@ sealed class Answer {
     data class Stop(val phase: String, val retry: Boolean) : Answer()
 }
 
+/**
+ * One backup run at a time for a server, in this process (every run is WorkManager's, in the
+ * app's own process). The periodic run, the one asked for now and a retry are separate works
+ * and may start together: two runs sent the same files, and an item one of them had to hash
+ * again was marked done by the other, without its digest.
+ */
+object RunGate {
+    private val running = HashSet<String>()
+
+    /** True when the caller is now the server's run; false while another one is going. */
+    @Synchronized
+    fun enter(server: String): Boolean = running.add(server)
+
+    @Synchronized
+    fun leave(server: String) {
+        running.remove(server)
+    }
+}
+
 /** One media's version on the phone: its MediaStore id, size, modification time and generation. */
 data class Version(val id: Long, val size: Long, val modified: Long, val generation: Long)
 
@@ -82,10 +101,13 @@ object SyncRules {
     const val MAX_CHUNK = 64L * 1024 * 1024
     /** the shortest wait before a run scheduled for a failed item's retry */
     const val MIN_LATER = 15_000L
+    /** how long a run that found another one going for its server waits before it comes back */
+    const val BUSY_DELAY = 60_000L
     private const val FIRST_BACKOFF = 60_000L
     private const val MAX_BACKOFF = 6 * 60 * 60_000L
     private val ROUTE = Regex("^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$")
-    private val NAME = Regex("^[A-Za-z0-9_.-]{1,64}$")
+    // a Satellite's name: letters, digits, _ . - and spaces inside it (it is encoded in the path)
+    private val NAME = Regex("^[A-Za-z0-9_.-](?:[A-Za-z0-9 _.-]{0,62}[A-Za-z0-9_.-])?$")
     private val DIGEST = Regex("^[0-9a-f]{64}$")
 
     /** The provider's chunk size, kept within (0, MAX_CHUNK]. */
@@ -210,7 +232,8 @@ object SyncRules {
     }
 
     /** Whether a provider's satellite name and operation route are safe to put in a path. */
-    fun validRoute(satellite: String, route: String): Boolean = NAME.matches(satellite) && ROUTE.matches(route)
+    fun validRoute(satellite: String, route: String): Boolean =
+        NAME.matches(satellite) && satellite != "." && satellite != ".." && ROUTE.matches(route)
 
     fun validDigest(digest: String): Boolean = DIGEST.matches(digest)
 

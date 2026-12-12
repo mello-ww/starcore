@@ -131,6 +131,12 @@ class SyncRulesTest {
         assertFalse(SyncRules.validRoute("media", "../auth"))
         assertFalse(SyncRules.validRoute("media", "//evil.example/x"))
         assertFalse(SyncRules.validRoute("me/dia", "backup"))
+        // a Satellite's name may hold spaces: it is encoded in the path
+        assertTrue(SyncRules.validRoute("Phone Tidy", "rules"))
+        assertEquals("https://h/api/satellites/Phone%20Tidy/rules", SyncRules.operationUrl("https://h", "Phone Tidy", "rules"))
+        for (name in listOf("", " ", " lead", "trail ", "..", ".", "a\nb", "a\\b", "a?b", "a#b", "a%2Fb", "x".repeat(65))) {
+            assertFalse(name, SyncRules.validRoute(name, "rules"))
+        }
         assertTrue(SyncRules.validDigest("a".repeat(64)))
         assertFalse(SyncRules.validDigest("A".repeat(64)))
     }
@@ -148,6 +154,28 @@ class SyncRulesTest {
         // no DATE_TAKEN (a file saved from a messaging app): the file's own date
         assertEquals(1_650_000_000L, SyncRules.takenSeconds(0, 1_650_000_000))
         assertNull(SyncRules.takenSeconds(0, 0))
+    }
+
+    @Test
+    fun oneRunAtATimeForAServer() {
+        // two runs for one server sent the same files and left items done without a digest
+        assertTrue(RunGate.enter("home"))
+        assertFalse(RunGate.enter("home"))
+        assertTrue(RunGate.enter("other"))
+        RunGate.leave("home")
+        assertTrue(RunGate.enter("home"))
+        RunGate.leave("home")
+        RunGate.leave("other")
+        // leaving twice, or without having entered, lets no second run in beside a first
+        RunGate.leave("home")
+        assertTrue(RunGate.enter("home"))
+        assertFalse(RunGate.enter("home"))
+        RunGate.leave("home")
+    }
+
+    @Test
+    fun aRunTurnedAwayComesBackSoon() {
+        assertTrue(SyncRules.BUSY_DELAY in 30_000L..300_000L)
     }
 
     @Test

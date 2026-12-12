@@ -45,6 +45,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             }
         }
         val retry = run.run()
+        // another run for this server was going on (the periodic one beside the one asked for
+        // now): this one comes back once it has had time to finish, and sees what it left
+        if (run.busy) {
+            if (!isStopped) SyncScheduler.later(applicationContext, config, SyncRules.BUSY_DELAY)
+            return Result.success()
+        }
         // an item left to retry after its backoff gets a run of its own then, not at the next
         // periodic one
         if (!isStopped) run.later?.let { SyncScheduler.later(applicationContext, config, it) }

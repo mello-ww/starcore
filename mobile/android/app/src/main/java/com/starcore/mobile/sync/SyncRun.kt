@@ -26,8 +26,25 @@ class SyncRun(
     var later: Long? = null
         private set
 
+    /** True when another run for this server was going on: this one did nothing, and the
+     * worker brings it back shortly (SyncRules.BUSY_DELAY). */
+    var busy = false
+        private set
+
     /** true when the run should be rescheduled with backoff. */
     fun run(): Boolean {
+        if (!RunGate.enter(config.server)) {
+            busy = true
+            return false
+        }
+        return try {
+            runAlone()
+        } finally {
+            RunGate.leave(config.server)
+        }
+    }
+
+    private fun runAlone(): Boolean {
         val server = config.server
         if (MediaScanner.access(context) != MediaAccess.FULL) {
             store.saveRun(server, Phases.PERMISSION)
@@ -60,6 +77,9 @@ class SyncRun(
         // read before the scan, so a change made during it is seen as new (SyncScheduler.catchUp)
         val state = MediaScanner.state(context)
         index.reconcile(MediaScanner.scan(context, config.excluded))
+        // an item done without its digest is hashed and asked about again: the provider
+        // answers known, nothing is sent twice
+        index.requeueUnhashed()
         if (state != null) store.saveScannedAt(server, state)
         index.releaseDue(System.currentTimeMillis())
 
