@@ -16,6 +16,10 @@ data class IndexedItem(
     val name: String,
     val size: Long,
     val taken: Long?,
+    /** the file's own date, in seconds */
+    val modified: Long,
+    /** MediaStore's generation when it was indexed (0 before Android 11) */
+    val generation: Long,
     val sha256: String?,
     val state: ItemState,
     val offset: Long,
@@ -99,6 +103,18 @@ class SyncIndex(context: Context, server: String) : Closeable {
     fun backedUp(): List<IndexedItem> =
         query("state = ? AND sha256 IS NOT NULL", arrayOf(ItemState.DONE.code))
 
+    /** Media the phone no longer has (the person deleted them from it): they leave the index,
+     * as the next scan would have them leave. The provider keeps what it holds. */
+    fun forget(ids: List<Long>) {
+        db.beginTransaction()
+        try {
+            for (id in ids) db.delete(TABLE, "id = ?", arrayOf("$id"))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun item(id: Long): IndexedItem? = query("id = ?", arrayOf("$id")).firstOrNull()
 
     fun setHash(id: Long, sha256: String) = update(id, ContentValues().apply { put("sha256", sha256) })
@@ -166,7 +182,8 @@ class SyncIndex(context: Context, server: String) : Closeable {
                     id = cursor.getLong(0), uri = cursor.getString(1), kind = cursor.getString(2),
                     folder = cursor.getString(3) ?: "", bucket = cursor.getString(4) ?: "",
                     name = cursor.getString(5) ?: "", size = cursor.getLong(6),
-                    taken = if (cursor.isNull(7)) null else cursor.getLong(7),
+                    taken = if (cursor.isNull(7)) null else cursor.getLong(7), modified = cursor.getLong(13),
+                    generation = cursor.getLong(14),
                     sha256 = cursor.getString(8), state = ItemState.of(cursor.getString(9)),
                     offset = cursor.getLong(10), attempts = cursor.getInt(11), reason = cursor.getString(12),
                 ))
@@ -206,7 +223,7 @@ class SyncIndex(context: Context, server: String) : Closeable {
     companion object {
         private const val TABLE = "items"
         private val COLUMNS = arrayOf("id", "uri", "kind", "folder", "bucket", "name", "size", "taken", "sha256",
-            "state", "position", "attempts", "reason")
+            "state", "position", "attempts", "reason", "modified", "generation")
 
         fun fileName(server: String): String = "sync-${server.replace(Regex("[^A-Za-z0-9_-]"), "_").ifEmpty { "server" }}.db"
 
