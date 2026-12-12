@@ -29,8 +29,9 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 - Freeing space on the phone (contract change 22, `docs/project/phone-cleanup-design.md`). The
   Android app has a **Free up space** screen: the photos and videos already backed up and
   still on the phone, largest first, to tick and delete from the phone. A file goes only when
-  it is unchanged since its backup, the server confirms it holds it now (not in its recycle
-  bin), and Android's own confirmation is accepted (Android 11 or later). The contract gains
+  it is unchanged since its backup, the server confirms it holds it now (in its library: not
+  in its recycle bin, nor moved into a protected store), and Android's own confirmation is
+  accepted (Android 11 or later). The contract gains
   `held`, an optional operation of `media.sync` that Photos answers, a `media.cleanup`
   Satellite capability (the rules of what may be listed, a device's storage summary) and the
   client capability `device.media-cleanup`, opened by the `sync` action. No official Satellite

@@ -68,17 +68,15 @@ never fill. This is the `sync` action and its client screen, used as it is.
 ### `media.sync`: optional operation `held`
 
 `POST {items: [sha256]}` (at most 500) -> `{held: [sha256]}`. A digest counts as held only
-when the provider has the media now, in its library or moved into a protected store (the
-Engine's `sealed`, true). A digest is not held when it is in the recycle bin, was erased, or is
-unknown. When a protected store cannot tell, the digest is **not** held: the opposite of
-`check`, where uncertainty answers 503, because here a wrong "yes" loses a file. The
+when the provider has the media now, in its library. A digest is not held when it is in the
+recycle bin, was erased, is unknown, or was moved into a protected store: the opposite of
+`check`, because here a wrong "yes" loses a file. (As first designed, media a protected store
+called `sealed` counted as held. The security review found that wrong: see "Security review".) The
 operation is reachable with the `media.sync` device credential, like the other operations. A
 provider without `held` means the app offers no deletion.
 
-Photo: a photo's id is its digest's prefix. A digest is held when:
-- the photo is in `_photos`, not in the bin, **and** its original file exists on disk with the
-  size the library recorded; or
-- `sealed_state(digest)` is true.
+Photo: a photo's id is its digest's prefix. A digest is held when the photo is in `_photos`,
+not in the bin, **and** its original file exists on disk with the size the library recorded.
 
 The file check is a `stat`, not a re-hash: hashing 500 videos per call would cost too much, and
 the library hashed each file when it took it in. A disk that is not mounted, or a file that is
@@ -229,7 +227,8 @@ the same page with the device as a param):
 ## Security
 
 - **Deletion has three locks:**
-  - the server says `held` right before;
+  - the server says `held` right before (in its library now: not its bin, and not a protected
+    store, see "Security review");
   - the item is unchanged since it was hashed;
   - Android asks.
 
@@ -239,12 +238,14 @@ the same page with the device as a param):
   checks it as untrusted input.
 - **The credential.** The `media.cleanup` device credential reaches `rules` and `report`
   only, like every device credential (`_device_may_reach`).
-- **`held` answers no more than `check` already does**, to the same caller.
+- **`held` answers little more than `check` already does**, to the same caller: for a digest
+  the caller already has, whether the media is still in the library.
 - **The add-on warning.** The page carries the add-on warning as any add-on does. A hostile
   add-on could at worst lie in its charts or set rules that list more. It still could not
   delete anything.
 
-A security review comes after the build, as for every change that deletes.
+A security review came after the build, as for every change that deletes: "Security review",
+at the end.
 
 ## Constraints
 
@@ -304,6 +305,86 @@ Calls made while building, where the design said otherwise or said nothing.
   done: a name is a label, and two phones may share one.
 - **`rules` keeps the kinds it is given**: photos alone is possible for a provider, though this
   add-on always lists videos.
+
+## Security review
+
+2026-12-12, on both repositories as built, after the emulator run. Each finding was fixed with
+a test that failed first, or ruled on here.
+
+### Found and fixed
+
+1. **Critical: media moved into a protected store counted as held.** The design took the
+   store's `sealed` as "the server has it". It is not: a store records the digest of every
+   file moved in so that the library never takes it back, and keeps that record when the file
+   is deleted there. A phone could then have been told the server holds a file nobody has any
+   more, and deleted the last copy. `held` now answers only for the library (`Backup.holds`,
+   `test_held_never_counts_what_was_moved_somewhere_protected`); the vocabulary and the docs
+   say so. Media in a protected store stays on the phone until the person deletes it there
+   themselves. A store that could say "I hold this now" would need an operation of its own.
+2. **Important: one odd character in a folder's name cost a phone every summary.** The app
+   stripped control characters only; the add-on refused any name that was not printable (an
+   invisible joiner inside an emoji, a no-break space, a direction mark), and with it the whole
+   summary, each time. The app now cleans names by code point, and the add-on drops what
+   can't be shown instead of refusing, so a page still draws plain text only.
+3. **Important: a server reached over plain HTTP.** What is deleted rests on the server's
+   answer, which anyone on the network could forge there. The screen says so, as the backup's
+   does. It does not refuse: a server on the person's own network is a common setup.
+4. **Hardening: unchanged, checked last.** The fresh scan that says an item is as it was
+   backed up is now read after the server's answer, right before Android is asked, not before.
+5. From the emulator run, security-relevant: a credential asked for the summary stayed on the
+   server when the phone could not keep it (revoked at once now).
+
+### Asked, and what holds
+
+- **Can a path delete a file the server does not hold?**
+  - Only ids of the last list the module gave the screen are taken, under the digest they were
+    listed with; the URIs are the module's own.
+  - `held` goes to the backup's own origin and Satellite with the backup's own credential;
+    redirects are never followed; only digests that were asked count in an answer; one call
+    that is not `held`'s own answer deletes nothing.
+  - Between `held` and Android's dialog being accepted, the server could still bin the file.
+    Android deletes on "Allow", before the app hears of it, so nothing can be checked after.
+    Accepted: the window is the time the dialog stays open.
+  - A file whose content changed while MediaStore kept its size, date and generation would
+    pass as unchanged. Android bumps the generation on every change it sees; hashing every
+    ticked file again before deleting would close this at the cost of minutes on large videos.
+    Not done.
+  - Photo answers by the first 16 hex digits of the digest (its ids), with the file on disk at
+    its recorded size. Two different files sharing them is not something that happens by
+    accident.
+  - A backup made without the permission to read positions holds the files without their
+    position: deleting the phone's copy then loses it, for those files. Not shown on the
+    screen yet.
+- **Can a `media.cleanup` provider do more than choose the rules?** Through the contract, no:
+  it gets no list, name or digest; its rules are bounded in the app (1 MiB, 0 to 365 days,
+  photos and videos); the `held` route comes from the catalog's `media.sync` provider, never
+  from it; nothing is ticked for the person. An add-on is still code that runs with the
+  server's rights (the warning every add-on carries): a hostile one could change what Photo
+  answers from inside the Engine. The contract bounds a faulty provider, not hostile code in
+  the same process.
+- **What does the `media.cleanup` credential reach?** The provider's `rules`, `report` and, at
+  the Engine, `history` (it is one of the capability's operations); the add-on refuses
+  `history` to a device itself (tested). Its `forget`, `settings` and `configuration`, and
+  everything else, answer 403 at the Engine (`test_media_cleanup.py`).
+- **Can a report grow the add-on's data, or put markup on the page?** No: 16 KiB a summary,
+  known keys, whole numbers, 21 folders, 80 characters a name, shown as plain text; per device
+  one last summary and at most a few hundred small points; 8 devices, each a credential a
+  signed-in person made.
+- **Does `held` tell more than `check`?** A little: for a digest the caller already has,
+  whether the media is still in the library or was binned or erased. It needs a session or
+  the backup's credential (401 without).
+- **Do logs, the notification or the add-on's file hold a file's name?** No. The app logs
+  nothing of it, the backup's notification is unchanged, `reports.json` holds sizes and the
+  chosen folders' names. Thumbnails are written to the app's private cache and removed when
+  the screen closes.
+
+### Left open
+
+- With two `media.sync` providers on a server, the screen takes the first one's `held` route
+  while the backup may be the other's: the call fails and nothing is deleted.
+- A notice on the screen when positions were not backed up.
+- A protected store that can answer "I hold this now", so that media moved there can be freed
+  from the phone too.
 
 ## Model and effort
 

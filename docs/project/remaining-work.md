@@ -567,7 +567,8 @@ plan: [`phone-cleanup-design.md`](phone-cleanup-design.md),
 - [x] The contract: the vocabulary, both clients' mirrors, the shared fixture, the Engine's
       checks that a device credential for `media.cleanup` reaches its routes and nothing else.
 - [x] Photo answers `held`: in the library, out of the recycle bin, with the original on disk
-      at its recorded size, or held by a protected store; anything else is left out.
+      at its recorded size; anything else is left out, media moved into a protected store
+      included (the security review's finding).
 - [x] The app: the rules (JVM tests), the module that lists and deletes, the storage summary,
       the Free up space screen (a new APK).
 - [x] The add-on (its own repository, not in this one): settings and rules, the summaries and
@@ -598,7 +599,11 @@ plan: [`phone-cleanup-design.md`](phone-cleanup-design.md),
     before any backup was set up;
   - turning the summary off and on lists the same phone twice in the add-on (a new
     credential): a phone's page has Forget this phone, and one silent for 90 days leaves.
-- [ ] The security review (the plan's Task 11).
+- [x] The security review (2026-12-12, the design's "Security review"). One critical finding:
+      media moved into a protected store counted as held, though the store keeps the record
+      of a move after the file is deleted there; `held` now answers for the library only. A
+      folder's name with an invisible character no longer costs a phone its whole summary;
+      the screen warns over plain HTTP; the unchanged check is read last.
 - [ ] On the owner's phone: install the new APK; the first backup run after it hashes again
       the files left without a digest (it reads them, sends nothing), which can take a while
       on a large library; then the list, a deletion, the space gained as Android reports it.
@@ -610,7 +615,13 @@ plan: [`phone-cleanup-design.md`](phone-cleanup-design.md),
   - a summary is sent after a backup run, when it is turned on and after a deletion, at most
     once an hour: the page can lag by that much;
   - `setUpSync` (the backup's own setup) can leave a credential behind the same way the
-    summary's did.
+    summary's did;
+  - from the security review: media in a protected store is never offered (no store can say
+    it still holds a file); a file changed without MediaStore noticing would pass as
+    unchanged (hashing again before deleting would close it); a backup made without the
+    permission to read positions loses them when the phone's copy goes, and the screen does
+    not say so; with two `media.sync` providers the screen may ask the wrong one, which fails
+    safe.
 
 ## Outside this migration
 
