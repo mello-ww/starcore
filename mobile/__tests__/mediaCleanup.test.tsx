@@ -42,6 +42,7 @@ const NOT_SET_UP = {...SET_UP, configured: false} as SyncState;
 const GB = 1024 ** 3;
 const LIST: CleanupList = {
   access: 'full',
+  positions: true,
   rules: {kinds: ['video'], minBytes: 104857600, keepDays: 30},
   items: [
     {id: '7', name: 'Holiday.mp4', folder: 'Camera', kind: 'video', size: 3 * GB, taken: 1_700_000_000},
@@ -107,14 +108,22 @@ describe('the clean-up screen', () => {
     backup = [BACKUP],
     providers = [RULES_PROVIDER],
     baseUrl = 'https://home.example',
-  }: {cleanup?: CleanupNative | null; sync?: SyncNative | null; backup?: any[]; providers?: any[]; baseUrl?: string} = {}) {
+    rules = RULES,
+  }: {
+    cleanup?: CleanupNative | null;
+    sync?: SyncNative | null;
+    backup?: any[];
+    providers?: any[];
+    baseUrl?: string;
+    rules?: unknown;
+  } = {}) {
     mockCleanup = cleanup;
     mockSync = sync;
     const client = {
       get: jest.fn(async (path: string) =>
         path === '/api/catalog'
           ? {status: 200, body: {capabilities: {'media.sync': backup, 'media.cleanup': providers}}}
-          : {status: 200, body: RULES},
+          : {status: 200, body: rules},
       ),
       post: jest.fn().mockResolvedValue({status: 200, body: {token: 't0k', session_id: 'session-9'}}),
     };
@@ -266,6 +275,29 @@ describe('the clean-up screen', () => {
     act(() => tree?.unmount());
     await open();
     expect(byId('cleanup-http')).toHaveLength(0);
+  });
+
+  it("says when the server's copies may lack where they were taken", async () => {
+    // without the permission to read positions, what was backed up has none: deleting the
+    // phone's copy would lose it
+    await open({cleanup: fakeCleanup({candidates: jest.fn().mockResolvedValue({...LIST, positions: false})})});
+    expect(byId('cleanup-positions')).toHaveLength(1);
+    expect(text()).toContain("isn't allowed to read where your photos and videos were taken");
+    act(() => tree?.unmount());
+    await open();
+    expect(byId('cleanup-positions')).toHaveLength(0);
+  });
+
+  it('asks for no list on rules that are not rules', async () => {
+    for (const answer of [null, [], 'video', 7]) {
+      const cleanup = fakeCleanup();
+      await open({cleanup, rules: answer});
+      expect(cleanup.candidates).not.toHaveBeenCalled();
+      expect(text()).toContain("This server's clean-up rules can't be read.");
+      expect(byId('cleanup-delete')).toHaveLength(0);
+      act(() => tree?.unmount());
+      tree = null;
+    }
   });
 
   it('says when nothing matches the rules', async () => {

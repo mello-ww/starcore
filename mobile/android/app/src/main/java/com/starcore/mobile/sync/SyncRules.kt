@@ -64,6 +64,16 @@ object RunGate {
     }
 }
 
+/** How a run that was turned away comes back (SyncRules.comeback). */
+enum class Comeback {
+    /** one already waits: nothing more */
+    NONE,
+    /** after the comeback that is going now, never in its place */
+    AFTER,
+    /** a new one */
+    NEW,
+}
+
 /** One media's version on the phone: its MediaStore id, size, modification time and generation. */
 data class Version(val id: Long, val size: Long, val modified: Long, val generation: Long)
 
@@ -147,6 +157,16 @@ object SyncRules {
         val next = attempts + 1
         if (final || next >= MAX_ATTEMPTS) return next to Long.MAX_VALUE
         return next to now + backoffMillis(next)
+    }
+
+    /** What a run turned away by RunGate schedules, given the state of the work that brings
+     * such runs back: nothing when one already waits, one more after the one that is going,
+     * else a new one. Never a replacement of a work that is going: replacing stops it, and
+     * the run this one waits for may be that very work. */
+    fun comeback(running: Boolean, waiting: Boolean): Comeback = when {
+        waiting -> Comeback.NONE
+        running -> Comeback.AFTER
+        else -> Comeback.NEW
     }
 
     /** Whether the phone's copy changed since it was indexed: an edit is a new file. */

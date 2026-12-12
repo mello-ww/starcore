@@ -50,6 +50,35 @@ class CleanupRulesTest {
             CleanupRules.rules(JSONObject("""{"kinds":["video","image"],"min_bytes":104857600,"keep_days":30}""")),
         )
         assertEquals(1_048_576L, CleanupRules.MIN_BYTES)
+        // videos are always listed: photos are added to them, never listed alone
+        assertEquals(setOf("video", "image"), CleanupRules.rules(JSONObject("""{"kinds":["image"]}""")).kinds)
+        assertEquals(setOf("video", "image"), CleanupRules.rules(JSONObject("""{"kinds":["image","audio","video"]}""")).kinds)
+    }
+
+    @Test
+    fun onlyHeldsOwnAnswerCountsAndOnlyForWhatWasAsked() {
+        val a = digest(1); val b = digest(2); val c = digest(3)
+        fun body(text: String) = JSONObject(text)
+        assertEquals(setOf(a), CleanupRules.heldOf(listOf(a, b), 200, body("""{"held":["$a","$c",7,"$a",null]}""")))
+        assertEquals(emptySet<String>(), CleanupRules.heldOf(listOf(a, b), 200, body("""{"held":[]}""")))
+        // anything else is no answer at all: nothing may be deleted on it
+        assertEquals(null, CleanupRules.heldOf(listOf(a), 200, null))
+        assertEquals(null, CleanupRules.heldOf(listOf(a), 200, body("""{"known":["$a"]}""")))
+        assertEquals(null, CleanupRules.heldOf(listOf(a), 200, body("""{"held":"$a"}""")))
+        assertEquals(null, CleanupRules.heldOf(listOf(a), 200, body("""{"held":{"0":"$a"}}""")))
+        for (code in listOf(201, 204, 302, 400, 401, 403, 404, 500, 503)) {
+            assertEquals("$code", null, CleanupRules.heldOf(listOf(a), code, body("""{"held":["$a"]}""")))
+        }
+    }
+
+    @Test
+    fun onlyWhatWasListedIsTicked() {
+        val a = item(1); val b = item(2)
+        val listed = mapOf(1L to a, 2L to b)
+        // each listed id once, in the order asked; what is not of the list is counted, never taken
+        assertEquals(listOf(b, a) to 4, CleanupRules.ticked(listOf("2", "1", "2", "99", "x", null, " 1", "1"), listed))
+        assertEquals(emptyList<IndexedItem>() to 1, CleanupRules.ticked(listOf("1"), emptyMap()))
+        assertEquals(emptyList<IndexedItem>() to 0, CleanupRules.ticked(emptyList(), listed))
     }
 
     @Test

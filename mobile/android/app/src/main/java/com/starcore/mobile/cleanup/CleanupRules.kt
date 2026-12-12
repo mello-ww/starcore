@@ -55,12 +55,14 @@ object CleanupRules {
     private const val DEVICE_LENGTH = 64
     private val KINDS = setOf("video", "image")
 
-    /** The provider's answer, bounded: unknown kinds dropped, none left means video. */
+    /** The provider's answer, bounded: videos, and photos when it lists them; any other kind
+     *  is dropped. */
     fun rules(body: JSONObject?): Rules {
         val listed = body?.optJSONArray("kinds")
         val kinds = (0 until (listed?.length() ?: 0)).map { listed!!.optString(it) }.filter { it in KINDS }.toSet()
         return Rules(
-            kinds = kinds.ifEmpty { setOf("video") },
+            // videos are always listed; photos are added to them, never listed alone
+            kinds = kinds + "video",
             minBytes = maxOf(body?.optLong("min_bytes", 0) ?: 0, MIN_BYTES),
             keepDays = (body?.optInt("keep_days", 0) ?: 0).coerceIn(0, MAX_KEEP_DAYS),
         )
@@ -77,6 +79,24 @@ object CleanupRules {
     fun candidates(items: List<IndexedItem>, rules: Rules, nowSeconds: Long): List<IndexedItem> =
         items.filter { eligible(it, rules, nowSeconds) }
             .sortedWith(compareByDescending<IndexedItem> { it.size }.thenByDescending { it.id })
+
+    /** The listed items the screen ticked, each once and in the order asked, and how many of
+     *  `ids` are not of the list. Those are never taken: the caller counts them as changed. */
+    fun ticked(ids: List<String?>, listed: Map<Long, IndexedItem>): Pair<List<IndexedItem>, Int> {
+        val asked = ids.distinct()
+        val found = asked.mapNotNull { id -> id?.toLongOrNull()?.takeIf { "$it" == id }?.let { listed[it] } }.distinctBy { it.id }
+        return found to asked.size - found.size
+    }
+
+    /** What an answer to `held` vouches for among the digests that were `asked`, or null when
+     *  it is not held's own answer - anything but 200 with a `held` list. On null nothing may
+     *  be deleted. A digest that was not asked never counts. */
+    fun heldOf(asked: Collection<String>, code: Int, body: JSONObject?): Set<String>? {
+        if (code != 200) return null
+        val list = body?.optJSONArray("held") ?: return null
+        val wanted = asked.toSet()
+        return (0 until list.length()).mapNotNull { index -> (list.opt(index) as? String)?.takeIf { it in wanted } }.toSet()
+    }
 
     /** The index's done items the phone still has as they were indexed: same size, date and
      *  generation in `scanned` (a fresh scan), under the name and place they have now. An item

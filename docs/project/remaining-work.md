@@ -604,6 +604,14 @@ plan: [`phone-cleanup-design.md`](phone-cleanup-design.md),
       of a move after the file is deleted there; `held` now answers for the library only. A
       folder's name with an invisible character no longer costs a phone its whole summary;
       the screen warns over plain HTTP; the unchanged check is read last.
+- [x] The final review of both repositories by a fresh reviewer (2026-12-13): no path found
+      that deletes a file the server does not hold or the person did not tick. Fixed from it,
+      each with a test that failed first: a backup run that was turned away could stop the
+      run it waited for; the screen says when the app may not read positions; the `held`
+      answer's reading and the ticked ids are rules of their own with JVM tests; a rules
+      answer that is not an object lists nothing; a name with nothing left to show keeps its
+      figures; rules are never photos alone. One more emulator pass with rules that narrow the
+      list (10 MB: three of five videos; 30 days: none).
 - [ ] On the owner's phone: install the new APK; the first backup run after it hashes again
       the files left without a digest (it reads them, sends nothing), which can take a while
       on a large library; then the list, a deletion, the space gained as Android reports it.
@@ -616,6 +624,17 @@ plan: [`phone-cleanup-design.md`](phone-cleanup-design.md),
     once an hour: the page can lag by that much;
   - `setUpSync` (the backup's own setup) can leave a credential behind the same way the
     summary's did;
+  - from the final review, the app: after an accepted confirmation, a failed follow-up scan
+    answers with a raw message though the files are gone; raw native messages can reach the
+    person; a confirmation that never answers leaves the screen busy until the app restarts;
+    thumbnails are kept by id and only cleared on leaving; a file in the bin or a protected
+    store is reported as "not on the server any more" and can fill Tick all's 500; a reload
+    is skipped while another is going, and a first load that fails offers no retry; a summary
+    whose answer was lost counts what was freed twice; the first summary can hold the screen
+    for about a minute on a hanging server;
+  - from the final review, the add-on: a setting typed "--5" answers 500; 90 days are counted
+    from the newest report of any device; days and weeks are UTC, weeks from Thursday; on
+    another phone's page the button still opens this phone's list;
   - from the security review: media in a protected store is never offered (no store can say
     it still holds a file); a file changed without MediaStore noticing would pass as
     unchanged (hashing again before deleting would close it); a backup made without the

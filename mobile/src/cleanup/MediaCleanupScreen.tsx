@@ -96,7 +96,11 @@ export function MediaCleanupScreen({route, navigation}: Props) {
         : null;
       let found: CleanupList | null = null;
       if (!why && rules) {
-        found = await native.candidates(serverId, await api.read(rules.satellite, rules.operations.rules));
+        const answer = await api.read(rules.satellite, rules.operations.rules);
+        if (!answer || typeof answer !== 'object' || Array.isArray(answer)) {
+          throw new CleanupSetupError("This server's clean-up rules can't be read.");
+        }
+        found = await native.candidates(serverId, answer);
       }
       if (!mounted.current) {
         return;
@@ -257,6 +261,12 @@ export function MediaCleanupScreen({route, navigation}: Props) {
             <Text style={styles.warning} testID="cleanup-http">
               This server is reached over plain HTTP: its answer about what it holds can't be trusted on a network
               you don't control.
+            </Text>
+          )}
+          {list.positions === false && (
+            <Text style={styles.warning} testID="cleanup-positions">
+              This app isn't allowed to read where your photos and videos were taken, so the server's copies may not
+              have it: deleting them here would lose it. Allow it in this app's settings, then back up again.
             </Text>
           )}
           {list.access !== 'full' && (

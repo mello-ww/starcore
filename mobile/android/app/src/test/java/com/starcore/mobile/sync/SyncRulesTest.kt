@@ -179,6 +179,15 @@ class SyncRulesTest {
     }
 
     @Test
+    fun aRunTurnedAwayNeverReplacesOneThatIsGoing() {
+        // replacing a unique work stops it: the run it waits for could be that very work
+        assertEquals(Comeback.AFTER, SyncRules.comeback(running = true, waiting = false))
+        assertEquals(Comeback.NONE, SyncRules.comeback(running = true, waiting = true))
+        assertEquals(Comeback.NONE, SyncRules.comeback(running = false, waiting = true))
+        assertEquals(Comeback.NEW, SyncRules.comeback(running = false, waiting = false))
+    }
+
+    @Test
     fun unknownStatesReadAsPending() {
         assertEquals(ItemState.DONE, ItemState.of("done"))
         assertEquals(ItemState.PENDING, ItemState.of("other"))

@@ -284,6 +284,11 @@ Calls made while building, where the design said otherwise or said nothing.
 - **The summary** goes after a backup run, when it is turned on, and after a deletion, at most
   once an hour. "Backed up" in it means done and unchanged. Its switch shows once a backup is
   set up; a credential the phone could not keep is revoked at once; signing out revokes it.
+- **A run that is turned away never replaces another** (after the final review): it comes back
+  as a work of its own, since replacing a unique work stops it, and the run it waits for could
+  be that very work.
+- **Rules are videos, and photos when the provider lists them**: never photos alone, as the
+  vocabulary says. An answer that is not an object lists nothing.
 - **One backup run at a time for a server** (`RunGate`). The emulator run found the periodic
   run and the one asked for starting together and sending the same files; an item one of them
   had to hash again was marked done by the other, without its digest, and such an item is
@@ -303,8 +308,6 @@ Calls made while building, where the design said otherwise or said nothing.
   so the add-on sees a new device. A phone's page has **Forget this phone** (a session's
   `POST forget`), and a device silent for 90 days leaves the list. Merging by name was not
   done: a name is a label, and two phones may share one.
-- **`rules` keeps the kinds it is given**: photos alone is possible for a provider, though this
-  add-on always lists videos.
 
 ## Security review
 
@@ -353,8 +356,9 @@ a test that failed first, or ruled on here.
     its recorded size. Two different files sharing them is not something that happens by
     accident.
   - A backup made without the permission to read positions holds the files without their
-    position: deleting the phone's copy then loses it, for those files. Not shown on the
-    screen yet.
+    position: deleting the phone's copy then loses it, for those files. The screen says so
+    while the permission is missing (added after the final review); it can't tell for files
+    backed up earlier, under another answer.
 - **Can a `media.cleanup` provider do more than choose the rules?** Through the contract, no:
   it gets no list, name or digest; its rules are bounded in the app (1 MiB, 0 to 365 days,
   photos and videos); the `held` route comes from the catalog's `media.sync` provider, never
@@ -382,7 +386,6 @@ a test that failed first, or ruled on here.
 
 - With two `media.sync` providers on a server, the screen takes the first one's `held` route
   while the backup may be the other's: the call fails and nothing is deleted.
-- A notice on the screen when positions were not backed up.
 - A protected store that can answer "I hold this now", so that media moved there can be freed
   from the phone too.
 

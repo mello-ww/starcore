@@ -23,6 +23,8 @@ export interface CleanupRules {
 /** What the screen may list: at most the largest items; `count` and `bytes` are of all. */
 export interface CleanupList {
   access: MediaAccess;
+  /** whether the app may read where media were taken: without it, backed-up copies have no position */
+  positions: boolean;
   rules: CleanupRules;
   items: CleanupItem[];
   count: number;

@@ -1,7 +1,9 @@
 package com.starcore.mobile.cleanup
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -29,7 +31,6 @@ import com.starcore.mobile.sync.SyncConfig
 import com.starcore.mobile.sync.SyncIndex
 import com.starcore.mobile.sync.SyncRules
 import com.starcore.mobile.sync.SyncStore
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
@@ -100,7 +101,7 @@ class StarCoreCleanupModule(context: ReactApplicationContext) :
     }
 
     /** What the screen may list under `rules` (a media.cleanup provider's answer, bounded here):
-     * {access, rules: {kinds, minBytes, keepDays}, items: [{id, name, folder, kind, size, taken}],
+     * {access, positions, rules: {kinds, minBytes, keepDays}, items: [{id, name, folder, kind, size, taken}],
      * count, bytes}, largest first. `items` holds at most MAX_LISTED; count and bytes are of all. */
     @ReactMethod
     fun candidates(server: String, rules: ReadableMap, promise: Promise) = background(promise) {
@@ -113,6 +114,9 @@ class StarCoreCleanupModule(context: ReactApplicationContext) :
         synchronized(listed) { listed[server] = shown.associateBy { it.id } }
         Arguments.createMap().apply {
             putString("access", access.code)
+            // whether what is backed up from now on keeps where it was taken
+            putBoolean("positions", Build.VERSION.SDK_INT < 29 || reactApplicationContext.checkSelfPermission(
+                Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED)
             putMap("rules", Arguments.createMap().apply {
                 putArray("kinds", Arguments.createArray().apply { bounded.kinds.sorted().reversed().forEach { pushString(it) } })
                 putDouble("minBytes", bounded.minBytes.toDouble())
@@ -256,10 +260,8 @@ class StarCoreCleanupModule(context: ReactApplicationContext) :
         val token = store.token(server) ?: throw Refused("setup", "this server has no backup")
         if (!SyncRules.validRoute(config.satellite, heldRoute)) throw Refused("setup", "this server can't say what it holds")
         val known = synchronized(listed) { listed[server] } ?: emptyMap()
-        val asked = (0 until ids.size()).map { ids.getString(it)?.toLongOrNull() }.distinct()
         // an id the screen was never given is not deleted: it counts as changed
-        val ticked = asked.mapNotNull { id -> id?.let { known[it] } }
-        val unknown = asked.size - ticked.size
+        val (ticked, unknown) = CleanupRules.ticked((0 until ids.size()).map { ids.getString(it) }, known)
 
         val held = held(SyncClient(config, token), heldRoute, ticked.mapNotNull { it.sha256 }.distinct())
             ?: throw Refused("server", "the server could not say what it holds")
@@ -294,10 +296,7 @@ class StarCoreCleanupModule(context: ReactApplicationContext) :
         val held = HashSet<String>()
         for (batch in digests.chunked(CleanupRules.HELD_BATCH)) {
             val answer = client.held(route, batch)
-            val list: JSONArray = answer.body?.optJSONArray("held")?.takeIf { answer.code == 200 } ?: return null
-            // only what was asked counts: an answer can't add a digest
-            val asked = batch.toSet()
-            for (index in 0 until list.length()) list.optString(index).takeIf { it in asked }?.let { held.add(it) }
+            held.addAll(CleanupRules.heldOf(batch, answer.code, answer.body) ?: return null)
         }
         return held
     }

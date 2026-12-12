@@ -85,6 +85,29 @@ object SyncScheduler {
         WorkManager.getInstance(context).enqueueUniqueWork(name(config.server, "later"), ExistingWorkPolicy.REPLACE, request)
     }
 
+    /** A run turned away because another was going for this server comes back in BUSY_DELAY,
+     * as a work of its own: it replaces no other, so the run it waits for is never stopped. */
+    fun comeBack(context: Context, config: SyncConfig) {
+        val work = WorkManager.getInstance(context)
+        val name = name(config.server, "busy")
+        val infos = try { work.getWorkInfosForUniqueWork(name).get() } catch (_: Exception) { emptyList() }
+        val policy = when (SyncRules.comeback(
+            running = infos.any { it.state == WorkInfo.State.RUNNING },
+            waiting = infos.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED },
+        )) {
+            Comeback.NONE -> return
+            Comeback.AFTER -> ExistingWorkPolicy.APPEND_OR_REPLACE
+            Comeback.NEW -> ExistingWorkPolicy.REPLACE
+        }
+        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setConstraints(constraints(config))
+            .setInitialDelay(SyncRules.BUSY_DELAY, TimeUnit.MILLISECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setInputData(input(config.server))
+            .build()
+        work.enqueueUniqueWork(name, policy, request)
+    }
+
     /** Watches MediaStore's images and videos (a new one starts a run within seconds). */
     fun watch(context: Context, server: String) = enqueueWatch(context, server, ExistingWorkPolicy.KEEP)
 
@@ -130,7 +153,7 @@ object SyncScheduler {
     /** Whether a run is going on now, or waiting for its constraints. */
     fun activity(context: Context, server: String): Pair<Boolean, Boolean> {
         val work = WorkManager.getInstance(context)
-        val infos = listOf("now", "periodic", "later").flatMap {
+        val infos = listOf("now", "periodic", "later", "busy").flatMap {
             try { work.getWorkInfosForUniqueWork(name(server, it)).get() } catch (_: Exception) { emptyList() }
         }
         val running = infos.any { it.state == WorkInfo.State.RUNNING }
@@ -145,6 +168,6 @@ object SyncScheduler {
 
     fun cancel(context: Context, server: String) {
         val work = WorkManager.getInstance(context)
-        listOf("now", "periodic", "later", "watch").forEach { work.cancelUniqueWork(name(server, it)) }
+        listOf("now", "periodic", "later", "busy", "watch").forEach { work.cancelUniqueWork(name(server, it)) }
     }
 }
