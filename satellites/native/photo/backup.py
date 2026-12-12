@@ -213,7 +213,7 @@ def held(request):
     """POST {items: [sha256]} -> {held: [sha256]}: the digests the library holds now, in the
     order asked, each once. What a device asks right before it deletes its own copy of a file,
     so the answer is the opposite of check's: the recycle bin, an erased digest, a file missing
-    from the disk and a protected store that can't say are all left out, never an error. It
+    from the disk and media moved into a protected store are all left out, never an error. It
     records nothing of the caller."""
     if request.method != "POST":
         return error_response("only POST is supported here", status=405)
@@ -286,15 +286,11 @@ class Backup:
 
     def holds(self, engine, digest: str) -> bool:
         """Whether the server has this file now, so a device may delete its own copy: in the
-        library with its original on disk, or moved into a protected store that says so. A
-        store that can't say is a no here, where it is CannotTell for `known`: a wrong yes
-        would lose the file."""
-        if self.library.holds(digest):
-            return True
-        try:
-            return policy(engine).sealed_state(digest) is True
-        except Exception:
-            return False
+        library, out of its bin, with its original on disk. Media moved into a protected store
+        is not held: the store keeps the record of a move after the file is deleted there (so
+        the library never takes it back), and has no operation that says it still has it.
+        `known` counts it; a wrong yes here would lose the file."""
+        return self.library.holds(digest)
 
     # ---------- unfinished uploads ----------
 

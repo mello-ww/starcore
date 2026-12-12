@@ -188,14 +188,20 @@ class PhotoBackupTest(unittest.TestCase):
         # the library still lists all three: only the device is told not to count on them
         self.assertEqual(self.library().count, 3)
 
-    def test_held_counts_what_a_protected_store_holds_and_not_what_it_cannot_tell(self):
+    def test_held_never_counts_what_was_moved_somewhere_protected(self):
+        # a protected store records what was moved into it and keeps that record when the file
+        # is deleted there: "sealed" says the library must not take it back, not that anyone
+        # still has it. check answers known; held answers no, whatever the store says
         sealed, unsure = sha(png(8, 12, b"\x01\x02\x03")), sha(png(9, 12, b"\x04\x05\x06"))
         private_media = module("photo.private_media")
         with mock.patch.object(private_media, "sealed_state", side_effect=lambda engine, value: value == sealed):
-            self.assertEqual(self.held(sealed, unsure), (200, {"held": [sealed]}))
-        # a store that can't say: an answer all the same, and never "held"
+            self.assertEqual(self.backup("check", {"items": [{"sha256": sealed, "size": 10}]})[1]["known"], [sealed])
+            self.assertEqual(self.held(sealed, unsure), (200, {"held": []}))
         with mock.patch.object(private_media, "sealed_state", return_value=None):
             self.assertEqual(self.held(sealed, unsure), (200, {"held": []}))
+        # and it does not ask the store at all
+        with mock.patch.object(private_media, "sealed_state", side_effect=AssertionError("asked")):
+            self.assertEqual(self.held(sealed), (200, {"held": []}))
 
     def test_held_refuses_what_is_not_a_list_of_digests(self):
         digest = "a" * 64

@@ -572,11 +572,12 @@ phone sync - a standalone listener with one shared token, and `sync_upload` - is
   own copy of a file ([Freeing space on the phone](../project/phone-cleanup-design.md)), so it
   answers the opposite way from `check`:
   - held: a photo in the library, out of the recycle bin, whose original is on disk at the
-    size it was taken in with (a `stat`, not a new hash), or media a protected store says it
-    holds (`sealed`, true);
+    size it was taken in with (a `stat`, not a new hash);
   - not held: the recycle bin, a digest erased from it, an unknown one, a file missing or
-    shorter on disk, a disk that is not there, and a protected store that can't say. None of
-    these is an error: the digest is left out, and the device keeps its file.
+    shorter on disk, a disk that is not there, and media moved into a protected store. A
+    store's `sealed` says the library must not take a file back, and stays true after the
+    file is deleted there: it is no proof that anyone still has it. None of these is an
+    error: the digest is left out, and the device keeps its file.
 
   It records nothing of the caller. What it adds to `check`'s answer is small: for a digest
   the caller already has, whether the media is still in the library or was binned or erased.
