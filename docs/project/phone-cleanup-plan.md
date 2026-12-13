@@ -34,7 +34,7 @@ React Native / TypeScript (Jest), the UI contract's vocabulary and fixtures.
   appear only as examples ("Camera").
 - User-facing strings are plain English, inline, as everywhere in the app.
 - One commit per task, in the repository the task names. Never push.
-- StarCore repository: `D:\repo\starcore` in this plan's paths is the working copy; the add-on
+- StarCore repository: this plan's paths are relative to its working copy; the add-on
   repository is a new sibling folder, `starcore-phone-cleanup`.
 
 ## Review Focus
