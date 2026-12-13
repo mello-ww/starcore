@@ -8,6 +8,19 @@
 # the /data volume (STARCORE_DATA_DIR); the media (music, files, photo) is /srv/starcore.
 # Settings a Satellite saves into its config.toml stay in the container's writable layer.
 
+# What this build is: the checkout's commit, build number and date, read from its history in
+# a stage of its own. The history stays in that stage; the image keeps one small JSON file.
+# A build context without a .git folder records nothing, and the build goes on.
+FROM python:3.13-slim-bookworm AS build-info
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+# VERSION is always there, so the copy never fails; .git's contents land beside it when the
+# context has one (the pattern matches nothing otherwise)
+COPY VERSION .gi[t] /history/
+COPY deploy/docker/build_info.py /build_info.py
+RUN python /build_info.py /history > /build-info.json
+
 FROM python:3.13-slim-bookworm
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
@@ -34,6 +47,7 @@ COPY --chown=starcore:starcore satellites/ /app/satellites/
 COPY --chown=starcore:starcore mission_control/ /app/mission_control/
 COPY --chown=starcore:starcore contracts/ /app/contracts/
 COPY --chown=starcore:starcore VERSION /app/VERSION
+COPY --chown=starcore:starcore --from=build-info /build-info.json /app/BUILD_INFO
 COPY --chown=starcore:starcore --chmod=755 deploy/docker/entrypoint.sh /usr/local/bin/starcore-entrypoint
 
 ENV STARCORE_DATA_DIR=/data \

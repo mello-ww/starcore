@@ -14,6 +14,7 @@ Python 3.13, the `thumbnails` and `encryption` extras and FFmpeg.
 | `Dockerfile` | builds the image |
 | `compose.yaml` | runs it with its volumes |
 | `deploy/docker/entrypoint.sh` | on start, writes each `config.toml` that does not exist yet, then runs StarCore. An existing `config.toml` is never touched |
+| `deploy/docker/build_info.py` | during the build, reads the checkout's commit, build number and date for the image to show (below) |
 | `.dockerignore` | keeps tests, docs, the Android app and local state out of the image |
 
 ## Run it
@@ -50,6 +51,20 @@ STARCORE_MEDIA=/path/to/media docker compose up -d
 
 Settings a Satellite saves into its `config.toml` stay in the container's writable layer: they
 are lost if the container is removed and recreated.
+
+## The build shown in Mission Control
+
+An image holds neither Git nor the checkout's history, so the Engine can't read its commit as
+it does from a checkout. The build does it instead: a first stage is given the checkout's
+`.git`, reads the commit, the number of commits and the commit's date
+(`deploy/docker/build_info.py`), and the image keeps only that, as `/app/BUILD_INFO` beside
+`VERSION`. The history itself stays in that stage and never reaches the image.
+
+- Build from a Git checkout (`git clone`, then `git pull` to update) and Mission Control's
+  About shows the commit, the build number and the date, as on a server run from a checkout.
+- Build from a source archive, which has no `.git`, and they show as unknown: nothing is
+  guessed.
+- Whether the checkout had uncommitted changes is not recorded.
 
 ## Good to know
 

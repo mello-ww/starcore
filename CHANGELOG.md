@@ -41,6 +41,9 @@ itself lives in the `VERSION` file (see `docs/project/releasing.md`).
 
 ### Fixed
 
+- In a container, Mission Control's About showed the build, the commit and the build date as
+  unknown: the image holds neither Git nor the history. The image's build now records them
+  from the checkout it is built from (`docs/guide/docker.md`).
 - The phone backup ran twice at once for a server (its periodic run beside the one asked for),
   sent the same files twice and could leave a file marked as backed up without its digest.
   One run at a time now, and such a file is hashed and asked about again; nothing is sent

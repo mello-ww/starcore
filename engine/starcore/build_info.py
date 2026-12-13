@@ -12,7 +12,12 @@ first time it's asked for:
           so the commit date is its honest "build date")
 - dirty:  whether tracked files differ from that commit
 
-A field Git can't provide (no Git on PATH, a source archive without history)
+A container image holds neither Git nor the history: its build reads them from
+the checkout it is built from and leaves commit, build and date in a BUILD_INFO
+file beside VERSION (deploy/docker/build_info.py), read here when Git answers
+nothing. A checkout's own history always wins over such a file.
+
+A field neither can provide (no Git on PATH, a source archive without history)
 is None - never guessed, so a bug report can't carry a made-up hash. Nothing
 here names a path, host, user or setting, so it is safe to show any signed-in
 user and to paste into a public bug report.
@@ -20,12 +25,17 @@ user and to paste into a public bug report.
 
 from pathlib import Path
 import functools
+import json
 import os
 import re
 import subprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VERSION_FILE = REPO_ROOT / "VERSION"
+# what an image's build recorded of the checkout it was built from: {commit, build, date}
+BUILD_FILE = REPO_ROOT / "BUILD_INFO"
+_COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})?$")
 
 # semver with an optional pre-release: 0.1.0, 0.1.0-alpha.1, 1.2.0-rc.2
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z]+)(?:\.(\d+))?)?$")
@@ -60,10 +70,39 @@ def _git(*args: str):
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def _recorded() -> dict:
+    """What the image's build left in BUILD_INFO, field by field: a commit that is one, a
+    count that is one, a date that is one. Anything else is nothing, as with Git."""
+    try:
+        recorded = json.loads(BUILD_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    commit = recorded.get("commit") if isinstance(recorded, dict) else None
+    if not isinstance(commit, str) or not _COMMIT.match(commit):
+        return {}
+    build, date = recorded.get("build"), recorded.get("date")
+    return {
+        "commit": commit,
+        "build": build if isinstance(build, int) and not isinstance(build, bool) and build > 0 else None,
+        "date": date if isinstance(date, str) and _DATE.match(date) else None,
+    }
+
+
 @functools.lru_cache(maxsize=1)
 def info() -> dict:
     version = read_version()
     commit = _git("rev-parse", "--short=7", "HEAD")
+    if not commit:
+        recorded = _recorded()
+        return {
+            "version": version,
+            "channel": channel_of(version),
+            "build": recorded.get("build"),
+            "commit": recorded.get("commit"),
+            # an image is built from a checkout it no longer sees: it can't say
+            "dirty": None,
+            "date": recorded.get("date"),
+        }
     build = _git("rev-list", "--count", "HEAD") if commit else None
     date = _git("log", "-1", "--format=%cI", "HEAD") if commit else None
     status = _git("status", "--porcelain", "--untracked-files=no") if commit else None

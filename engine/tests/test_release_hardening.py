@@ -9,6 +9,7 @@ from pathlib import Path
 import json
 import re
 import tomllib
+import sys
 import unittest
 
 from starcore import build_info
@@ -212,6 +213,93 @@ class BuildInfoTest(unittest.TestCase):
         else:
             self.assertIsNone(info["build"])
             self.assertIsNone(info["date"])
+
+    def test_an_image_without_git_reads_what_its_build_recorded(self):
+        # a container image holds neither Git nor the history: its build wrote the commit,
+        # the build number and the date beside VERSION (deploy/docker/build_info.py)
+        import json
+        import tempfile
+        from unittest import mock
+        self.addCleanup(build_info.info.cache_clear)
+        recorded = {"commit": "abc1234", "build": 412, "date": "2026-12-13T00:10:00+01:00"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "BUILD_INFO"
+
+            def read(text):
+                path.write_text(text, encoding="utf-8")
+                build_info.info.cache_clear()
+                with mock.patch.object(build_info, "_git", return_value=None), \
+                        mock.patch.object(build_info, "BUILD_FILE", path):
+                    return build_info.info()
+
+            info = read(json.dumps(recorded))
+            self.assertEqual((info["commit"], info["build"], info["date"]), ("abc1234", 412, recorded["date"]))
+            self.assertIsNone(info["dirty"])
+            self.assertEqual(info["version"], build_info.read_version())
+            self.assertEqual(build_info.describe(info), f"StarCore {info['version']} ({info['channel']}, build 412, abc1234)")
+            # what is not a commit, a count or a date is nothing: never shown as if it were
+            for bad in ("{not json", "[]", "{}", json.dumps({**recorded, "commit": "latest"}),
+                        json.dumps({**recorded, "commit": "<b>abc1234</b>"}), json.dumps({"commit": 1234567})):
+                info = read(bad)
+                self.assertEqual((info["commit"], info["build"], info["date"]), (None, None, None), bad)
+            for field, value in (("build", "412"), ("build", -1), ("build", True), ("date", "yesterday"), ("date", 5)):
+                info = read(json.dumps({**recorded, field: value}))
+                self.assertEqual(info["commit"], "abc1234")
+                self.assertIsNone(info[field], (field, value))
+            # no file at all
+            path.unlink()
+            build_info.info.cache_clear()
+            with mock.patch.object(build_info, "_git", return_value=None), mock.patch.object(build_info, "BUILD_FILE", path):
+                self.assertIsNone(build_info.info()["commit"])
+            # a checkout's own history always wins over a file left beside it
+            path.write_text(json.dumps(recorded), encoding="utf-8")
+            build_info.info.cache_clear()
+            with mock.patch.object(build_info, "_git", side_effect=lambda *args: {
+                    "rev-parse": "fedcba9", "rev-list": "7", "log": "2026-01-02T03:04:05+00:00", "status": ""}[args[0]]), \
+                    mock.patch.object(build_info, "BUILD_FILE", path):
+                info = build_info.info()
+            self.assertEqual((info["commit"], info["build"]), ("fedcba9", 7))
+
+    def test_the_image_records_its_build_from_the_checkouts_history(self):
+        import json
+        import subprocess
+        import tempfile
+        repo = Path(__file__).resolve().parents[2]
+        script = repo / "deploy" / "docker" / "build_info.py"
+
+        def run(directory):
+            done = subprocess.run([sys.executable, str(script), str(directory)], capture_output=True, text=True,
+                                  timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return json.loads(done.stdout)
+
+        # a context without history (a source archive) records nothing, and the build goes on
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "VERSION").write_text("0.1.0", encoding="utf-8")
+            self.assertEqual(run(directory), {})
+        self.assertEqual(run(repo / "no-such-folder"), {})
+
+        def git(*args):
+            try:
+                done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=20)
+            except OSError:
+                return None
+            return done.stdout.strip() if done.returncode == 0 else None
+
+        if not (repo / ".git").is_dir() or not git("rev-parse", "HEAD"):
+            self.skipTest("no Git history here")
+        recorded = run(repo / ".git")
+        self.assertEqual(recorded, {"commit": git("rev-parse", "--short=7", "HEAD"),
+                                    "build": int(git("rev-list", "--count", "HEAD")),
+                                    "date": git("log", "-1", "--format=%cI", "HEAD")})
+        # the image is built with it: the history reaches a throwaway stage only, and the file
+        # it leaves lands beside VERSION
+        dockerfile = (repo / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("AS build-info", dockerfile)
+        self.assertRegex(dockerfile, r"COPY [^\n]*--from=build-info \/build-info.json \/app\/BUILD_INFO")
+        self.assertIn("/app/BUILD_INFO", dockerfile)
+        ignored = (repo / ".dockerignore").read_text(encoding="utf-8").split()
+        self.assertNotIn(".git", ignored)
 
     def test_describe_is_one_readable_line(self):
         line = build_info.describe({"version": "0.1.0-alpha.1", "channel": "alpha", "build": 66,
